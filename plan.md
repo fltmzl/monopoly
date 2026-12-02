@@ -107,15 +107,15 @@ monopoly/
 - [x] Upgrade Bot AI (evaluasi nilai tukar, prioritas monopoli warna, bangun rumah).
 
 ### Fase 3 — Polish Visual 3D, Fisika & Audio
-- [ ] Integrasi **@react-three/rapier** untuk lemparan dadu 3D berbasis fisika.
-- [ ] Model 3D *low-poly* kustom (`.glb`) untuk pion, rumah, hotel, dan properti dekorasi papan.
-- [ ] Animasi kamera sinematik (zoom saat lempar dadu / pindah petak) + preset kamera.
-- [ ] Efek suara dengan **Howler.js** + animasi UI (`motion/react`) + *floating money text*.
-- [ ] Menu pengaturan grafis & kecepatan animasi (penting agar giliran Bot tidak terasa lambat).
+- [x] Integrasi **@react-three/rapier** untuk lemparan dadu 3D berbasis fisika.
+- [x] Model 3D *low-poly* kustom (`.glb` / prosedural Three.js) untuk pion, rumah, hotel, dan properti dekorasi papan.
+- [x] Animasi kamera sinematik (zoom saat lempar dadu / pindah petak) + preset kamera.
+- [x] Efek suara dengan **Howler.js** + animasi UI (`motion/react`) + *floating money text*.
+- [x] Menu pengaturan grafis & kecepatan animasi (penting agar giliran Bot tidak terasa lambat).
 
 ### Fase 4 — Multiplayer Online
 - [ ] Ubah struktur ke monorepo (`packages/game-core`, `apps/web`, `apps/server`).
-- [ ] Setup server **Colyseus** (atau Socket.io) menjalankan `game-core` secara *authoritative*.
+- [ ] Setup server **Colyseus**  menjalankan `game-core` secara *authoritative*.
 - [ ] Fitur Lobby: *Create Room*, *Join via Room Code*, pilih pion, kombinasi Player + Bot.
 - [ ] Sinkronisasi animasi, *reconnection handling*, dan sistem chat / emote.
 

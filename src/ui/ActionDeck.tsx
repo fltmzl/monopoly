@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
@@ -9,11 +9,13 @@ import {
   ChevronUp,
   Dices,
   FastForward,
+  Flame,
   Home,
   KeyRound,
   LockOpen,
   RotateCcw,
   ScrollText,
+  Settings,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -34,6 +36,156 @@ function DieBadge({ value }: { value: number }) {
   )
 }
 
+const CHARGE_DURATION_MS = 1050
+
+function ChargeRollButton({
+  label,
+  disabled,
+  onRoll,
+}: {
+  label: string
+  disabled: boolean
+  onRoll: (power: number) => void
+}) {
+  const [isCharging, setIsCharging] = useState(false)
+  const [charge, setCharge] = useState(0)
+  const startTimeRef = useRef<number>(0)
+  const chargeRef = useRef<number>(0)
+  const chargingRef = useRef<boolean>(false)
+  const rafRef = useRef<number | null>(null)
+
+  const finishCharge = useCallback(() => {
+    if (!chargingRef.current) return
+    chargingRef.current = false
+    setIsCharging(false)
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    const elapsed = performance.now() - startTimeRef.current
+    const power = elapsed < 140 ? 0.34 : Math.max(0.25, Math.min(1, chargeRef.current))
+    chargeRef.current = 0
+    setCharge(0)
+    onRoll(power)
+  }, [onRoll])
+
+  useEffect(() => {
+    if (!isCharging) return
+    const tick = () => {
+      if (!chargingRef.current) return
+      const elapsed = performance.now() - startTimeRef.current
+      const next = Math.min(1, 0.15 + (elapsed / CHARGE_DURATION_MS) * 0.85)
+      chargeRef.current = next
+      setCharge(next)
+      if (next < 1) {
+        rafRef.current = requestAnimationFrame(tick)
+      }
+    }
+    rafRef.current = requestAnimationFrame(tick)
+
+    const onUp = () => finishCharge()
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [isCharging, finishCharge])
+
+  const pct = Math.round(charge * 100)
+  const powerColor =
+    pct >= 80
+      ? 'from-rose-500 via-orange-400 to-yellow-300'
+      : pct >= 45
+        ? 'from-amber-400 to-yellow-300'
+        : 'from-emerald-400 to-teal-300'
+
+  return (
+    <div className="relative flex flex-col items-end">
+      <AnimatePresence>
+        {isCharging && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.92 }}
+            className="pointer-events-none mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm"
+          >
+            <div className="mb-1 flex items-center justify-between text-[10px] font-black tracking-wider uppercase">
+              <span className="flex items-center gap-1 text-amber-300">
+                <Flame className="h-3.5 w-3.5 text-orange-400" />
+                {pct >= 98 ? 'MAX POWER!' : 'POWER LEMPARAN'}
+              </span>
+              <span className="font-display text-xs text-white">{pct}%</span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800 ring-1 ring-white/15">
+              <div
+                className={`h-full rounded-full bg-gradient-to-r transition-none ${powerColor}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <motion.button
+        type="button"
+        disabled={disabled}
+        onPointerDown={(e) => {
+          if (disabled || e.button !== 0) return
+          e.preventDefault()
+          startTimeRef.current = performance.now()
+          chargeRef.current = 0.15
+          chargingRef.current = true
+          setCharge(0.15)
+          setIsCharging(true)
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onRoll(0.45)
+          }
+        }}
+        whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
+        animate={
+          isCharging
+            ? {
+                scale: 0.96,
+                y: 3,
+                x: pct >= 80 ? [-1.5, 1.5, -1.5, 1.5, 0] : 0,
+              }
+            : { scale: 1, y: 0, x: 0 }
+        }
+        transition={
+          pct >= 80 && isCharging
+            ? { x: { duration: 0.16, repeat: Infinity } }
+            : { duration: 0.1 }
+        }
+        title="Klik cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
+        className="game-btn-3d relative inline-flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-7 py-3 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
+        {isCharging && (
+          <span
+            className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-orange-500/35 to-rose-500/45"
+            style={{ width: `${pct}%` }}
+          />
+        )}
+        <span className="relative z-10 flex items-center gap-2 text-lg">
+          <Dices className="h-6 w-6" />
+          <span>{isCharging ? 'TAHAN...' : label}</span>
+        </span>
+        {!disabled && !isCharging && (
+          <span className="relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75">
+            TAHAN UNTUK POWER
+          </span>
+        )}
+      </motion.button>
+    </div>
+  )
+}
+
 export function TopControls() {
   const turnNumber = useGameStore((s) => s.game.turnNumber)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
@@ -43,6 +195,7 @@ export function TopControls() {
   const triggerCameraReset = useGameStore((s) => s.triggerCameraReset)
   const soundMuted = useGameStore((s) => s.soundMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
+  const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
 
   const cameraLabel =
@@ -100,6 +253,15 @@ export function TopControls() {
         className="px-2.5"
       >
         {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+      </GamePillButton>
+
+      <GamePillButton
+        tone="slate"
+        title="Pengaturan Grafis, Audio & Kecepatan"
+        onClick={() => setSettingsModalOpen(true)}
+        className="px-2.5"
+      >
+        <Settings className="h-3.5 w-3.5" />
       </GamePillButton>
 
       <GamePillButton
@@ -199,7 +361,7 @@ export function ActionDeck() {
               <span>{currentPlayer?.name} sedang bermain...</span>
             </GamePanel>
           ) : game.phase === 'awaiting_roll' ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-end justify-end gap-2">
               {!currentPlayer.inJail && (
                 <GameButton
                   size="lg"
@@ -237,21 +399,24 @@ export function ActionDeck() {
                   BAYAR DENDA ${JAIL_BAIL_COST}
                 </GameButton>
               )}
-              <GameButton
-                size="lg"
-                variant="gold"
+              <ChargeRollButton
                 disabled={isAnimating}
-                onClick={() => dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })}
-              >
-                <Dices className="h-6 w-6" />
-                {isAnimating
-                  ? 'MENGOCOK...'
-                  : currentPlayer.inJail
-                    ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
-                    : game.doublesCount > 0
-                      ? 'KEMBAR! LEMPAR LAGI'
-                      : 'LEMPAR DADU!'}
-              </GameButton>
+                label={
+                  isAnimating
+                    ? 'MENGOCOK...'
+                    : currentPlayer.inJail
+                      ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
+                      : game.doublesCount > 0
+                        ? 'KEMBAR! LEMPAR LAGI'
+                        : 'LEMPAR DADU!'
+                }
+                onRoll={(rollPower) =>
+                  void dispatchAction(
+                    { type: 'ROLL_DICE', playerId: currentPlayer.id },
+                    { rollPower },
+                  )
+                }
+              />
             </div>
           ) : game.phase === 'awaiting_end_turn' ? (
             <div className="flex flex-wrap items-center justify-end gap-2">

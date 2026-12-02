@@ -10,6 +10,7 @@ import { EventBanner } from './ui/EventBanner'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
+import { SettingsModal } from './ui/SettingsModal'
 import { TradeModal } from './ui/TradeModal'
 
 export function App() {
@@ -79,6 +80,7 @@ export function App() {
           <TradeModal />
           <CardDrawModal />
           <PropertyWalletModal />
+          <SettingsModal />
           <VictoryModal />
         </>
       )}

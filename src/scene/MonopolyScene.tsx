@@ -10,13 +10,24 @@ export function MonopolyScene() {
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const visualPositions = useGameStore((s) => s.visualPositions)
+  const graphicsQuality = useGameStore((s) => s.graphicsQuality)
   const currentPlayerId = players[currentPlayerIndex]?.id
+
+  const enableShadows = graphicsQuality !== 'low'
+  const dpr: [number, number] =
+    graphicsQuality === 'low'
+      ? [1, 1]
+      : graphicsQuality === 'medium'
+        ? [1, 1.5]
+        : [1, 2]
+  const shadowMapSize = graphicsQuality === 'high' ? 2048 : 1024
 
   return (
     <div className="absolute inset-0 h-full w-full">
       <Canvas
-        shadows
-        dpr={[1, 2]}
+        key={`canvas-${graphicsQuality}`}
+        shadows={enableShadows}
+        dpr={dpr}
         camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 90 }}
       >
         <color attach="background" args={['#2b1b10']} />
@@ -27,9 +38,9 @@ export function MonopolyScene() {
           position={[10, 18, 12]}
           intensity={1.65}
           color="#fffbeb"
-          castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
+          castShadow={enableShadows}
+          shadow-mapSize-width={shadowMapSize}
+          shadow-mapSize-height={shadowMapSize}
           shadow-camera-near={1}
           shadow-camera-far={48}
           shadow-camera-left={-12}
@@ -58,14 +69,16 @@ export function MonopolyScene() {
         <CameraRig />
       </Canvas>
 
-      {/* Subtle atmospheric screen-edge vignette */}
-      <div
-        className="pointer-events-none fixed inset-0 z-10"
-        style={{
-          background:
-            'radial-gradient(circle at center, transparent 58%, rgba(8, 12, 22, 0.52) 100%)',
-        }}
-      />
+      {/* Subtle atmospheric screen-edge vignette (disabled on Low for max FPS) */}
+      {graphicsQuality !== 'low' && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10"
+          style={{
+            background:
+              'radial-gradient(circle at center, transparent 58%, rgba(8, 12, 22, 0.52) 100%)',
+          }}
+        />
+      )}
     </div>
   )
 }

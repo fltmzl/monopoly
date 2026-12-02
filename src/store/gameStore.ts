@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import { soundFX } from '../audio/soundEffects'
 import {
+  ensureRapierReady,
+  simulateRapierDiceRoll,
+  type DiceSimulationResult,
+} from '../scene/dicePhysics'
+import {
   BOARD_SIZE,
   BOARD_TILES,
   JAIL_TILE_ID,
@@ -21,6 +26,7 @@ import type {
 
 export type ScreenMode = 'lobby' | 'playing'
 export type CameraMode = 'iso' | 'action' | 'free'
+export type GraphicsQuality = 'low' | 'medium' | 'high'
 
 export interface GameBanner {
   id: number
@@ -286,11 +292,17 @@ interface GameStoreState {
   visualPositions: Record<string, number>
   isAnimating: boolean
   isRollingDice: boolean
+  rollNonce: number
+  lastRollPower: number
+  activeDiceSim: DiceSimulationResult | null
   displayDice: [number, number]
   animationSpeed: 1 | 2
+  graphicsQuality: GraphicsQuality
   cameraMode: CameraMode
   cameraResetNonce: number
   soundMuted: boolean
+  bgmMuted: boolean
+  settingsModalOpen: boolean
   selectedTileId: number | null
   hoveredTileId: number | null
   walletPlayerId: string | null
@@ -304,12 +316,15 @@ interface GameStoreState {
 
   startGame: (setups: PlayerSetupConfig[]) => void
   returnToLobby: () => void
-  dispatchAction: (action: GameAction) => Promise<void>
+  dispatchAction: (action: GameAction, options?: { rollPower?: number }) => Promise<void>
   setAnimationSpeed: (speed: 1 | 2) => void
+  setGraphicsQuality: (quality: GraphicsQuality) => void
   setCameraMode: (mode: CameraMode) => void
   cycleCameraMode: () => void
   triggerCameraReset: () => void
   toggleSound: () => void
+  toggleBgm: () => void
+  setSettingsModalOpen: (open: boolean) => void
   setSelectedTileId: (tileId: number | null) => void
   setHoveredTileId: (tileId: number | null) => void
   setWalletPlayerId: (playerId: string | null) => void
@@ -338,11 +353,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   visualPositions: buildVisualPositions(initialGame),
   isAnimating: false,
   isRollingDice: false,
+  rollNonce: 0,
+  lastRollPower: 0.45,
+  activeDiceSim: null,
   displayDice: [3, 4],
   animationSpeed: 1,
+  graphicsQuality: 'high',
   cameraMode: 'iso',
   cameraResetNonce: 0,
   soundMuted: false,
+  bgmMuted: false,
+  settingsModalOpen: false,
   selectedTileId: null,
   hoveredTileId: null,
   walletPlayerId: null,
@@ -356,6 +377,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   startGame: (setups) => {
     const nextGame = createInitialGameState(setups)
+    if (!get().bgmMuted) {
+      soundFX.startBgm()
+    }
     set((state) => ({
       screen: 'playing',
       game: nextGame,
@@ -368,6 +392,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       walletPlayerId: null,
       tradeModalOpen: false,
       drawnCardPopup: null,
+      activeDiceSim: null,
       pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
@@ -392,6 +417,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       walletPlayerId: null,
       tradeModalOpen: false,
       drawnCardPopup: null,
+      activeDiceSim: null,
       pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
@@ -399,7 +425,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }))
   },
 
-  dispatchAction: async (action) => {
+  dispatchAction: async (action, options) => {
     const state = get()
     if (state.isAnimating) return
 
@@ -412,18 +438,44 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (action.type === 'ROLL_DICE') {
       const diceEvent = result.events.find((e) => e.type === 'DICE_ROLLED')
       const moveEvents = result.events.filter((e) => e.type === 'TOKEN_MOVED')
+      const actor = state.game.players.find((p) => p.id === action.playerId)
+      const rollPower = Math.max(
+        0.2,
+        Math.min(1, options?.rollPower ?? (actor?.isBot ? 0.5 : 0.38)),
+      )
+      const nextNonce = get().rollNonce + 1
+      const targetDice: [number, number] = diceEvent ? diceEvent.dice : state.displayDice
+
+      // Run deterministic off-screen Rapier simulation (~1ms) so dice tumble & stop 100% naturally
+      await ensureRapierReady()
+      if (get().sessionToken !== activeToken) return
+      const sim = simulateRapierDiceRoll(targetDice, rollPower, nextNonce)
 
       soundFX.playDiceRoll()
       set({
         isAnimating: true,
         isRollingDice: true,
+        rollNonce: nextNonce,
+        lastRollPower: rollPower,
+        activeDiceSim: sim,
         selectedTileId: null,
         pathTrailTileIds: [],
-        displayDice: diceEvent ? diceEvent.dice : state.displayDice,
+        displayDice: targetDice,
       })
 
       const speed = get().animationSpeed
-      await sleep(Math.round(620 / speed))
+      const rollMs = Math.round((sim ? sim.durationMs + 140 : 620 + rollPower * 700) / speed)
+      if (sim) {
+        for (const imp of sim.impactTimesMs.slice(0, 8)) {
+          setTimeout(() => {
+            if (get().sessionToken === activeToken && get().isRollingDice) {
+              soundFX.playDiceImpact(imp.intensity)
+            }
+          }, Math.round(imp.timeMs / speed))
+        }
+      }
+
+      await sleep(rollMs)
       if (get().sessionToken !== activeToken) return
 
       set({ isRollingDice: false })
@@ -469,14 +521,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     // Sound triggers for committed outcome events
+    const builtEv = result.events.find(
+      (e): e is Extract<GameEvent, { type: 'HOUSE_BUILT' }> => e.type === 'HOUSE_BUILT',
+    )
     if (result.events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
+    } else if (builtEv) {
+      soundFX.playBuildHouse(builtEv.level >= 5)
+    } else if (result.events.some((e) => e.type === 'CARD_DRAWN')) {
+      soundFX.playCardDraw()
+    } else if (result.events.some((e) => e.type === 'AUCTION_BID')) {
+      soundFX.playAuctionBid()
+    } else if (result.events.some((e) => e.type === 'TRADE_REJECTED')) {
+      soundFX.playUiDeny()
     } else if (
       result.events.some(
-        (e) =>
-          e.type === 'PROPERTY_BOUGHT' ||
-          e.type === 'HOUSE_BUILT' ||
-          e.type === 'TRADE_COMPLETED',
+        (e) => e.type === 'PROPERTY_BOUGHT' || e.type === 'TRADE_COMPLETED',
       )
     ) {
       soundFX.playBuyProperty()
@@ -587,6 +647,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   setAnimationSpeed: (speed) => set({ animationSpeed: speed }),
+  setGraphicsQuality: (quality) => set({ graphicsQuality: quality }),
   setCameraMode: (mode) => set({ cameraMode: mode }),
   cycleCameraMode: () =>
     set((s) => {
@@ -601,6 +662,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       soundFX.setMuted(next)
       return { soundMuted: next }
     }),
+  toggleBgm: () =>
+    set((s) => {
+      const next = !s.bgmMuted
+      soundFX.setBgmMuted(next)
+      return { bgmMuted: next }
+    }),
+  setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),

@@ -1,99 +1,320 @@
+import { Howl, Howler } from 'howler'
+
+const SAMPLE_RATE = 22050
+
+interface NoteStep {
+  freq: number
+  start: number
+  duration: number
+  wave?: 'sine' | 'triangle' | 'square' | 'sawtooth'
+  volume?: number
+  endFreq?: number
+}
+
+function sampleWave(type: NoteStep['wave'], phase: number): number {
+  const p = phase - Math.floor(phase)
+  switch (type) {
+    case 'triangle':
+      return 1 - 4 * Math.abs(Math.round(p - 0.25) - (p - 0.25))
+    case 'square':
+      return p < 0.5 ? 0.7 : -0.7
+    case 'sawtooth':
+      return 2 * p - 1
+    default:
+      return Math.sin(phase * Math.PI * 2)
+  }
+}
+
+function encodeWavDataUri(totalSeconds: number, steps: NoteStep[]): string {
+  const numSamples = Math.max(1, Math.floor(totalSeconds * SAMPLE_RATE))
+  const samples = new Float32Array(numSamples)
+
+  for (const step of steps) {
+    const startIdx = Math.max(0, Math.floor(step.start * SAMPLE_RATE))
+    const endIdx = Math.min(numSamples, Math.floor((step.start + step.duration) * SAMPLE_RATE))
+    const vol = step.volume ?? 0.28
+    const len = Math.max(1, endIdx - startIdx)
+    let phase = 0
+
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const localT = (i - startIdx) / len
+      const freq =
+        step.endFreq !== undefined
+          ? step.freq + (step.endFreq - step.freq) * localT
+          : step.freq
+      phase += freq / SAMPLE_RATE
+
+      const attack = Math.min(1, (i - startIdx) / (SAMPLE_RATE * 0.012))
+      const release = Math.pow(1 - localT, 1.45)
+      samples[i] += sampleWave(step.wave, phase) * vol * attack * release
+    }
+  }
+
+  const buffer = new ArrayBuffer(44 + numSamples * 2)
+  const view = new DataView(buffer)
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i))
+    }
+  }
+
+  writeStr(0, 'RIFF')
+  view.setUint32(4, 36 + numSamples * 2, true)
+  writeStr(8, 'WAVE')
+  writeStr(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, SAMPLE_RATE, true)
+  view.setUint32(28, SAMPLE_RATE * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeStr(36, 'data')
+  view.setUint32(40, numSamples * 2, true)
+
+  for (let i = 0; i < numSamples; i += 1) {
+    const clamped = Math.max(-0.95, Math.min(0.95, samples[i]))
+    view.setInt16(44 + i * 2, Math.round(clamped * 32767), true)
+  }
+
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const chunk = 8192
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return `data:audio/wav;base64,${btoa(binary)}`
+}
+
+function buildBgmDataUri(): string {
+  // Light, cheerful Asian-pentatonic board game loop (8 seconds, 120 BPM)
+  const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
+  const melodyIdx = [0, 2, 3, 4, 3, 2, 1, 2, 0, 3, 4, 5, 4, 3, 2, 1]
+  const bassNotes = [130.81, 146.83, 164.81, 196.0]
+  const steps: NoteStep[] = []
+
+  for (let i = 0; i < 16; i += 1) {
+    steps.push({
+      freq: pentatonic[melodyIdx[i]],
+      start: i * 0.5,
+      duration: 0.42,
+      wave: 'sine',
+      volume: 0.12,
+    })
+    if (i % 2 === 0) {
+      steps.push({
+        freq: bassNotes[(i / 2) % bassNotes.length],
+        start: i * 0.5,
+        duration: 0.9,
+        wave: 'triangle',
+        volume: 0.1,
+      })
+    }
+  }
+
+  return encodeWavDataUri(8.0, steps)
+}
+
+type SfxKey =
+  | 'diceRoll'
+  | 'diceImpact'
+  | 'coinGain'
+  | 'coinLoss'
+  | 'buyProperty'
+  | 'double'
+  | 'win'
+  | 'cardDraw'
+  | 'buildHouse'
+  | 'buildHotel'
+  | 'auctionBid'
+  | 'uiDeny'
+
 class SoundManager {
-  private ctx: AudioContext | null = null
   private muted = false
+  private bgmMuted = false
+  private bgmStarted = false
+  private initialized = false
+  private sfx: Partial<Record<SfxKey, Howl>> = {}
+  private hopSfx: Howl[] = []
+  private bgm: Howl | null = null
+
+  private ensureInit() {
+    if (this.initialized || typeof window === 'undefined' || typeof btoa === 'undefined') return
+    this.initialized = true
+
+    const makeHowl = (totalSec: number, steps: NoteStep[], volume = 0.65) =>
+      new Howl({
+        src: [encodeWavDataUri(totalSec, steps)],
+        format: ['wav'],
+        volume,
+      })
+
+    this.sfx = {
+      diceRoll: makeHowl(0.45, [
+        { freq: 240, endFreq: 130, start: 0, duration: 0.06, wave: 'triangle', volume: 0.28 },
+        { freq: 290, endFreq: 150, start: 0.07, duration: 0.06, wave: 'triangle', volume: 0.28 },
+        { freq: 260, endFreq: 140, start: 0.15, duration: 0.06, wave: 'triangle', volume: 0.25 },
+        { freq: 310, endFreq: 160, start: 0.23, duration: 0.06, wave: 'triangle', volume: 0.24 },
+        { freq: 210, endFreq: 110, start: 0.32, duration: 0.08, wave: 'triangle', volume: 0.22 },
+      ]),
+      diceImpact: makeHowl(0.08, [
+        { freq: 220, endFreq: 105, start: 0, duration: 0.055, wave: 'triangle', volume: 0.24 },
+      ]),
+      coinGain: makeHowl(0.32, [
+        { freq: 880, start: 0, duration: 0.12, wave: 'triangle', volume: 0.28 },
+        { freq: 1318.5, start: 0.08, duration: 0.22, wave: 'triangle', volume: 0.3 },
+      ]),
+      coinLoss: makeHowl(0.32, [
+        { freq: 340, endFreq: 210, start: 0, duration: 0.14, wave: 'sawtooth', volume: 0.18 },
+        { freq: 220, endFreq: 145, start: 0.1, duration: 0.2, wave: 'triangle', volume: 0.24 },
+      ]),
+      buyProperty: makeHowl(0.38, [
+        { freq: 523.25, start: 0, duration: 0.1, wave: 'triangle', volume: 0.26 },
+        { freq: 659.25, start: 0.08, duration: 0.1, wave: 'triangle', volume: 0.26 },
+        { freq: 783.99, start: 0.16, duration: 0.2, wave: 'triangle', volume: 0.3 },
+      ]),
+      double: makeHowl(0.42, [
+        { freq: 587.33, start: 0, duration: 0.1, wave: 'sine', volume: 0.28 },
+        { freq: 783.99, start: 0.08, duration: 0.1, wave: 'sine', volume: 0.28 },
+        { freq: 1046.5, start: 0.16, duration: 0.24, wave: 'sine', volume: 0.32 },
+      ]),
+      win: makeHowl(0.75, [
+        { freq: 523.25, start: 0, duration: 0.24, wave: 'triangle', volume: 0.28 },
+        { freq: 659.25, start: 0.11, duration: 0.24, wave: 'triangle', volume: 0.28 },
+        { freq: 783.99, start: 0.22, duration: 0.24, wave: 'triangle', volume: 0.28 },
+        { freq: 1046.5, start: 0.34, duration: 0.36, wave: 'triangle', volume: 0.34 },
+      ]),
+      cardDraw: makeHowl(0.28, [
+        { freq: 440, endFreq: 660, start: 0, duration: 0.11, wave: 'sine', volume: 0.26 },
+        { freq: 880, start: 0.1, duration: 0.16, wave: 'triangle', volume: 0.26 },
+      ]),
+      buildHouse: makeHowl(0.3, [
+        { freq: 392, start: 0, duration: 0.09, wave: 'triangle', volume: 0.28 },
+        { freq: 587.33, start: 0.08, duration: 0.18, wave: 'triangle', volume: 0.3 },
+      ]),
+      buildHotel: makeHowl(0.5, [
+        { freq: 523.25, start: 0, duration: 0.11, wave: 'triangle', volume: 0.28 },
+        { freq: 659.25, start: 0.09, duration: 0.11, wave: 'triangle', volume: 0.28 },
+        { freq: 783.99, start: 0.18, duration: 0.11, wave: 'triangle', volume: 0.28 },
+        { freq: 1046.5, start: 0.27, duration: 0.22, wave: 'sine', volume: 0.32 },
+      ]),
+      auctionBid: makeHowl(0.2, [
+        { freq: 740, start: 0, duration: 0.07, wave: 'triangle', volume: 0.25 },
+        { freq: 987.77, start: 0.06, duration: 0.12, wave: 'triangle', volume: 0.26 },
+      ]),
+      uiDeny: makeHowl(0.24, [
+        { freq: 240, endFreq: 170, start: 0, duration: 0.18, wave: 'triangle', volume: 0.24 },
+      ]),
+    }
+
+    this.hopSfx = Array.from({ length: 11 }, (_, idx) => {
+      const base = 360 + idx * 28
+      return makeHowl(0.11, [
+        { freq: base, endFreq: base * 1.25, start: 0, duration: 0.09, wave: 'sine', volume: 0.26 },
+      ])
+    })
+
+    this.bgm = new Howl({
+      src: [buildBgmDataUri()],
+      format: ['wav'],
+      loop: true,
+      volume: 0.16,
+    })
+  }
+
+  private playKey(key: SfxKey) {
+    if (this.muted) return
+    this.ensureInit()
+    this.sfx[key]?.play()
+  }
 
   setMuted(muted: boolean) {
     this.muted = muted
+    Howler.mute(muted && this.bgmMuted)
   }
 
   isMuted(): boolean {
     return this.muted
   }
 
-  private getContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return null
-    if (!this.ctx) {
-      this.ctx = new AudioCtx()
+  setBgmMuted(muted: boolean) {
+    this.bgmMuted = muted
+    Howler.mute(this.muted && this.bgmMuted)
+    if (!this.bgm) return
+    if (muted) {
+      this.bgm.pause()
+    } else if (this.bgmStarted && !this.bgm.playing()) {
+      this.bgm.play()
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume()
-    }
-    return this.ctx
   }
 
-  private tone(
-    freq: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-    volume = 0.12,
-    delay = 0,
-    endFreq?: number,
-  ) {
-    const ctx = this.getContext()
-    if (!ctx) return
-    const now = ctx.currentTime + delay
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
+  isBgmMuted(): boolean {
+    return this.bgmMuted
+  }
 
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, now)
-    if (endFreq !== undefined) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration)
+  startBgm() {
+    this.ensureInit()
+    this.bgmStarted = true
+    if (this.bgm && !this.bgmMuted && !this.bgm.playing()) {
+      this.bgm.play()
     }
-
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.linearRampToValueAtTime(volume, now + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-
-    osc.connect(gain)
-    gain.connect(ctx.destination)
-    osc.start(now)
-    osc.stop(now + duration + 0.02)
   }
 
   playDiceRoll() {
-    const delays = [0, 0.07, 0.14, 0.22, 0.31]
-    delays.forEach((d, idx) => {
-      this.tone(240 + idx * 35, 0.055, 'triangle', 0.1, d, 140)
-    })
+    this.playKey('diceRoll')
+  }
+
+  playDiceImpact(intensity = 0.7) {
+    if (this.muted) return
+    this.ensureInit()
+    const h = this.sfx.diceImpact
+    if (!h) return
+    h.volume(Math.max(0.15, Math.min(0.65, intensity * 0.6)))
+    h.play()
   }
 
   playHop(stepIndex = 0) {
-    const base = 360 + Math.min(stepIndex, 10) * 28
-    this.tone(base, 0.08, 'sine', 0.11, 0, base * 1.25)
+    if (this.muted) return
+    this.ensureInit()
+    const idx = Math.max(0, Math.min(this.hopSfx.length - 1, stepIndex))
+    this.hopSfx[idx]?.play()
   }
 
   playCoinGain() {
-    this.tone(880, 0.12, 'triangle', 0.12, 0)
-    this.tone(1318.5, 0.22, 'triangle', 0.13, 0.08)
+    this.playKey('coinGain')
   }
 
   playCoinLoss() {
-    this.tone(330, 0.14, 'sawtooth', 0.07, 0, 210)
-    this.tone(220, 0.18, 'triangle', 0.09, 0.09, 150)
+    this.playKey('coinLoss')
   }
 
   playBuyProperty() {
-    this.tone(523.25, 0.09, 'triangle', 0.12, 0)
-    this.tone(659.25, 0.09, 'triangle', 0.12, 0.07)
-    this.tone(783.99, 0.2, 'triangle', 0.14, 0.14)
+    this.playKey('buyProperty')
   }
 
   playDouble() {
-    this.tone(587.33, 0.09, 'sine', 0.12, 0)
-    this.tone(783.99, 0.09, 'sine', 0.12, 0.08)
-    this.tone(1046.5, 0.22, 'sine', 0.14, 0.16)
+    this.playKey('double')
   }
 
   playWin() {
-    const notes = [523.25, 659.25, 783.99, 1046.5]
-    notes.forEach((n, idx) => {
-      this.tone(n, 0.28, 'triangle', 0.14, idx * 0.1)
-    })
+    this.playKey('win')
+  }
+
+  playCardDraw() {
+    this.playKey('cardDraw')
+  }
+
+  playBuildHouse(isHotel: boolean) {
+    this.playKey(isHotel ? 'buildHotel' : 'buildHouse')
+  }
+
+  playAuctionBid() {
+    this.playKey('auctionBid')
+  }
+
+  playUiDeny() {
+    this.playKey('uiDeny')
   }
 }
 
