@@ -3,6 +3,7 @@ import { useGameStore } from '../store/gameStore'
 import { Board3D } from './Board3D'
 import { CameraRig } from './CameraRig'
 import { Dice3D } from './Dice3D'
+import { TableEnvironment3D } from './TableEnvironment3D'
 import { Token3D } from './Token3D'
 
 export function MonopolyScene() {
@@ -16,28 +17,31 @@ export function MonopolyScene() {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.1, far: 120 }}
+        camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 90 }}
       >
-        <color attach="background" args={['#102036']} />
-        <fog attach="fog" args={['#102036', 24, 52]} />
+        <color attach="background" args={['#2b1b10']} />
+        <fog attach="fog" args={['#2b1b10', 22, 46]} />
 
-        <hemisphereLight args={['#e0f2fe', '#1e293b', 0.95]} />
+        <hemisphereLight args={['#fff7ed', '#2a180d', 1.05]} />
         <directionalLight
           position={[10, 18, 12]}
-          intensity={1.55}
+          intensity={1.65}
+          color="#fffbeb"
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
           shadow-camera-near={1}
-          shadow-camera-far={45}
-          shadow-camera-left={-10}
-          shadow-camera-right={10}
-          shadow-camera-top={10}
-          shadow-camera-bottom={-10}
-          shadow-bias={-0.0005}
+          shadow-camera-far={48}
+          shadow-camera-left={-12}
+          shadow-camera-right={12}
+          shadow-camera-top={12}
+          shadow-camera-bottom={-12}
+          shadow-bias={-0.0003}
+          shadow-normalBias={0.02}
         />
-        <directionalLight position={[-9, 8, -10]} intensity={0.45} color="#93c5fd" />
+        <directionalLight position={[-10, 9, -10]} intensity={0.55} color="#7dd3fc" />
 
+        <TableEnvironment3D />
         <Board3D />
         <Dice3D />
 
@@ -53,6 +57,15 @@ export function MonopolyScene() {
 
         <CameraRig />
       </Canvas>
+
+      {/* Subtle atmospheric screen-edge vignette */}
+      <div
+        className="pointer-events-none fixed inset-0 z-10"
+        style={{
+          background:
+            'radial-gradient(circle at center, transparent 58%, rgba(8, 12, 22, 0.52) 100%)',
+        }}
+      />
     </div>
   )
 }

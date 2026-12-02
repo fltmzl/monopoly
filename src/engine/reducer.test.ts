@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   GO_SALARY,
   STARTING_CASH,
+  calculateTileRent,
   createInitialGameState,
   decideBotAction,
   gameReducer,
+  getTileById,
 } from './index'
 import type { PlayerSetupConfig } from './types'
 
@@ -205,5 +207,17 @@ describe('Monopoly Fase 1 Engine', () => {
     const bailed = gameReducer(readyToBail, { type: 'PAY_JAIL_BAIL', playerId: 'p1' })
     expect(bailed.state.players[0].inJail).toBe(false)
     expect(bailed.state.players[0].cash).toBe(STARTING_CASH - 50)
+  })
+
+  it('calculates rent across 1-4 houses and hotel (level 5) using tile rentLevels', () => {
+    const tile1 = getTileById(1)
+    const owners = { 1: 'p1' }
+
+    expect(calculateTileRent(tile1, owners, 7, {})).toBe(10)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 1 })).toBe(40)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 2 })).toBe(110)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(260)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(400)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(560)
   })
 })

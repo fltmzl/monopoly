@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { RotateCw } from 'lucide-react'
+import { Building2, Home, RotateCw } from 'lucide-react'
 import { COLOR_GROUP_HEX } from '../../engine'
 import type { Tile } from '../../engine'
 import { CountryFlag } from './CountryFlag'
@@ -9,6 +9,7 @@ export interface DeedCardProps {
   tile: Tile
   subtitle?: string
   activeRent?: number | string
+  houseLevel?: number
   defaultFlipped?: boolean
   footer?: ReactNode
   note?: ReactNode
@@ -18,32 +19,38 @@ function RentTableRow({
   label,
   value,
   badgeNumber,
+  active = false,
   isLast = false,
 }: {
   label: string
   value: string
   badgeNumber?: number
+  active?: boolean
   isLast?: boolean
 }) {
   return (
     <div
       className={`flex items-center justify-between py-1.5 text-xs ${
-        isLast ? '' : 'border-b border-slate-300/75'
-      }`}
+        active ? '-mx-2 rounded-lg bg-amber-100/90 px-2 ring-1 ring-amber-400/80' : ''
+      } ${isLast ? '' : 'border-b border-slate-300/75'}`}
     >
-      <div className="flex items-center gap-2 text-slate-600 font-bold">
+      <div className="flex items-center gap-2 font-bold text-slate-600">
         {badgeNumber !== undefined ? (
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-[10px] font-extrabold text-white">
+          <span
+            className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-extrabold text-white ${
+              active ? 'bg-amber-600' : 'bg-slate-700'
+            }`}
+          >
             {badgeNumber}
           </span>
         ) : (
           <span className="w-4" />
         )}
-        <span>{label}</span>
+        <span className={active ? 'font-extrabold text-slate-900' : ''}>{label}</span>
       </div>
       <div className="flex items-center gap-3 font-display text-sm font-extrabold text-slate-800">
         <span className="text-slate-400">:</span>
-        <span className="min-w-[44px] text-right">{value}</span>
+        <span className={`min-w-[44px] text-right ${active ? 'text-amber-700' : ''}`}>{value}</span>
       </div>
     </div>
   )
@@ -53,6 +60,7 @@ export function DeedCard({
   tile,
   subtitle = 'kartu hak milik',
   activeRent,
+  houseLevel = 0,
   defaultFlipped = false,
   footer,
   note,
@@ -67,12 +75,17 @@ export function DeedCard({
 
   const price = tile.price ?? 0
   const baseRent = tile.baseRent ?? 0
+  const clampedLevel = tile.type === 'property' ? Math.max(0, Math.min(5, houseLevel)) : 0
   const rentLabel =
     tile.type === 'railroad'
       ? 'harga sewa bandara'
       : tile.type === 'utility'
         ? 'tarif sewa utilitas'
-        : 'harga sewa tanah'
+        : clampedLevel >= 5
+          ? 'harga sewa (hotel)'
+          : clampedLevel >= 1
+            ? `harga sewa (${clampedLevel} rumah)`
+            : 'harga sewa tanah'
 
   const rentDisplay =
     activeRent !== undefined
@@ -83,7 +96,8 @@ export function DeedCard({
         ? '4x Dadu'
         : `$${baseRent}`
 
-  const isBoosted = typeof activeRent === 'number' && baseRent > 0 && activeRent > baseRent
+  const isBoosted =
+    clampedLevel === 0 && typeof activeRent === 'number' && baseRent > 0 && activeRent > baseRent
   const rentLevels = tile.rentLevels ?? [
     tile.baseRent ?? 10,
     (tile.baseRent ?? 10) * 4,
@@ -109,7 +123,7 @@ export function DeedCard({
             setIsFlipped((v) => !v)
           }
         }}
-        className="group relative h-[376px] w-full cursor-pointer select-none [perspective:1200px]"
+        className="group relative h-[460px] w-full cursor-pointer select-none [perspective:1200px] sm:h-[495px]"
       >
         <motion.div
           animate={{ rotateY: isFlipped ? 180 : 0 }}
@@ -124,16 +138,14 @@ export function DeedCard({
             >
               {/* Landmark Artwork occupying lower 62% blending smoothly into card color */}
               {tile.image && (
-                <div className="absolute inset-x-0 bottom-0 h-[62%] overflow-hidden">
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] overflow-hidden">
                   <img
                     src={tile.image}
                     alt={tile.name}
                     className="h-full w-full object-cover"
-                  />
-                  <div
-                    className="pointer-events-none absolute inset-0"
                     style={{
-                      background: `linear-gradient(to bottom, ${complexColor} 0%, ${complexColor}cc 18%, transparent 58%)`,
+                      maskImage: 'linear-gradient(to bottom, transparent 0%, transparent 6%, black 48%)',
+                      WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, transparent 6%, black 48%)',
                     }}
                   />
                 </div>
@@ -141,26 +153,26 @@ export function DeedCard({
 
               {/* Top Card Typography (mirrors physical card layout) */}
               <div
-                className={`relative z-10 p-4 ${
+                className={`relative z-10 p-5 ${
                   useDarkTextOnFront ? 'text-slate-900' : 'text-white'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <h2
-                      className={`font-display text-2xl leading-tight font-extrabold tracking-wide ${
+                      className={`font-display text-2xl leading-tight font-extrabold tracking-wide sm:text-3xl ${
                         useDarkTextOnFront ? '' : 'game-text-shadow'
                       }`}
                     >
                       {tile.name}
                     </h2>
                     <div
-                      className={`my-1.5 h-[1.5px] w-28 ${
+                      className={`my-2 h-[1.5px] w-32 ${
                         useDarkTextOnFront ? 'bg-slate-900/35' : 'bg-white/45'
                       }`}
                     />
                     <div
-                      className={`text-[11px] font-bold tracking-wide lowercase ${
+                      className={`text-xs font-bold tracking-wide lowercase ${
                         useDarkTextOnFront ? 'text-slate-800/85' : 'text-white/90'
                       }`}
                     >
@@ -168,7 +180,7 @@ export function DeedCard({
                     </div>
                     <div className="mt-0.5 flex items-baseline gap-2">
                       <span
-                        className={`font-display text-4xl leading-none font-extrabold ${
+                        className={`font-display text-4xl leading-none font-extrabold sm:text-5xl ${
                           useDarkTextOnFront ? 'text-slate-950' : 'text-white game-text-shadow'
                         }`}
                       >
@@ -177,6 +189,20 @@ export function DeedCard({
                       {isBoosted && (
                         <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">
                           2x Aktif
+                        </span>
+                      )}
+                      {clampedLevel >= 1 && clampedLevel <= 4 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/60 bg-slate-950/65 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300 shadow backdrop-blur-xs">
+                          {Array.from({ length: clampedLevel }).map((_, i) => (
+                            <Home key={i} className="h-3 w-3 fill-emerald-400 text-emerald-200" />
+                          ))}
+                          <span>{clampedLevel} Rumah</span>
+                        </span>
+                      )}
+                      {clampedLevel >= 5 && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-rose-600 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow">
+                          <Building2 className="h-3 w-3 text-amber-200" />
+                          <span>Hotel</span>
                         </span>
                       )}
                     </div>
@@ -215,12 +241,12 @@ export function DeedCard({
           </div>
 
           {/* ================= BACK FACE (Daftar Biaya Sewa) ================= */}
-          <div className="absolute inset-0 flex flex-col justify-between rounded-[26px] border-4 border-white bg-[#f8fafc] p-4 text-slate-800 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [transform:rotateY(180deg)] [backface-visibility:hidden]">
+          <div className="absolute inset-0 flex flex-col justify-between rounded-[26px] border-4 border-white bg-[#f8fafc] p-5 text-slate-800 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [transform:rotateY(180deg)] [backface-visibility:hidden]">
             {/* Header */}
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-500">Daftar</div>
-                <h3 className="font-display text-xl leading-none font-extrabold text-slate-700">
+                <h3 className="font-display text-2xl leading-none font-extrabold text-slate-700">
                   Biaya Sewa
                 </h3>
               </div>
@@ -242,12 +268,12 @@ export function DeedCard({
             <div className="rounded-2xl border-2 border-slate-400/60 bg-white px-3.5 py-1.5">
               {tile.type === 'property' ? (
                 <>
-                  <RentTableRow label="Tanah" value={`$${rentLevels[0]}`} />
-                  <RentTableRow label="Rumah" value={`$${rentLevels[1]}`} badgeNumber={1} />
-                  <RentTableRow label="Rumah" value={`$${rentLevels[2]}`} badgeNumber={2} />
-                  <RentTableRow label="Rumah" value={`$${rentLevels[3]}`} badgeNumber={3} />
-                  <RentTableRow label="Rumah" value={`$${rentLevels[4]}`} badgeNumber={4} />
-                  <RentTableRow label="Hotel" value={`$${rentLevels[5]}`} isLast />
+                  <RentTableRow label="Tanah" value={`$${rentLevels[0]}`} active={clampedLevel === 0} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[1]}`} badgeNumber={1} active={clampedLevel === 1} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[2]}`} badgeNumber={2} active={clampedLevel === 2} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[3]}`} badgeNumber={3} active={clampedLevel === 3} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[4]}`} badgeNumber={4} active={clampedLevel === 4} />
+                  <RentTableRow label="Hotel" value={`$${rentLevels[5]}`} active={clampedLevel === 5} isLast />
                 </>
               ) : tile.type === 'railroad' ? (
                 <>

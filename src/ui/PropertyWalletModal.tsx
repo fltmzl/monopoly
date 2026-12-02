@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Sparkles, Wallet, X } from 'lucide-react'
+import { Building2, Home, Sparkles, Wallet, X } from 'lucide-react'
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -29,6 +29,7 @@ export function PropertyWalletModal() {
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
   const players = useGameStore((s) => s.game.players)
   const owners = useGameStore((s) => s.game.owners)
+  const houses = useGameStore((s) => s.game.houses)
 
   const player = players.find((p) => p.id === walletPlayerId) ?? null
   const ownedTiles = player
@@ -152,12 +153,13 @@ export function PropertyWalletModal() {
                     const utilityCount = BOARD_TILES.filter(
                       (t) => t.type === 'utility' && owners[t.id] === player.id,
                     ).length
+                    const level = houses[tile.id] ?? 0
                     const activeRentLabel =
                       tile.type === 'utility'
                         ? utilityCount >= 2
                           ? '10x Dadu'
                           : '4x Dadu'
-                        : `$${calculateTileRent(tile, owners, 7)}`
+                        : `$${calculateTileRent(tile, owners, 7, houses)}`
 
                     return (
                       <button
@@ -171,16 +173,16 @@ export function PropertyWalletModal() {
                           style={{ backgroundColor: color }}
                         >
                           {tile.image && (
-                            <div className="absolute inset-x-0 bottom-0 h-[62%]">
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] overflow-hidden">
                               <img
                                 src={tile.image}
                                 alt={tile.name}
                                 className="h-full w-full object-cover"
-                              />
-                              <div
-                                className="absolute inset-0"
                                 style={{
-                                  background: `linear-gradient(to bottom, ${color} 0%, ${color}bb 24%, transparent 65%)`,
+                                  maskImage:
+                                    'linear-gradient(to bottom, transparent 0%, transparent 6%, black 52%)',
+                                  WebkitMaskImage:
+                                    'linear-gradient(to bottom, transparent 0%, transparent 6%, black 52%)',
                                 }}
                               />
                             </div>
@@ -203,14 +205,26 @@ export function PropertyWalletModal() {
                             <span className="rounded-lg bg-slate-950/80 px-2 py-0.5 font-display text-xs font-extrabold text-amber-300">
                               Sewa {activeRentLabel}
                             </span>
-                            {fullSet && (
-                              <GameBadge
-                                tone="gold"
-                                className="px-1.5 py-0.5 text-[9px] uppercase"
-                              >
-                                <Sparkles className="h-2.5 w-2.5" />
-                                2x
-                              </GameBadge>
+                            {level >= 5 ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-amber-200 shadow">
+                                <Building2 className="h-2.5 w-2.5" />
+                                Hotel
+                              </span>
+                            ) : level >= 1 ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
+                                <Home className="h-2.5 w-2.5" />
+                                {level}
+                              </span>
+                            ) : (
+                              fullSet && (
+                                <GameBadge
+                                  tone="gold"
+                                  className="px-1.5 py-0.5 text-[9px] uppercase"
+                                >
+                                  <Sparkles className="h-2.5 w-2.5" />
+                                  2x
+                                </GameBadge>
+                              )
                             )}
                           </div>
                         </div>
@@ -227,7 +241,7 @@ export function PropertyWalletModal() {
       {/* Full 2-Sided Card Preview from Wallet */}
       <GameModal
         open={Boolean(player && inspectTile)}
-        maxWidthClass="max-w-xs"
+        maxWidthClass="max-w-[345px] sm:max-w-[355px]"
         zIndexClass="z-50"
         onBackdropClick={() => setInspectTile(null)}
       >
@@ -235,13 +249,14 @@ export function PropertyWalletModal() {
           <DeedCard
             key={`wallet-${inspectTile.id}`}
             tile={inspectTile}
+            houseLevel={houses[inspectTile.id] ?? 0}
             activeRent={
               inspectTile.type === 'utility'
                 ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
                     .length >= 2
                   ? '10x Dadu'
                   : '4x Dadu'
-                : calculateTileRent(inspectTile, owners, 7)
+                : calculateTileRent(inspectTile, owners, 7, houses)
             }
             note={
               <span>

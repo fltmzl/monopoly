@@ -181,6 +181,52 @@ interface Token3DProps {
   isCurrentTurn: boolean
 }
 
+const PARTICLE_ANGLES = Array.from({ length: 8 }, (_, i) => (i * Math.PI * 2) / 8)
+
+function HopParticles({ triggerKey, color }: { triggerKey: string; color: string }) {
+  const groupRef = useRef<THREE.Group>(null)
+  const ageRef = useRef(1)
+  const prevKeyRef = useRef(triggerKey)
+
+  useFrame((_, delta) => {
+    const g = groupRef.current
+    if (!g) return
+
+    if (triggerKey !== prevKeyRef.current) {
+      prevKeyRef.current = triggerKey
+      ageRef.current = 0
+    }
+
+    if (ageRef.current < 1) {
+      ageRef.current = Math.min(1, ageRef.current + delta * 2.5)
+      const p = ageRef.current
+      const radius = 0.14 + p * 0.42
+      const y = Math.sin(p * Math.PI) * 0.24
+      const scale = Math.max(0.001, (1 - p) * 1.1)
+
+      g.visible = true
+      g.children.forEach((child, idx) => {
+        const angle = PARTICLE_ANGLES[idx] ?? 0
+        child.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius)
+        child.scale.setScalar(scale)
+      })
+    } else {
+      g.visible = false
+    }
+  })
+
+  return (
+    <group ref={groupRef} visible={false}>
+      {PARTICLE_ANGLES.map((_, idx) => (
+        <mesh key={idx}>
+          <octahedronGeometry args={[0.045, 0]} />
+          <meshBasicMaterial color={idx % 2 === 0 ? '#fde047' : color} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
 export function Token3D({ player, visualTileId, slotIndex, isCurrentTurn }: Token3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Mesh>(null)
@@ -244,6 +290,7 @@ export function Token3D({ player, visualTileId, slotIndex, isCurrentTurn }: Toke
         </mesh>
       )}
       {player.inJail && !player.bankrupt && <JailCage3D />}
+      <HopParticles triggerKey={`${visualTileId}`} color={player.color} />
       <TokenModel shape={player.token} color={player.color} />
     </group>
   )

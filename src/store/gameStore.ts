@@ -229,7 +229,9 @@ interface GameStoreState {
   cameraResetNonce: number
   soundMuted: boolean
   selectedTileId: number | null
+  hoveredTileId: number | null
   walletPlayerId: string | null
+  pathTrailTileIds: number[]
   activeBanner: GameBanner | null
   cashPopups: CashPopup[]
   playerEmotes: Record<string, PlayerEmote>
@@ -244,6 +246,7 @@ interface GameStoreState {
   triggerCameraReset: () => void
   toggleSound: () => void
   setSelectedTileId: (tileId: number | null) => void
+  setHoveredTileId: (tileId: number | null) => void
   setWalletPlayerId: (playerId: string | null) => void
   clearBanner: () => void
 
@@ -252,6 +255,8 @@ interface GameStoreState {
   devTeleportToTile: (playerId: string, tileId: number, inJail?: boolean) => void
   devRollToTile: (tileId: number) => Promise<void>
   devGrantColorGroup: (playerId: string, group: ColorGroup) => void
+  devSetPropertyLevel: (tileId: number, level: number, ownerId?: string) => void
+  devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS)
@@ -272,7 +277,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   cameraResetNonce: 0,
   soundMuted: false,
   selectedTileId: null,
+  hoveredTileId: null,
   walletPlayerId: null,
+  pathTrailTileIds: [],
   activeBanner: null,
   cashPopups: [],
   playerEmotes: {},
@@ -288,7 +295,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       isRollingDice: false,
       displayDice: [1, 1],
       selectedTileId: null,
+      hoveredTileId: null,
       walletPlayerId: null,
+      pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
       activeBanner: {
@@ -308,7 +317,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       isRollingDice: false,
       activeBanner: null,
       selectedTileId: null,
+      hoveredTileId: null,
       walletPlayerId: null,
+      pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
       sessionToken: state.sessionToken + 1,
@@ -334,6 +345,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         isAnimating: true,
         isRollingDice: true,
         selectedTileId: null,
+        pathTrailTileIds: [],
         displayDice: diceEvent ? diceEvent.dice : state.displayDice,
       })
 
@@ -357,6 +369,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               ...prev.visualPositions,
               [moveEvent.playerId]: intermediatePos,
             },
+            pathTrailTileIds: [...prev.pathTrailTileIds, intermediatePos],
           }))
           await sleep(stepDelay)
         }
@@ -429,6 +442,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       playerEmotes: nextEmotes,
     }))
 
+    if (get().pathTrailTileIds.length > 0) {
+      setTimeout(() => {
+        if (get().sessionToken === activeToken && !get().isAnimating) {
+          set({ pathTrailTileIds: [] })
+        }
+      }, 450)
+    }
+
     if (newPopups.length > 0) {
       const ids = new Set(newPopups.map((p) => p.id))
       setTimeout(() => {
@@ -469,6 +490,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return { soundMuted: next }
     }),
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
+  setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),
   clearBanner: () => set({ activeBanner: null }),
 
@@ -547,6 +569,65 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         game: {
           ...s.game,
           owners: nextOwners,
+        },
+      }
+    }),
+
+  devSetPropertyLevel: (tileId, level, ownerId) =>
+    set((s) => {
+      const tile = getTileById(tileId)
+      if (tile.type !== 'property') return s
+      const clamped = Math.max(0, Math.min(5, Math.round(level)))
+      const fallbackOwner = ownerId ?? s.game.players[s.game.currentPlayerIndex]?.id
+      const nextOwners = { ...s.game.owners }
+      const nextHouses = { ...s.game.houses }
+
+      if (clamped > 0 && !nextOwners[tileId] && fallbackOwner) {
+        nextOwners[tileId] = fallbackOwner
+      } else if (ownerId) {
+        nextOwners[tileId] = ownerId
+      }
+
+      if (clamped === 0) {
+        delete nextHouses[tileId]
+      } else {
+        nextHouses[tileId] = clamped
+      }
+
+      return {
+        game: {
+          ...s.game,
+          owners: nextOwners,
+          houses: nextHouses,
+        },
+      }
+    }),
+
+  devSetGroupLevel: (group, level, ownerId) =>
+    set((s) => {
+      const clamped = Math.max(0, Math.min(5, Math.round(level)))
+      const fallbackOwner = ownerId ?? s.game.players[s.game.currentPlayerIndex]?.id
+      const nextOwners = { ...s.game.owners }
+      const nextHouses = { ...s.game.houses }
+
+      for (const tile of BOARD_TILES) {
+        if (tile.group === group) {
+          if (clamped > 0 && fallbackOwner) {
+            nextOwners[tile.id] = fallbackOwner
+          }
+          if (clamped === 0) {
+            delete nextHouses[tile.id]
+          } else {
+            nextHouses[tile.id] = clamped
+          }
+        }
+      }
+
+      return {
+        game: {
+          ...s.game,
+          owners: nextOwners,
+          houses: nextHouses,
         },
       }
     }),

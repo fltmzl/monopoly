@@ -1,6 +1,5 @@
-import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowRight, Eye, ShieldAlert, Wallet } from 'lucide-react'
+import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, calculateTileRent, getTileById, isOwnableTile } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel } from './components'
@@ -26,7 +25,7 @@ export function BuyPropertyModal() {
   const isLowRemaining = remainingCash < 150
 
   return (
-    <GameModal open={show && tile !== null} maxWidthClass="max-w-xs" zIndexClass="z-40">
+    <GameModal open={show && tile !== null} maxWidthClass="max-w-[345px] sm:max-w-[355px]" zIndexClass="z-40">
       {tile && currentPlayer && (
         <DeedCard
           key={tile.id}
@@ -101,25 +100,126 @@ export function BuyPropertyModal() {
 }
 
 export function TileInspector() {
-  const [inspectingCard, setInspectingCard] = useState(false)
   const selectedTileId = useGameStore((s) => s.selectedTileId)
+  const hoveredTileId = useGameStore((s) => s.hoveredTileId)
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
   const owners = useGameStore((s) => s.game.owners)
+  const houses = useGameStore((s) => s.game.houses)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
+  const phase = useGameStore((s) => s.game.phase)
 
   const tile = selectedTileId !== null ? getTileById(selectedTileId) : null
+  const isOwnableSelected = Boolean(tile && isOwnableTile(tile))
+  const hoveredTile =
+    hoveredTileId !== null && hoveredTileId !== selectedTileId && phase !== 'awaiting_decision'
+      ? getTileById(hoveredTileId)
+      : null
+  const hoveredOwnerId = hoveredTile ? owners[hoveredTile.id] : undefined
+  const hoveredOwner = hoveredOwnerId ? players.find((p) => p.id === hoveredOwnerId) : null
+
   const ownerId = tile ? owners[tile.id] : undefined
   const owner = ownerId ? players.find((p) => p.id === ownerId) : null
+  const houseLevel = tile ? (houses[tile.id] ?? 0) : 0
+  const hoveredHouseLevel = hoveredTile ? (houses[hoveredTile.id] ?? 0) : 0
   const currentRent =
     tile && ownerId
-      ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1])
+      ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1], houses)
       : tile?.baseRent
 
   return (
     <>
+      {/* Floating Mini Deed Tooltip on Hover */}
       <AnimatePresence>
-        {tile && (
+        {hoveredTile && (
+          <motion.div
+            key={`hover-${hoveredTile.id}`}
+            initial={{ opacity: 0, y: 8, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.94 }}
+            transition={{ duration: 0.14 }}
+            className="pointer-events-none fixed bottom-4 left-1/2 z-20 hidden -translate-x-1/2 sm:block"
+          >
+            <div className="flex items-center gap-3 overflow-hidden rounded-2xl border-[2.5px] border-white/80 bg-white p-1.5 text-slate-900 shadow-[0_8px_0_rgba(15,23,42,0.85),0_16px_30px_rgba(0,0,0,0.5)]">
+              <div
+                className="flex h-12 w-14 shrink-0 items-center justify-center rounded-xl text-white shadow-inner"
+                style={{
+                  backgroundColor: hoveredTile.group
+                    ? COLOR_GROUP_HEX[hoveredTile.group]
+                    : hoveredTile.type === 'railroad'
+                      ? '#f97316'
+                      : '#0ea5e9',
+                }}
+              >
+                {hoveredTile.image ? (
+                  <img
+                    src={hoveredTile.image}
+                    alt={hoveredTile.name}
+                    className="h-full w-full rounded-xl object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-xs">#{hoveredTile.id}</span>
+                )}
+              </div>
+
+              <div className="min-w-[155px] pr-2">
+                <div className="flex items-center gap-1.5">
+                  {hoveredTile.isCountryHub && hoveredTile.countryCode && (
+                    <CountryFlag code={hoveredTile.countryCode} className="h-3.5 w-5" />
+                  )}
+                  <span className="font-display text-sm font-extrabold text-slate-900">
+                    {hoveredTile.name}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-2 text-[11px] font-bold text-slate-600">
+                  {hoveredTile.price && (
+                    <span>
+                      Beli: <strong className="text-slate-900">${hoveredTile.price}</strong>
+                    </span>
+                  )}
+                  {hoveredTile.baseRent && (
+                    <span>
+                      Sewa:{' '}
+                      <strong className="text-emerald-700">
+                        {hoveredTile.type === 'utility'
+                          ? '4x/10x'
+                          : `$${
+                              hoveredOwnerId
+                                ? calculateTileRent(hoveredTile, owners, 7, houses)
+                                : hoveredTile.baseRent
+                            }`}
+                      </strong>
+                    </span>
+                  )}
+                  {hoveredHouseLevel > 0 && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        hoveredHouseLevel >= 5
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {hoveredHouseLevel >= 5 ? 'Hotel' : `${hoveredHouseLevel} Rumah`}
+                    </span>
+                  )}
+                  {hoveredTile.taxAmount && (
+                    <span className="text-rose-600">Pajak ${hoveredTile.taxAmount}</span>
+                  )}
+                </div>
+                {hoveredOwner && (
+                  <div className="text-[10px] font-extrabold" style={{ color: hoveredOwner.color }}>
+                    Pemilik: {hoveredOwner.name}
+                  </div>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Compact info panel only for non-ownable special tiles (MULAI, Penjara, Pajak, dll) */}
+      <AnimatePresence>
+        {tile && !isOwnableSelected && (
           <motion.div
             key={tile.id}
             initial={{ opacity: 0, y: 12, scale: 0.94 }}
@@ -136,80 +236,20 @@ export function TileInspector() {
               )}
               <div className="p-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {tile.isCountryHub && tile.countryCode && (
-                      <CountryFlag code={tile.countryCode} className="h-5 w-7" />
-                    )}
-                    <div>
-                      {tile.group && (
-                        <span
-                          className="mb-1 inline-block h-2 w-10 rounded-full"
-                          style={{ backgroundColor: COLOR_GROUP_HEX[tile.group] }}
-                        />
-                      )}
-                      <h3 className="font-display text-sm font-bold text-amber-200">
-                        {tile.name}
-                      </h3>
-                    </div>
-                  </div>
+                  <h3 className="font-display text-sm font-bold text-amber-200">{tile.name}</h3>
                   <button
                     type="button"
-                    onClick={() => {
-                      setInspectingCard(false)
-                      setSelectedTileId(null)
-                    }}
+                    onClick={() => setSelectedTileId(null)}
                     className="cursor-pointer rounded-lg bg-white/10 px-1.5 py-0.5 text-[10px] font-bold hover:bg-white/20"
                   >
                     ✕
                   </button>
                 </div>
 
-                <div className="mt-2 space-y-1 text-slate-200">
-                  {tile.price && (
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Harga:</span>
-                      <span className="font-bold text-amber-300">${tile.price}</span>
-                    </div>
-                  )}
-                  {currentRent !== undefined && tile.price && (
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Sewa:</span>
-                      <span className="font-bold text-emerald-300">
-                        {tile.type === 'utility' && !owner ? '4x / 10x Dadu' : `$${currentRent}`}
-                      </span>
-                    </div>
-                  )}
-                  {tile.taxAmount && (
-                    <div className="flex items-center gap-1 font-bold text-rose-300">
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                      Bayar pajak ${tile.taxAmount}
-                    </div>
-                  )}
-                  {tile.price && (
-                    <div className="flex justify-between border-t border-white/10 pt-1">
-                      <span className="text-slate-400">Pemilik:</span>
-                      {owner ? (
-                        <span className="font-bold" style={{ color: owner.color }}>
-                          {owner.name}
-                        </span>
-                      ) : (
-                        <span className="font-bold text-sky-300">Tersedia</span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {isOwnableTile(tile) && (
-                  <div className="mt-2.5">
-                    <GameButton
-                      variant="blue"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => setInspectingCard(true)}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      Lihat Kartu Hak Milik
-                    </GameButton>
+                {tile.taxAmount && (
+                  <div className="mt-2 flex items-center gap-1 font-bold text-rose-300">
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    Bayar pajak ${tile.taxAmount}
                   </div>
                 )}
               </div>
@@ -218,17 +258,18 @@ export function TileInspector() {
         )}
       </AnimatePresence>
 
-      {/* Physical 2-sided Card Preview Modal when inspecting any board tile */}
+      {/* Direct 1-Click Centered 2-Sided Deed Card Modal for any ownable tile */}
       <GameModal
-        open={Boolean(tile && inspectingCard && isOwnableTile(tile))}
-        maxWidthClass="max-w-xs"
+        open={Boolean(tile && isOwnableSelected && phase !== 'awaiting_decision')}
+        maxWidthClass="max-w-[345px] sm:max-w-[355px]"
         zIndexClass="z-40"
-        onBackdropClick={() => setInspectingCard(false)}
+        onBackdropClick={() => setSelectedTileId(null)}
       >
-        {tile && (
+        {tile && isOwnableSelected && (
           <DeedCard
             key={`inspect-${tile.id}`}
             tile={tile}
+            houseLevel={houseLevel}
             activeRent={
               ownerId
                 ? tile.type === 'utility'
@@ -243,6 +284,11 @@ export function TileInspector() {
               owner ? (
                 <span>
                   Dimiliki oleh <strong style={{ color: owner.color }}>{owner.name}</strong>
+                  {houseLevel > 0 && (
+                    <span className="ml-1.5 text-amber-300">
+                      • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
+                    </span>
+                  )}
                 </span>
               ) : (
                 'Belum dimiliki — tersedia untuk dibeli!'
@@ -253,7 +299,7 @@ export function TileInspector() {
                 variant="slate"
                 size="md"
                 className="w-full"
-                onClick={() => setInspectingCard(false)}
+                onClick={() => setSelectedTileId(null)}
               >
                 TUTUP
               </GameButton>

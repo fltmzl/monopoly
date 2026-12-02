@@ -1,7 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Bot, Flame, User } from 'lucide-react'
+import { BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
+import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameBadge, GamePanel, TokenIcon } from './components'
+
+function isGroupComplete(owners: Record<number, string>, ownerId: string, group?: ColorGroup): boolean {
+  if (!group) return false
+  const tiles = BOARD_TILES.filter((t) => t.group === group)
+  return tiles.length > 0 && tiles.every((t) => owners[t.id] === ownerId)
+}
 
 export function PlayerHUD() {
   const players = useGameStore((s) => s.game.players)
@@ -12,16 +20,11 @@ export function PlayerHUD() {
   const playerEmotes = useGameStore((s) => s.playerEmotes)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
 
-  const propertyCounts: Record<string, number> = {}
-  for (const ownerId of Object.values(owners)) {
-    propertyCounts[ownerId] = (propertyCounts[ownerId] ?? 0) + 1
-  }
-
   return (
-    <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-2 sm:top-4 sm:left-4">
+    <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-2.5 sm:top-4 sm:left-4">
       {players.map((player, index) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
-        const owned = propertyCounts[player.id] ?? 0
+        const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
         const popups = cashPopups.filter((p) => p.playerId === player.id)
         const emote = playerEmotes[player.id]
 
@@ -39,27 +42,58 @@ export function PlayerHUD() {
                   player.bankrupt
                     ? 'opacity-50 grayscale'
                     : isTurn
-                      ? 'scale-[1.03]'
+                      ? 'scale-105'
                       : ''
                 }`}
               >
-                <div
-                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow-inner"
-                  style={{ backgroundColor: player.color }}
-                >
-                  <TokenIcon shape={player.token} className="h-5 w-5 drop-shadow" />
-                  <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
-                    {player.isBot ? (
-                      <Bot className="h-2.5 w-2.5 text-sky-300" />
-                    ) : (
-                      <User className="h-2.5 w-2.5 text-amber-300" />
-                    )}
-                  </span>
+                {/* Avatar with circular animated active turn timer ring */}
+                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                  {isTurn && !player.bankrupt && (
+                    <svg
+                      viewBox="0 0 48 48"
+                      className="pointer-events-none absolute -inset-1 h-[52px] w-[52px] -rotate-90"
+                    >
+                      <circle
+                        cx="24"
+                        cy="24"
+                        r="21"
+                        fill="none"
+                        stroke="rgba(250, 204, 21, 0.25)"
+                        strokeWidth="3"
+                      />
+                      <motion.circle
+                        cx="24"
+                        cy="24"
+                        r="21"
+                        fill="none"
+                        stroke="#fde047"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeDasharray="132"
+                        animate={{ strokeDashoffset: [132, 0, 132] }}
+                        transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+                      />
+                    </svg>
+                  )}
+
+                  <div
+                    className="relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white/50 text-white shadow-inner"
+                    style={{ backgroundColor: player.color }}
+                  >
+                    <TokenIcon shape={player.token} className="h-5 w-5 drop-shadow" />
+                    <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
+                      {player.isBot ? (
+                        <Bot className="h-2.5 w-2.5 text-sky-300" />
+                      ) : (
+                        <User className="h-2.5 w-2.5 text-amber-300" />
+                      )}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="min-w-[122px]">
+                <div className="min-w-[132px]">
                   <div className="flex items-center gap-1.5">
-                    <span className="max-w-[92px] truncate font-display text-sm font-bold text-white game-text-shadow">
+                    <span className="max-w-[96px] truncate font-display text-sm font-bold text-white game-text-shadow">
                       {player.name}
                     </span>
                     {isTurn && (
@@ -93,9 +127,40 @@ export function PlayerHUD() {
                       </GameBadge>
                     </motion.div>
                     <GameBadge tone="sky" className="rounded-lg px-1.5">
-                      🏠 {owned}
+                      🏠 {ownedTiles.length}
                     </GameBadge>
                   </div>
+
+                  {/* Mini Property Color Ownership Dots */}
+                  {ownedTiles.length > 0 && (
+                    <div className="mt-1.5 flex max-w-[155px] flex-wrap items-center gap-1">
+                      {ownedTiles.slice(0, 12).map((tile) => {
+                        const dotColor = tile.group
+                          ? COLOR_GROUP_HEX[tile.group]
+                          : tile.type === 'railroad'
+                            ? '#f97316'
+                            : '#06b6d4'
+                        const complete = isGroupComplete(owners, player.id, tile.group)
+                        return (
+                          <span
+                            key={tile.id}
+                            title={tile.name}
+                            className={`h-2.5 w-2.5 rounded-[4px] border ${
+                              complete
+                                ? 'border-yellow-300 ring-1 ring-yellow-300/70'
+                                : 'border-white/50'
+                            }`}
+                            style={{ backgroundColor: dotColor }}
+                          />
+                        )
+                      })}
+                      {ownedTiles.length > 12 && (
+                        <span className="text-[9px] font-extrabold text-amber-200">
+                          +{ownedTiles.length - 12}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </GamePanel>
             </button>

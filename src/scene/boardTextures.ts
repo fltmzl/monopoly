@@ -4,9 +4,15 @@ import type { AsianCountryCode } from '../engine'
 let cachedWorldMap: THREE.CanvasTexture | null = null
 let cachedVignette: THREE.CanvasTexture | null = null
 let cachedLabelPill: THREE.CanvasTexture | null = null
+let cachedWoodTable: THREE.CanvasTexture | null = null
+let cachedOakFrame: THREE.CanvasTexture | null = null
+let cachedOakFrameVert: THREE.CanvasTexture | null = null
+let cachedFeltMat: THREE.CanvasTexture | null = null
+let cachedBoardAO: THREE.CanvasTexture | null = null
 const cachedFlags: Partial<Record<AsianCountryCode, THREE.CanvasTexture>> = {}
 const cachedDecks: Record<string, THREE.CanvasTexture> = {}
 const cachedFrames: Record<string, THREE.CanvasTexture> = {}
+const cachedFacades: Record<string, THREE.CanvasTexture> = {}
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas')
@@ -524,6 +530,250 @@ export function getTileHighlightTexture(
 
   const tex = finalizeTexture(canvas)
   cachedFrames[key] = tex
+  return tex
+}
+
+export function getWoodTableTexture(): THREE.CanvasTexture {
+  if (cachedWoodTable) return cachedWoodTable
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  ctx.fillStyle = '#5c3a21'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Warm plank bands & wood grain streaks
+  for (let p = 0; p < 8; p += 1) {
+    const y = p * 64
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(139, 90, 43, 0.28)' : 'rgba(62, 36, 18, 0.25)'
+    ctx.fillRect(0, y, 512, 64)
+    ctx.fillStyle = 'rgba(28, 15, 7, 0.35)'
+    ctx.fillRect(0, y, 512, 2)
+  }
+
+  for (let i = 0; i < 180; i += 1) {
+    const y = (i * 29) % 512
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(212, 163, 115, 0.12)' : 'rgba(38, 20, 9, 0.18)'
+    ctx.lineWidth = 1 + (i % 3)
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.bezierCurveTo(160, y + Math.sin(i) * 6, 340, y - Math.cos(i) * 6, 512, y)
+    ctx.stroke()
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(4, 4)
+  cachedWoodTable = tex
+  return tex
+}
+
+export function getOakFrameTexture(vertical = false): THREE.CanvasTexture {
+  if (!vertical && cachedOakFrame) return cachedOakFrame
+  if (vertical && cachedOakFrameVert) return cachedOakFrameVert
+
+  const [canvas, ctx] = createCanvas(512, 256)
+
+  // Warm honey-oak base
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, 256)
+  baseGrad.addColorStop(0, '#ddb282')
+  baseGrad.addColorStop(0.5, '#cfa06c')
+  baseGrad.addColorStop(1, '#c08c54')
+  ctx.fillStyle = baseGrad
+  ctx.fillRect(0, 0, 512, 256)
+
+  // Fine organic oak grain waves
+  for (let i = 0; i < 110; i += 1) {
+    const y = (i * 19) % 256
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(120, 68, 28, 0.24)' : 'rgba(255, 232, 198, 0.16)'
+    ctx.lineWidth = 1 + (i % 2)
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.bezierCurveTo(150, y + Math.sin(i * 0.7) * 8, 360, y - Math.cos(i * 0.5) * 8, 512, y)
+    ctx.stroke()
+  }
+
+  // Subtle wood knots
+  const drawKnot = (kx: number, ky: number, rx: number, ry: number) => {
+    ctx.save()
+    ctx.strokeStyle = 'rgba(105, 55, 20, 0.28)'
+    ctx.lineWidth = 2
+    for (let r = 1; r <= 3; r += 1) {
+      ctx.beginPath()
+      ctx.ellipse(kx, ky, rx * r * 0.45, ry * r * 0.45, 0.1, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  drawKnot(140, 86, 22, 8)
+  drawKnot(385, 174, 18, 7)
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+
+  if (vertical) {
+    tex.center.set(0.5, 0.5)
+    tex.rotation = Math.PI / 2
+    tex.repeat.set(3, 1)
+    cachedOakFrameVert = tex
+    return tex
+  }
+
+  tex.repeat.set(3, 1)
+  cachedOakFrame = tex
+  return tex
+}
+
+export function getFeltMatTexture(): THREE.CanvasTexture {
+  if (cachedFeltMat) return cachedFeltMat
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  const grad = ctx.createRadialGradient(256, 256, 60, 256, 256, 360)
+  grad.addColorStop(0, '#134e4a')
+  grad.addColorStop(0.75, '#0f3b3a')
+  grad.addColorStop(1, '#0a2929')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Subtle stitched golden-tan mat trim border
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)'
+  ctx.lineWidth = 5
+  ctx.setLineDash([14, 10])
+  ctx.strokeRect(20, 20, 472, 472)
+
+  cachedFeltMat = finalizeTexture(canvas)
+  return cachedFeltMat
+}
+
+export function getBoardAOShadowTexture(): THREE.CanvasTexture {
+  if (cachedBoardAO) return cachedBoardAO
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  ctx.clearRect(0, 0, 512, 512)
+
+  const grad = ctx.createRadialGradient(256, 256, 165, 256, 256, 256)
+  grad.addColorStop(0, 'rgba(5, 8, 15, 0.72)')
+  grad.addColorStop(0.72, 'rgba(5, 8, 15, 0.42)')
+  grad.addColorStop(1, 'rgba(5, 8, 15, 0.0)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 512)
+
+  cachedBoardAO = finalizeTexture(canvas)
+  return cachedBoardAO
+}
+
+export function getBuildingFacadeTexture(
+  floors: number,
+  cols: number,
+  style: 'classic' | 'palace' | 'glass' = 'classic',
+): THREE.CanvasTexture {
+  const key = `${floors}x${cols}-${style}`
+  if (cachedFacades[key]) return cachedFacades[key]
+
+  const w = 128
+  const h = Math.max(64, floors * 48)
+  const [canvas, ctx] = createCanvas(w, h)
+
+  // Base facade wall gradient
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, h)
+  if (style === 'palace') {
+    wallGrad.addColorStop(0, '#fef9c3')
+    wallGrad.addColorStop(1, '#fde68a')
+  } else if (style === 'glass') {
+    wallGrad.addColorStop(0, '#f8fafc')
+    wallGrad.addColorStop(1, '#e2e8f0')
+  } else {
+    wallGrad.addColorStop(0, '#ffffff')
+    wallGrad.addColorStop(1, '#e2e8f0')
+  }
+  ctx.fillStyle = wallGrad
+  ctx.fillRect(0, 0, w, h)
+
+  // Corner pillar / structural trim
+  if (style === 'palace') {
+    ctx.fillStyle = '#991b1b'
+    ctx.fillRect(0, 0, 8, h)
+    ctx.fillRect(w - 8, 0, 8, h)
+    ctx.fillStyle = '#d97706'
+    ctx.fillRect(8, 0, 3, h)
+    ctx.fillRect(w - 11, 0, 3, h)
+  } else {
+    ctx.fillStyle = '#cbd5e1'
+    ctx.fillRect(0, 0, 5, h)
+    ctx.fillRect(w - 5, 0, 5, h)
+  }
+
+  const floorH = h / floors
+  const padX = style === 'palace' ? 14 : 10
+  const usableW = w - padX * 2
+  const cellW = usableW / cols
+
+  for (let r = 0; r < floors; r += 1) {
+    const fy = r * floorH
+
+    // Floor divider band
+    ctx.fillStyle = style === 'palace' ? '#b45309' : '#cbd5e1'
+    ctx.fillRect(0, fy, w, style === 'palace' ? 4 : 3)
+
+    for (let c = 0; c < cols; c += 1) {
+      const winW = Math.max(10, cellW * 0.62)
+      const winH = Math.max(12, floorH * 0.56)
+      const wx = padX + c * cellW + (cellW - winW) / 2
+      const wy = fy + (floorH - winH) / 2 + 1
+
+      // Window outer frame
+      ctx.fillStyle = style === 'palace' ? '#451a03' : '#94a3b8'
+      ctx.fillRect(wx - 2, wy - 2, winW + 4, winH + 4)
+
+      if (style === 'palace') {
+        // Warm illuminated lattice shoji window
+        const paneGrad = ctx.createLinearGradient(wx, wy, wx, wy + winH)
+        paneGrad.addColorStop(0, '#fef08a')
+        paneGrad.addColorStop(1, '#f59e0b')
+        ctx.fillStyle = paneGrad
+        ctx.fillRect(wx, wy, winW, winH)
+        ctx.fillStyle = '#451a03'
+        ctx.fillRect(wx + winW / 2 - 1, wy, 2, winH)
+        ctx.fillRect(wx, wy + winH / 2 - 1, winW, 2)
+      } else {
+        // Glossy blue sky reflection window glass
+        const glassGrad = ctx.createLinearGradient(wx, wy, wx + winW, wy + winH)
+        if (style === 'glass') {
+          glassGrad.addColorStop(0, '#0ea5e9')
+          glassGrad.addColorStop(0.55, '#38bdf8')
+          glassGrad.addColorStop(1, '#1e3a8a')
+        } else {
+          glassGrad.addColorStop(0, '#1d4ed8')
+          glassGrad.addColorStop(0.5, '#38bdf8')
+          glassGrad.addColorStop(1, '#0f172a')
+        }
+        ctx.fillStyle = glassGrad
+        ctx.fillRect(wx, wy, winW, winH)
+
+        // Crisp white highlight streak across pane
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'
+        ctx.beginPath()
+        ctx.moveTo(wx + 2, wy + 2)
+        ctx.lineTo(wx + winW * 0.55, wy + 2)
+        ctx.lineTo(wx + 2, wy + winH * 0.55)
+        ctx.closePath()
+        ctx.fill()
+
+        // White window sill
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(wx - 2, wy + winH + 1, winW + 4, 2)
+      }
+    }
+  }
+
+  // Ground stone plinth edge
+  ctx.fillStyle = style === 'palace' ? '#78350f' : '#94a3b8'
+  ctx.fillRect(0, h - 5, w, 5)
+
+  const tex = finalizeTexture(canvas)
+  cachedFacades[key] = tex
   return tex
 }
 

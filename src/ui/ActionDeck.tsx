@@ -123,46 +123,53 @@ export function ActionDeck() {
   const currentPlayer = game.players[game.currentPlayerIndex]
   const isHumanTurn = currentPlayer && !currentPlayer.isBot && !currentPlayer.bankrupt
   const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
-  const visibleLogs = logExpanded ? game.logs.slice(0, 10) : game.logs.slice(0, 2)
+  const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
 
   return (
     <>
-      {/* Bottom-left compact battle log */}
-      <div className="pointer-events-none fixed bottom-3 left-3 z-20 max-w-[270px] sm:bottom-4 sm:left-4 sm:max-w-[330px]">
-        <GamePanel className="pointer-events-auto overflow-hidden rounded-2xl">
-          <button
-            type="button"
-            onClick={() => setLogExpanded((v) => !v)}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 bg-slate-900/75 px-3 py-1.5 text-[11px] font-extrabold tracking-wider text-sky-200 uppercase"
-          >
-            <span className="flex items-center gap-1.5">
-              <ScrollText className="h-3.5 w-3.5 text-amber-400" />
-              Riwayat Aksi
-            </span>
-            {logExpanded ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5" />
-            )}
-          </button>
+      {/* Bottom-left lightweight floating log feed with upward fade-out */}
+      <div className="pointer-events-none fixed bottom-3 left-3 z-20 flex max-w-[270px] flex-col items-start gap-1.5 sm:bottom-4 sm:left-4 sm:max-w-[340px]">
+        <div
+          className="flex w-full flex-col gap-1"
+          style={{
+            maskImage: 'linear-gradient(to top, black 55%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to top, black 55%, transparent 100%)',
+          }}
+        >
           <AnimatePresence initial={false}>
-            <motion.div
-              key={logExpanded ? 'open' : 'closed'}
-              initial={{ opacity: 0.8 }}
-              animate={{ opacity: 1 }}
-              className="max-h-40 space-y-1 overflow-y-auto px-3 py-2 text-[11px] leading-snug text-slate-200"
-            >
-              {visibleLogs.map((entry, idx) => (
-                <div
-                  key={idx}
-                  className={idx === 0 ? 'font-bold text-amber-200' : 'text-slate-300/85'}
+            {recentChronological.map((entry, idx) => {
+              const isLatest = idx === recentChronological.length - 1
+              return (
+                <motion.div
+                  key={`${entry}-${idx}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: isLatest ? 1 : Math.max(0.35, 0.5 + idx * 0.12), y: 0 }}
+                  className={`rounded-xl border px-2.5 py-1 text-[11px] leading-snug backdrop-blur-xs ${
+                    isLatest
+                      ? 'border-amber-300/40 bg-slate-950/80 font-bold text-amber-200 shadow-md'
+                      : 'border-white/10 bg-slate-950/55 text-slate-200'
+                  }`}
                 >
-                  • {entry}
-                </div>
-              ))}
-            </motion.div>
+                  {entry}
+                </motion.div>
+              )
+            })}
           </AnimatePresence>
-        </GamePanel>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setLogExpanded((v) => !v)}
+          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/75 px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-sky-200 uppercase backdrop-blur-sm transition hover:bg-slate-900"
+        >
+          <ScrollText className="h-3 w-3 text-amber-400" />
+          <span>{logExpanded ? 'Ringkas' : 'Riwayat'}</span>
+          {logExpanded ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronUp className="h-3 w-3" />
+          )}
+        </button>
       </div>
 
       {/* Bottom-right chunky arcade action deck */}

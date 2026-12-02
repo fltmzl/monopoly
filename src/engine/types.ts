@@ -68,6 +68,7 @@ export interface GameState {
   lastDice: [number, number] | null
   doublesCount: number
   owners: Record<number, string>
+  houses: Record<number, number>
   pendingPropertyTileId: number | null
   winnerId: string | null
   logs: string[]

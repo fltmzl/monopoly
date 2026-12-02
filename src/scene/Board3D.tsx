@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Text } from '@react-three/drei'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
 import { BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
-import type { Tile } from '../engine'
+import type { AsianCountryCode, Tile } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { BOARD_INNER_HALF, BOARD_OUTER_HALF, TILE_TRANSFORMS } from './boardLayout'
 import {
+  getBuildingFacadeTexture,
   getCardDeckTexture,
   getFlagTexture,
   getLabelPillTexture,
+  getOakFrameTexture,
   getTileHighlightTexture,
   getVignetteOverlayTexture,
   getWorldMapTexture,
@@ -174,29 +177,565 @@ function MiniAirplane({
   )
 }
 
+function PhysicalCardDeck({
+  position,
+  rotationY,
+  texture,
+  accentColor,
+}: {
+  position: [number, number, number]
+  rotationY: number
+  texture: THREE.Texture
+  accentColor: string
+}) {
+  const layers = [
+    { y: 0.03, rot: -0.04, dx: -0.02, dz: 0.01 },
+    { y: 0.075, rot: 0.02, dx: 0.015, dz: -0.01 },
+    { y: 0.12, rot: -0.015, dx: -0.01, dz: 0.015 },
+    { y: 0.165, rot: 0.025, dx: 0.01, dz: -0.01 },
+    { y: 0.21, rot: 0, dx: 0, dz: 0 },
+  ]
+
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {layers.map((layer, idx) => (
+        <group key={idx} position={[layer.dx, layer.y, layer.dz]} rotation={[0, layer.rot, 0]}>
+          <RoundedBox args={[2.16, 0.044, 1.42]} radius={0.014} smoothness={2} castShadow receiveShadow>
+            <meshStandardMaterial
+              color={idx === layers.length - 1 ? '#ffffff' : idx % 2 === 0 ? '#f1f5f9' : accentColor}
+              roughness={0.42}
+            />
+          </RoundedBox>
+        </group>
+      ))}
+      <mesh position={[0, 0.238, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.06, 1.33]} />
+        <meshBasicMaterial map={texture} />
+      </mesh>
+    </group>
+  )
+}
+
+const HOUSE_ROW_X: Record<number, number[]> = {
+  1: [0],
+  2: [-0.155, 0.155],
+  3: [-0.235, 0, 0.235],
+  4: [-0.295, -0.098, 0.098, 0.295],
+}
+
+const HOUSE_STAGE_SPECS: {
+  width: number
+  depth: number
+  wallH: number
+  roofH: number
+  floors: number
+}[] = [
+  { width: 0.2, depth: 0.175, wallH: 0.14, roofH: 0.095, floors: 1 }, // Rumah ke-1 (1 lantai)
+  { width: 0.19, depth: 0.17, wallH: 0.22, roofH: 0.1, floors: 2 }, // Rumah ke-2 (2 lantai)
+  { width: 0.18, depth: 0.165, wallH: 0.3, roofH: 0.105, floors: 3 }, // Rumah ke-3 (3 lantai)
+  { width: 0.17, depth: 0.16, wallH: 0.39, roofH: 0.11, floors: 4 }, // Rumah ke-4 (4 lantai)
+]
+
+function PitchedHipRoof({
+  width,
+  depth,
+  height,
+  position,
+  color,
+}: {
+  width: number
+  depth: number
+  height: number
+  position: [number, number, number]
+  color: string
+}) {
+  return (
+    <group position={position} scale={[width, 1, depth]}>
+      <mesh rotation={[0, Math.PI / 4, 0]} castShadow>
+        <coneGeometry args={[Math.SQRT1_2, height, 4]} />
+        <meshStandardMaterial color={color} roughness={0.3} />
+      </mesh>
+    </group>
+  )
+}
+
+function getHotelRegion(countryCode?: AsianCountryCode): 'east_asia' | 'asean_resort' | 'modern_hub' {
+  if (countryCode === 'cn' || countryCode === 'kr' || countryCode === 'jp') return 'east_asia'
+  if (countryCode === 'sg' || countryCode === 'my') return 'modern_hub'
+  return 'asean_resort'
+}
+
+function FacadeBox({
+  args,
+  position,
+  floors,
+  cols,
+  style = 'classic',
+  capColor = '#ffffff',
+}: {
+  args: [number, number, number]
+  position: [number, number, number]
+  floors: number
+  cols: number
+  style?: 'classic' | 'palace' | 'glass'
+  capColor?: string
+}) {
+  const facadeTex = useMemo(
+    () => getBuildingFacadeTexture(floors, cols, style),
+    [floors, cols, style],
+  )
+  return (
+    <mesh position={position} castShadow receiveShadow>
+      <boxGeometry args={args} />
+      <meshStandardMaterial attach="material-0" map={facadeTex} roughness={0.35} />
+      <meshStandardMaterial attach="material-1" map={facadeTex} roughness={0.35} />
+      <meshStandardMaterial attach="material-2" color={capColor} roughness={0.4} />
+      <meshStandardMaterial attach="material-3" color="#cbd5e1" roughness={0.6} />
+      <meshStandardMaterial attach="material-4" map={facadeTex} roughness={0.35} />
+      <meshStandardMaterial attach="material-5" map={facadeTex} roughness={0.35} />
+    </mesh>
+  )
+}
+
+function PopScaleGroup({
+  position,
+  children,
+  triggerKey,
+}: {
+  position: [number, number, number]
+  children: React.ReactNode
+  triggerKey: string | number
+}) {
+  const ref = useRef<THREE.Group>(null)
+  const animRef = useRef(0)
+
+  useEffect(() => {
+    animRef.current = 0
+  }, [triggerKey])
+
+  useFrame((_, delta) => {
+    const g = ref.current
+    if (!g) return
+    animRef.current = Math.min(1, animRef.current + delta * 3.8)
+    const t = animRef.current
+    const scale =
+      t < 0.65 ? (t / 0.65) * 1.2 : 1.2 - ((t - 0.65) / 0.35) * 0.2
+    g.scale.setScalar(Math.max(0.01, scale))
+  })
+
+  return (
+    <group ref={ref} position={position}>
+      {children}
+    </group>
+  )
+}
+
+function PagodaHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Elevated grand imperial stone podium */}
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.7, 0.044, 0.34]} />
+        <meshStandardMaterial color="#f1f5f9" roughness={0.42} />
+      </mesh>
+      <mesh position={[0, 0.048, 0]} castShadow>
+        <boxGeometry args={[0.64, 0.012, 0.29]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.3} />
+      </mesh>
+      {/* Front & back red ceremonial staircases */}
+      <mesh position={[0, 0.018, 0.185]} castShadow>
+        <boxGeometry args={[0.18, 0.032, 0.045]} />
+        <meshStandardMaterial color="#dc2626" roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.018, -0.185]} castShadow>
+        <boxGeometry args={[0.18, 0.032, 0.045]} />
+        <meshStandardMaterial color="#dc2626" roughness={0.4} />
+      </mesh>
+
+      {/* Tier 1: Grand Lower Palace Hall (3 floors) + 4 tall vermilion pillars */}
+      <FacadeBox
+        args={[0.56, 0.25, 0.24]}
+        position={[0, 0.179, 0]}
+        floors={3}
+        cols={4}
+        style="palace"
+        capColor="#fef3c7"
+      />
+      {[
+        [-0.27, 0.179, 0.115],
+        [0.27, 0.179, 0.115],
+        [-0.27, 0.179, -0.115],
+        [0.27, 0.179, -0.115],
+      ].map(([px, py, pz], idx) => (
+        <mesh key={idx} position={[px, py, pz]} castShadow>
+          <cylinderGeometry args={[0.022, 0.026, 0.25, 10]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.35} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.313, 0]} castShadow>
+        <boxGeometry args={[0.66, 0.018, 0.31]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
+      </mesh>
+      <PitchedHipRoof width={0.64} depth={0.3} height={0.11} position={[0, 0.377, 0]} color={ownerColor} />
+
+      {/* Tier 2: Middle Royal Pagoda Level (2 floors) */}
+      <FacadeBox
+        args={[0.4, 0.21, 0.19]}
+        position={[0, 0.465, 0]}
+        floors={2}
+        cols={3}
+        style="palace"
+        capColor="#fef3c7"
+      />
+      <mesh position={[0, 0.578, 0]} castShadow>
+        <boxGeometry args={[0.5, 0.016, 0.25]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
+      </mesh>
+      <PitchedHipRoof width={0.48} depth={0.24} height={0.1} position={[0, 0.636, 0]} color={ownerColor} />
+
+      {/* Tier 3: Top Imperial Pavilion (2 floors) */}
+      <FacadeBox
+        args={[0.25, 0.18, 0.14]}
+        position={[0, 0.71, 0]}
+        floors={2}
+        cols={2}
+        style="palace"
+        capColor="#fef3c7"
+      />
+      <mesh position={[0, 0.808, 0]} castShadow>
+        <boxGeometry args={[0.33, 0.014, 0.19]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
+      </mesh>
+      <PitchedHipRoof width={0.32} depth={0.185} height={0.12} position={[0, 0.875, 0]} color={ownerColor} />
+
+      {/* Tall gleaming golden pagoda spire */}
+      <mesh position={[0, 1.005, 0]} castShadow>
+        <cylinderGeometry args={[0.01, 0.03, 0.16, 10]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.45}
+          metalness={0.6}
+          roughness={0.2}
+        />
+      </mesh>
+      <mesh position={[0, 1.09, 0]} castShadow>
+        <octahedronGeometry args={[0.038, 0]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.55}
+          metalness={0.6}
+          roughness={0.2}
+        />
+      </mesh>
+    </group>
+  )
+}
+
+function ResortHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Grand travertine luxury resort podium */}
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.74, 0.044, 0.36]} />
+        <meshStandardMaterial color="#fef3c7" roughness={0.45} />
+      </mesh>
+      {/* Gold podium trim */}
+      <mesh position={[0, 0.048, 0]}>
+        <boxGeometry args={[0.75, 0.008, 0.37]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.3} />
+      </mesh>
+
+      {/* Glowing infinity pool + parasols on front terrace */}
+      <mesh position={[-0.14, 0.052, 0.12]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.28, 0.09]} />
+        <meshStandardMaterial color="#06b6d4" emissive="#0891b2" emissiveIntensity={0.28} roughness={0.15} />
+      </mesh>
+      {[0.12, 0.24].map((ux, idx) => (
+        <group key={idx} position={[ux, 0.05, 0.125]}>
+          <mesh position={[0, 0.038, 0]} castShadow>
+            <cylinderGeometry args={[0.008, 0.008, 0.075, 6]} />
+            <meshStandardMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0, 0.08, 0]} castShadow>
+            <coneGeometry args={[0.055, 0.028, 8]} />
+            <meshStandardMaterial color={idx === 0 ? '#f43f5e' : '#f59e0b'} roughness={0.35} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Left & Right 5-story Luxury Resort Wings */}
+      {[-0.22, 0.22].map((wx, idx) => (
+        <group key={idx} position={[wx, 0, -0.045]}>
+          <FacadeBox
+            args={[0.21, 0.36, 0.18]}
+            position={[0, 0.23, 0]}
+            floors={5}
+            cols={2}
+            style="classic"
+          />
+          <mesh position={[0, 0.418, 0]} castShadow>
+            <boxGeometry args={[0.24, 0.016, 0.21]} />
+            <meshStandardMaterial color="#ffffff" roughness={0.35} />
+          </mesh>
+          <PitchedHipRoof width={0.23} depth={0.2} height={0.09} position={[0, 0.471, 0]} color={ownerColor} />
+        </group>
+      ))}
+
+      {/* Grand Central 8-Story Resort Atrium Tower */}
+      <FacadeBox
+        args={[0.32, 0.68, 0.22]}
+        position={[0, 0.39, -0.045]}
+        floors={8}
+        cols={4}
+        style="glass"
+        capColor="#ffffff"
+      />
+      {/* Upper Luxury Sky Penthouse Tier (2 floors) */}
+      <FacadeBox
+        args={[0.24, 0.15, 0.17]}
+        position={[0, 0.805, -0.045]}
+        floors={2}
+        cols={3}
+        style="glass"
+        capColor="#ffffff"
+      />
+      {/* Double white + gold penthouse cornice */}
+      <mesh position={[0, 0.888, -0.045]} castShadow>
+        <boxGeometry args={[0.28, 0.018, 0.2]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.902, -0.045]} castShadow>
+        <boxGeometry args={[0.26, 0.01, 0.185]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.45} roughness={0.25} />
+      </mesh>
+      <PitchedHipRoof width={0.275} depth={0.195} height={0.13} position={[0, 0.972, -0.045]} color={ownerColor} />
+
+      {/* Golden Luxury Crown Emblem at apex */}
+      <mesh position={[0, 1.07, -0.045]} castShadow>
+        <octahedronGeometry args={[0.052, 0]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.5}
+          metalness={0.55}
+          roughness={0.2}
+        />
+      </mesh>
+
+      {/* Grand Front & Back Porte-Cochère VIP Canopies */}
+      <mesh position={[0, 0.095, 0.085]} castShadow>
+        <boxGeometry args={[0.2, 0.022, 0.06]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.052, 0.1]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.09, 0.1]} />
+        <meshStandardMaterial color="#dc2626" roughness={0.5} />
+      </mesh>
+      <mesh position={[0, 0.095, -0.175]} castShadow>
+        <boxGeometry args={[0.2, 0.022, 0.05]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      </mesh>
+    </group>
+  )
+}
+
+function ModernTowerHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Sleek stepped marble podium */}
+      <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.72, 0.05, 0.34]} />
+        <meshStandardMaterial color="#e2e8f0" roughness={0.35} />
+      </mesh>
+      {/* VIP glowing entrance canopy */}
+      <mesh position={[0, 0.085, 0.13]} castShadow>
+        <boxGeometry args={[0.26, 0.024, 0.07]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.085, -0.13]} castShadow>
+        <boxGeometry args={[0.26, 0.024, 0.07]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      </mesh>
+
+      {/* Twin 9-Story Glass Skyscraper Towers */}
+      {[-0.19, 0.19].map((tx, idx) => (
+        <group key={idx} position={[tx, 0, 0]}>
+          <FacadeBox
+            args={[0.23, 0.84, 0.21]}
+            position={[0, 0.47, 0]}
+            floors={9}
+            cols={3}
+            style="glass"
+            capColor="#f8fafc"
+          />
+          {/* Gold vertical architectural fins */}
+          <mesh position={[0, 0.47, 0.108]}>
+            <boxGeometry args={[0.024, 0.84, 0.01]} />
+            <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 0.47, -0.108]}>
+            <boxGeometry args={[0.024, 0.84, 0.01]} />
+            <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.25} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Iconic Cantilevered SkyPark Deck bridging both towers (Marina Bay style) */}
+      <mesh position={[0, 0.925, 0]} castShadow>
+        <boxGeometry args={[0.7, 0.065, 0.25]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.28} />
+      </mesh>
+      <mesh position={[0, 0.965, 0]}>
+        <boxGeometry args={[0.66, 0.016, 0.21]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.45} roughness={0.25} />
+      </mesh>
+      {/* Rooftop SkyPool */}
+      <mesh position={[0, 0.976, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.42, 0.11]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.4} roughness={0.12} />
+      </mesh>
+
+      {/* Twin Tall Golden Skyline Spires */}
+      {[-0.22, 0.22].map((sx, idx) => (
+        <mesh key={idx} position={[sx, 1.06, 0]} castShadow>
+          <cylinderGeometry args={[0.008, 0.024, 0.18, 8]} />
+          <meshStandardMaterial
+            color="#fde047"
+            emissive="#f59e0b"
+            emissiveIntensity={0.5}
+            metalness={0.6}
+            roughness={0.2}
+          />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function PropertyBuildings3D({
+  position,
+  scale = 1,
+  level,
+  ownerColor,
+  countryCode,
+}: {
+  position: [number, number, number]
+  scale?: number
+  level: number
+  ownerColor: string
+  countryCode?: AsianCountryCode
+}) {
+  if (level <= 0) return null
+
+  if (level >= 5) {
+    const region = getHotelRegion(countryCode)
+    return (
+      <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
+        <PopScaleGroup position={[0, 0, 0]} triggerKey={`hotel-${region}`}>
+          {region === 'east_asia' ? (
+            <PagodaHotelModel ownerColor={ownerColor} />
+          ) : region === 'modern_hub' ? (
+            <ModernTowerHotelModel ownerColor={ownerColor} />
+          ) : (
+            <ResortHotelModel ownerColor={ownerColor} />
+          )}
+        </PopScaleGroup>
+      </group>
+    )
+  }
+
+  const count = Math.min(4, Math.max(1, level))
+  const offsets = HOUSE_ROW_X[count] ?? HOUSE_ROW_X[1]
+
+  return (
+    <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
+      {offsets.map((x, idx) => {
+        const spec = HOUSE_STAGE_SPECS[idx] ?? HOUSE_STAGE_SPECS[0]
+        return (
+          <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-${idx}`}>
+            {/* Stone plinth */}
+            <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
+              <boxGeometry args={[spec.width + 0.018, 0.024, spec.depth + 0.018]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
+            </mesh>
+            {/* Stepped white building with glass window facade (1 -> 2 -> 3 -> 4 floors) */}
+            <FacadeBox
+              args={[spec.width, spec.wallH, spec.depth]}
+              position={[0, 0.024 + spec.wallH / 2, 0]}
+              floors={spec.floors}
+              cols={2}
+              style="classic"
+            />
+            {/* White roof cornice overhang */}
+            <mesh position={[0, 0.024 + spec.wallH + 0.01, 0]} castShadow>
+              <boxGeometry args={[spec.width + 0.03, 0.02, spec.depth + 0.03]} />
+              <meshStandardMaterial color="#ffffff" roughness={0.35} />
+            </mesh>
+            {/* Owner-colored pitched hip roof cleanly matched to width & depth */}
+            <PitchedHipRoof
+              width={spec.width + 0.024}
+              depth={spec.depth + 0.024}
+              height={spec.roofH}
+              position={[0, 0.024 + spec.wallH + 0.02 + spec.roofH / 2, 0]}
+              color={ownerColor}
+            />
+            {/* Front & back entrance awnings */}
+            <mesh position={[0, 0.056, spec.depth / 2 + 0.016]} castShadow>
+              <boxGeometry args={[spec.width * 0.5, 0.016, 0.032]} />
+              <meshStandardMaterial color={ownerColor} roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.056, -spec.depth / 2 - 0.016]} castShadow>
+              <boxGeometry args={[spec.width * 0.5, 0.016, 0.032]} />
+              <meshStandardMaterial color={ownerColor} roughness={0.35} />
+            </mesh>
+          </PopScaleGroup>
+        )
+      })}
+    </group>
+  )
+}
+
 interface TileMeshProps {
   tile: Tile
   ownerColor?: string
+  houseLevel?: number
   isMonopolyComplete?: boolean
   isCurrentLanding?: boolean
+  isInPathTrail?: boolean
   isSelected: boolean
   onSelect: (tileId: number) => void
+  onHoverChange: (tileId: number | null) => void
 }
 
 function TileMesh({
   tile,
   ownerColor,
+  houseLevel = 0,
   isMonopolyComplete = false,
   isCurrentLanding = false,
+  isInPathTrail = false,
   isSelected,
   onSelect,
+  onHoverChange,
 }: TileMeshProps) {
   const [hovered, setHovered] = useState(false)
+  const liftGroupRef = useRef<THREE.Group>(null)
+  const flagGroupRef = useRef<THREE.Group>(null)
   const transform = TILE_TRANSFORMS[tile.id]
   const surfaceColor = getTileSurfaceColor(tile)
   const stripColor = getOuterStripColor(tile)
   const w = transform.width - 0.04
   const d = transform.depth - 0.04
+  const hasBuildings = Boolean(ownerColor && tile.type === 'property' && houseLevel > 0)
+  // Tiles directly flanking a corner (id % 10 === 1 or 9) shift slightly away from the shared corner diagonal
+  const cornerAdjSign = tile.id % 10 === 1 ? -1 : tile.id % 10 === 9 ? 1 : 0
+  const buildingX = cornerAdjSign * 0.14
+  const buildingZ = cornerAdjSign !== 0 ? -d / 2 - 0.165 : -d / 2 - 0.21
+  const buildingScale = cornerAdjSign !== 0 ? 0.84 : 1
+  const targetFlagX = hasBuildings && cornerAdjSign !== 0 ? cornerAdjSign * 0.22 : 0
+  const targetFlagZ = hasBuildings ? -d / 2 - 0.6 : -d / 2 - 0.25
 
   const flagTex = useMemo(
     () => (tile.isCountryHub && tile.countryCode ? getFlagTexture(tile.countryCode) : null),
@@ -210,10 +749,24 @@ function TileMesh({
   const highlightTex = useMemo(() => {
     if (isSelected) return getTileHighlightTexture('#fde047', 0.16)
     if (hovered) return getTileHighlightTexture('#ffffff', 0.12)
+    if (isInPathTrail) return getTileHighlightTexture('#22d3ee', 0.22)
     if (isCurrentLanding) return getTileHighlightTexture('#38bdf8', 0.12)
-    if (isMonopolyComplete) return getTileHighlightTexture('#facc15', 0.05)
+    if (isMonopolyComplete) return getTileHighlightTexture('#facc15', 0.06)
     return null
-  }, [isSelected, hovered, isCurrentLanding, isMonopolyComplete])
+  }, [isSelected, hovered, isInPathTrail, isCurrentLanding, isMonopolyComplete])
+
+  useFrame((_, delta) => {
+    const g = liftGroupRef.current
+    if (g) {
+      const targetY = hovered ? 0.095 : isSelected ? 0.055 : isInPathTrail ? 0.035 : 0
+      g.position.y = THREE.MathUtils.lerp(g.position.y, targetY, Math.min(1, delta * 14))
+    }
+    const fg = flagGroupRef.current
+    if (fg) {
+      fg.position.x = THREE.MathUtils.lerp(fg.position.x, targetFlagX, Math.min(1, delta * 10))
+      fg.position.z = THREE.MathUtils.lerp(fg.position.z, targetFlagZ, Math.min(1, delta * 10))
+    }
+  })
 
   return (
     <group
@@ -226,64 +779,18 @@ function TileMesh({
       onPointerOver={(e) => {
         e.stopPropagation()
         setHovered(true)
+        onHoverChange(tile.id)
         document.body.style.cursor = 'pointer'
       }}
       onPointerOut={() => {
         setHovered(false)
+        onHoverChange(null)
         document.body.style.cursor = 'auto'
       }}
     >
-      {/* Sleek dark tile slab (stays fixed at y=0 so it never covers artwork) */}
-      <mesh receiveShadow castShadow position={[0, 0, 0]}>
-        <boxGeometry args={[w, 0.08, d]} />
-        <meshStandardMaterial color={surfaceColor} roughness={0.45} metalness={0.1} />
-      </mesh>
-
-      {/* Translucent glowing border overlay for hover / select / active landing / monopoly */}
-      {highlightTex && (
-        <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[w + 0.01, d + 0.01]} />
-          <meshBasicMaterial map={highlightTex} transparent depthWrite={false} />
-        </mesh>
-      )}
-
-      {/* Full-Cover Tile Artwork + Dark Vignette Overlay (all 40 tiles!) */}
-      {landmarkTex && (
-        <group position={[0, 0.046, transform.isCorner ? 0 : -0.19]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry
-              args={
-                transform.isCorner
-                  ? [w - 0.06, d - 0.06]
-                  : [ART_PLANE_WIDTH, ART_PLANE_DEPTH]
-              }
-            />
-            <meshBasicMaterial map={landmarkTex} />
-          </mesh>
-          <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry
-              args={
-                transform.isCorner
-                  ? [w - 0.06, d - 0.06]
-                  : [ART_PLANE_WIDTH, ART_PLANE_DEPTH]
-              }
-            />
-            <meshBasicMaterial map={vignetteTex} transparent />
-          </mesh>
-        </group>
-      )}
-
-      {/* Vibrant outer edge color strip (holds price) */}
-      {stripColor && !transform.isCorner && (
-        <mesh castShadow position={[0, 0.052, d / 2 - 0.19]}>
-          <boxGeometry args={[w - 0.02, 0.036, 0.36]} />
-          <meshStandardMaterial color={stripColor} roughness={0.32} metalness={0.05} />
-        </mesh>
-      )}
-
-      {/* Country Flag positioned ABOVE the country complex (outside the card on courtyard edge) */}
+      {/* Country Flag positioned ABOVE the complex on courtyard edge (slides deeper when houses/hotel are built) */}
       {flagTex && !transform.isCorner && (
-        <group position={[0, 0.06, -d / 2 - 0.25]}>
+        <group ref={flagGroupRef} position={[0, 0.044, -d / 2 - 0.25]}>
           <mesh position={[0, -0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[0.58, 0.39]} />
             <meshBasicMaterial color="#ffffff" />
@@ -295,145 +802,213 @@ function TileMesh({
         </group>
       )}
 
-      {/* "NEGARA" pill tag centered near top edge inside Country Hub cards */}
-      {tile.isCountryHub && (
-        <group position={[0, 0.056, -d / 2 + 0.15]}>
-          <mesh>
-            <boxGeometry args={[0.5, 0.014, 0.15]} />
-            <meshStandardMaterial color="#ef4444" roughness={0.35} />
-          </mesh>
-          <Text
-            font={GAME_FONT_URL}
-            position={[0, 0.012, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            fontSize={0.088}
-            color="#ffffff"
-            outlineWidth={0.008}
-            outlineColor="#7f1d1d"
-            anchorX="center"
-            anchorY="middle"
-          >
-            NEGARA
-          </Text>
-        </group>
+      {/* Houses (1-4) & Hotel placed on courtyard lip above the tile so pawns never collide */}
+      {hasBuildings && ownerColor && !transform.isCorner && (
+        <PropertyBuildings3D
+          position={[buildingX, 0.035, buildingZ]}
+          scale={buildingScale}
+          level={houseLevel}
+          ownerColor={ownerColor}
+          countryCode={tile.countryCode}
+        />
       )}
 
-      {/* "HANYA LEWAT" clarifying tag on Penjara corner (Tile #10) */}
-      {tile.type === 'jail' && (
-        <group position={[0, 0.058, 0.14]}>
-          <mesh>
-            <boxGeometry args={[0.92, 0.015, 0.2]} />
-            <meshStandardMaterial color="#facc15" roughness={0.35} />
-          </mesh>
-          <Text
-            font={GAME_FONT_URL}
-            position={[0, 0.012, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            fontSize={0.115}
-            color="#0f172a"
-            anchorX="center"
-            anchorY="middle"
-          >
-            HANYA LEWAT
-          </Text>
-        </group>
-      )}
+      {/* Entire tile elevates together smoothly on hover/select/path */}
+      <group ref={liftGroupRef}>
+        <mesh receiveShadow castShadow position={[0, 0, 0]}>
+          <boxGeometry args={[w, 0.08, d]} />
+          <meshStandardMaterial color={surfaceColor} roughness={0.45} metalness={0.1} />
+        </mesh>
 
-      {/* Owner territory marker & flag */}
-      {ownerColor && (
-        <group position={[0, 0.056, -d / 2 + 0.06]}>
-          <mesh>
-            <boxGeometry args={[w - 0.08, 0.03, 0.08]} />
-            <meshStandardMaterial
-              color={ownerColor}
-              emissive={ownerColor}
-              emissiveIntensity={0.35}
-            />
+        {/* Translucent glowing border overlay */}
+        {highlightTex && (
+          <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[w + 0.01, d + 0.01]} />
+            <meshBasicMaterial map={highlightTex} transparent depthWrite={false} />
           </mesh>
-          <mesh position={[w * 0.36, 0.16, 0.12]} castShadow>
-            <cylinderGeometry args={[0.025, 0.025, 0.32, 8]} />
-            <meshStandardMaterial color="#f8fafc" metalness={0.5} roughness={0.25} />
+        )}
+
+        {/* Full-Cover Tile Artwork + Dark Vignette Overlay */}
+        {landmarkTex && (
+          <group position={[0, 0.046, transform.isCorner ? 0 : -0.19]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry
+                args={
+                  transform.isCorner
+                    ? [w - 0.06, d - 0.06]
+                    : [ART_PLANE_WIDTH, ART_PLANE_DEPTH]
+                }
+              />
+              <meshBasicMaterial map={landmarkTex} />
+            </mesh>
+            <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry
+                args={
+                  transform.isCorner
+                    ? [w - 0.06, d - 0.06]
+                    : [ART_PLANE_WIDTH, ART_PLANE_DEPTH]
+                }
+              />
+              <meshBasicMaterial map={vignetteTex} transparent />
+            </mesh>
+          </group>
+        )}
+
+        {/* Vibrant outer edge color strip */}
+        {stripColor && !transform.isCorner && (
+          <mesh castShadow position={[0, 0.052, d / 2 - 0.19]}>
+            <boxGeometry args={[w - 0.02, 0.036, 0.36]} />
+            <meshStandardMaterial color={stripColor} roughness={0.32} metalness={0.05} />
           </mesh>
-          <mesh position={[w * 0.36 + 0.09, 0.27, 0.12]} castShadow>
-            <boxGeometry args={[0.18, 0.12, 0.03]} />
-            <meshStandardMaterial
-              color={ownerColor}
-              emissive={ownerColor}
-              emissiveIntensity={0.3}
-            />
-          </mesh>
-          {isMonopolyComplete && (
-            <mesh position={[w * 0.36, 0.38, 0.12]} castShadow>
-              <octahedronGeometry args={[0.07, 0]} />
+        )}
+
+        {/* "NEGARA" pill tag */}
+        {tile.isCountryHub && (
+          <group position={[0, 0.056, -d / 2 + 0.15]}>
+            <mesh>
+              <boxGeometry args={[0.5, 0.014, 0.15]} />
+              <meshStandardMaterial color="#ef4444" roughness={0.35} />
+            </mesh>
+            <Text
+              font={GAME_FONT_URL}
+              position={[0, 0.012, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              fontSize={0.088}
+              color="#ffffff"
+              outlineWidth={0.008}
+              outlineColor="#7f1d1d"
+              anchorX="center"
+              anchorY="middle"
+            >
+              NEGARA
+            </Text>
+          </group>
+        )}
+
+        {/* "HANYA LEWAT" clarifying tag on Penjara corner (Tile #10) */}
+        {tile.type === 'jail' && (
+          <group position={[0, 0.058, 0.14]}>
+            <mesh>
+              <boxGeometry args={[0.92, 0.015, 0.2]} />
+              <meshStandardMaterial color="#facc15" roughness={0.35} />
+            </mesh>
+            <Text
+              font={GAME_FONT_URL}
+              position={[0, 0.012, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              fontSize={0.115}
+              color="#0f172a"
+              anchorX="center"
+              anchorY="middle"
+            >
+              HANYA LEWAT
+            </Text>
+          </group>
+        )}
+
+        {/* Owner territory marker & flagpole */}
+        {ownerColor && (
+          <group position={[0, 0.056, -d / 2 + 0.06]}>
+            <mesh>
+              <boxGeometry args={[w - 0.08, 0.03, 0.08]} />
               <meshStandardMaterial
-                color="#fde047"
-                emissive="#facc15"
-                emissiveIntensity={0.7}
-                metalness={0.4}
-                roughness={0.2}
+                color={ownerColor}
+                emissive={ownerColor}
+                emissiveIntensity={0.35}
               />
             </mesh>
-          )}
-        </group>
-      )}
+            <mesh position={[w * 0.36, 0.16, 0.12]} castShadow>
+              <cylinderGeometry args={[0.025, 0.025, 0.32, 8]} />
+              <meshStandardMaterial color="#f8fafc" metalness={0.5} roughness={0.25} />
+            </mesh>
+            <mesh position={[w * 0.36 + 0.09, 0.27, 0.12]} castShadow>
+              <boxGeometry args={[0.18, 0.12, 0.03]} />
+              <meshStandardMaterial
+                color={ownerColor}
+                emissive={ownerColor}
+                emissiveIntensity={0.3}
+              />
+            </mesh>
+            {isMonopolyComplete && (
+              <mesh position={[w * 0.36, 0.38, 0.12]} castShadow>
+                <octahedronGeometry args={[0.07, 0]} />
+                <meshStandardMaterial
+                  color="#fde047"
+                  emissive="#facc15"
+                  emissiveIntensity={0.7}
+                  metalness={0.4}
+                  roughness={0.2}
+                />
+              </mesh>
+            )}
+          </group>
+        )}
 
-      {/* Dark rounded pill backdrop behind city/country/corner name */}
-      <mesh
-        position={[0, 0.054, transform.isCorner ? 0.44 : 0.22]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <planeGeometry args={[transform.isCorner ? 1.24 : w - 0.08, transform.isCorner ? 0.32 : 0.25]} />
-        <meshBasicMaterial map={labelPillTex} transparent />
-      </mesh>
+        {/* Dark rounded pill backdrop behind city/country/corner name */}
+        <mesh
+          position={[0, 0.054, transform.isCorner ? 0.44 : 0.22]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <planeGeometry
+            args={[transform.isCorner ? 1.24 : w - 0.08, transform.isCorner ? 0.32 : 0.25]}
+          />
+          <meshBasicMaterial map={labelPillTex} transparent />
+        </mesh>
 
-      {/* Tile name in playful Lilita One game font with bold dark outline */}
-      <Text
-        font={GAME_FONT_URL}
-        position={[0, 0.062, transform.isCorner ? 0.44 : 0.22]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={transform.isCorner ? 0.175 : 0.132}
-        maxWidth={transform.isCorner ? 1.15 : w - 0.14}
-        textAlign="center"
-        anchorX="center"
-        anchorY="middle"
-        color="#ffffff"
-        outlineWidth={0.015}
-        outlineColor="#070e1a"
-      >
-        {tile.shortName}
-      </Text>
-
-      {/* Price inside the outer vibrant color block */}
-      {(tile.price || tile.taxAmount) && (
+        {/* Tile name */}
         <Text
           font={GAME_FONT_URL}
-          position={[0, 0.078, d / 2 - 0.19]}
+          position={[0, 0.062, transform.isCorner ? 0.44 : 0.22]}
           rotation={[-Math.PI / 2, 0, 0]}
-          fontSize={0.205}
+          fontSize={transform.isCorner ? 0.175 : 0.132}
+          maxWidth={transform.isCorner ? 1.15 : w - 0.14}
+          textAlign="center"
           anchorX="center"
           anchorY="middle"
-          color={darkTextOnYellow ? '#0f172a' : '#ffffff'}
-          outlineWidth={darkTextOnYellow ? 0.01 : 0.016}
-          outlineColor={darkTextOnYellow ? '#fef08a' : '#090f1d'}
+          color="#ffffff"
+          outlineWidth={0.015}
+          outlineColor="#070e1a"
         >
-          {`${tile.price ?? tile.taxAmount}`}
+          {tile.shortName}
         </Text>
-      )}
+
+        {/* Price inside outer vibrant color block */}
+        {(tile.price || tile.taxAmount) && (
+          <Text
+            font={GAME_FONT_URL}
+            position={[0, 0.078, d / 2 - 0.19]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            fontSize={0.205}
+            anchorX="center"
+            anchorY="middle"
+            color={darkTextOnYellow ? '#0f172a' : '#ffffff'}
+            outlineWidth={darkTextOnYellow ? 0.01 : 0.016}
+            outlineColor={darkTextOnYellow ? '#fef08a' : '#090f1d'}
+          >
+            {`${tile.price ?? tile.taxAmount}`}
+          </Text>
+        )}
+      </group>
     </group>
   )
 }
 
 export function Board3D() {
   const owners = useGameStore((s) => s.game.owners)
+  const houses = useGameStore((s) => s.game.houses)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const visualPositions = useGameStore((s) => s.visualPositions)
+  const pathTrailTileIds = useGameStore((s) => s.pathTrailTileIds)
   const selectedTileId = useGameStore((s) => s.selectedTileId)
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
+  const setHoveredTileId = useGameStore((s) => s.setHoveredTileId)
 
   const worldMapTex = useMemo(() => getWorldMapTexture(), [])
   const undianTex = useMemo(() => getCardDeckTexture('undian'), [])
   const pasporTex = useMemo(() => getCardDeckTexture('paspor'), [])
+  const oakTexH = useMemo(() => getOakFrameTexture(false), [])
+  const oakTexV = useMemo(() => getOakFrameTexture(true), [])
 
   const playerColorById: Record<string, string> = {}
   for (const p of players) {
@@ -459,28 +1034,47 @@ export function Board3D() {
     return completeSet
   }, [owners])
 
+  const pathTrailSet = useMemo(() => new Set(pathTrailTileIds), [pathTrailTileIds])
+
   const currentPlayer = players[currentPlayerIndex]
   const currentLandingTileId = currentPlayer
     ? (visualPositions[currentPlayer.id] ?? currentPlayer.position)
     : null
 
+  const railThickness = 0.36
+  const railHeight = 0.405
+  const railOffset = BOARD_OUTER_HALF + 0.04 + railThickness / 2
+  const railSpan = (BOARD_OUTER_HALF + 0.04 + railThickness) * 2
+
   return (
     <group>
-      {/* Tabletop studio base */}
-      <mesh position={[0, -0.25, 0]} receiveShadow>
-        <cylinderGeometry args={[14.5, 15.5, 0.4, 48]} />
-        <meshStandardMaterial color="#0b1829" roughness={0.85} />
+      {/* 4 Separate Oak Wooden Outer Frame Rails with directional wood grain */}
+      <mesh position={[0, 0.0525, railOffset]} receiveShadow castShadow>
+        <boxGeometry args={[railSpan, railHeight, railThickness]} />
+        <meshStandardMaterial map={oakTexH} roughness={0.54} metalness={0.05} />
+      </mesh>
+      <mesh position={[0, 0.0525, -railOffset]} receiveShadow castShadow>
+        <boxGeometry args={[railSpan, railHeight, railThickness]} />
+        <meshStandardMaterial map={oakTexH} roughness={0.54} metalness={0.05} />
+      </mesh>
+      <mesh position={[railOffset, 0.0525, 0]} receiveShadow castShadow>
+        <boxGeometry args={[railThickness, railHeight, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
+      </mesh>
+      <mesh position={[-railOffset, 0.0525, 0]} receiveShadow castShadow>
+        <boxGeometry args={[railThickness, railHeight, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
       </mesh>
 
-      {/* Warm natural oak wooden outer frame */}
-      <mesh position={[0, 0.04, 0]} receiveShadow castShadow>
-        <boxGeometry args={[BOARD_OUTER_HALF * 2 + 0.65, 0.36, BOARD_OUTER_HALF * 2 + 0.65]} />
-        <meshStandardMaterial color="#d4a373" roughness={0.55} metalness={0.05} />
+      {/* Dark midnight board tray cleanly below tiles (top y = 0.168 < tile bottom 0.170) */}
+      <mesh position={[0, 0.018, 0]} receiveShadow>
+        <boxGeometry args={[BOARD_OUTER_HALF * 2 + 0.08, 0.3, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <meshStandardMaterial color="#0b1726" roughness={0.7} />
       </mesh>
 
-      {/* Dark midnight board tray */}
-      <mesh position={[0, 0.14, 0]} receiveShadow>
-        <boxGeometry args={[BOARD_OUTER_HALF * 2 + 0.08, 0.16, BOARD_OUTER_HALF * 2 + 0.08]} />
+      {/* Inner courtyard plinth cleanly below map plane (top y = 0.23 < map 0.242) */}
+      <mesh position={[0, 0.09, 0]} receiveShadow>
+        <boxGeometry args={[BOARD_INNER_HALF * 2, 0.28, BOARD_INNER_HALF * 2]} />
         <meshStandardMaterial color="#0b1726" roughness={0.7} />
       </mesh>
 
@@ -499,29 +1093,19 @@ export function Board3D() {
       <MiniAirplane position={[-2.1, 0.36, 1.4]} rotationY={0.8} />
       <MiniAirplane position={[2.2, 0.36, -1.6]} rotationY={-2.3} />
 
-      {/* Kartu Undian Deck */}
-      <group position={[-2.15, 0.32, -2.15]} rotation={[0, Math.PI / 4, 0]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[2.1, 0.14, 1.38]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[2.08, 1.36]} />
-          <meshBasicMaterial map={undianTex} />
-        </mesh>
-      </group>
-
-      {/* Paspor Traveling Deck */}
-      <group position={[2.15, 0.32, 2.15]} rotation={[0, Math.PI / 4, 0]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[2.1, 0.14, 1.38]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[2.08, 1.36]} />
-          <meshBasicMaterial map={pasporTex} />
-        </mesh>
-      </group>
+      {/* Thick Multi-Layered Physical Card Decks */}
+      <PhysicalCardDeck
+        position={[-2.15, 0.245, -2.15]}
+        rotationY={Math.PI / 4}
+        texture={undianTex}
+        accentColor="#16a34a"
+      />
+      <PhysicalCardDeck
+        position={[2.15, 0.245, 2.15]}
+        rotationY={Math.PI / 4}
+        texture={pasporTex}
+        accentColor="#dc2626"
+      />
 
       {/* 40 Board Tiles */}
       {BOARD_TILES.map((tile) => {
@@ -531,10 +1115,13 @@ export function Board3D() {
             key={tile.id}
             tile={tile}
             ownerColor={ownerId ? playerColorById[ownerId] : undefined}
+            houseLevel={houses[tile.id] ?? 0}
             isMonopolyComplete={monopolyTileIds.has(tile.id)}
             isCurrentLanding={currentLandingTileId === tile.id}
+            isInPathTrail={pathTrailSet.has(tile.id)}
             isSelected={selectedTileId === tile.id}
             onSelect={setSelectedTileId}
+            onHoverChange={setHoveredTileId}
           />
         )
       })}

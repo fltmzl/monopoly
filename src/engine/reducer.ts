@@ -57,12 +57,25 @@ export function calculateTileRent(
   tile: Tile,
   owners: Record<number, string>,
   diceTotal: number,
+  houses: Record<number, number> = {},
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId) return 0
 
   if (tile.type === 'property') {
+    const level = Math.max(0, Math.min(5, houses[tile.id] ?? 0))
     const base = tile.baseRent ?? 0
+    if (level > 0) {
+      const levels = tile.rentLevels ?? [
+        base,
+        base * 4,
+        base * 11,
+        base * 24,
+        base * 35,
+        base * 48,
+      ]
+      return levels[level] ?? base
+    }
     return ownsFullColorGroup(owners, ownerId, tile.group) ? base * 2 : base
   }
 
@@ -98,25 +111,29 @@ function checkWinner(players: Player[]): Player | null {
 function settleBankruptcy(
   players: Player[],
   owners: Record<number, string>,
+  houses: Record<number, number>,
   bankruptPlayerId: string,
   creditorId?: string,
-): { players: Player[]; owners: Record<number, string> } {
+): { players: Player[]; owners: Record<number, string>; houses: Record<number, number> } {
   const nextPlayers = players.map((p) =>
     p.id === bankruptPlayerId ? { ...p, cash: 0, bankrupt: true } : p,
   )
   const nextOwners: Record<number, string> = {}
+  const nextHouses: Record<number, number> = { ...houses }
   for (const [tileIdStr, owner] of Object.entries(owners)) {
     const tileId = Number(tileIdStr)
     if (owner === bankruptPlayerId) {
       if (creditorId) {
         nextOwners[tileId] = creditorId
+      } else {
+        delete nextHouses[tileId]
       }
       // If no creditor (bank/tax), property becomes unowned again
     } else {
       nextOwners[tileId] = owner
     }
   }
-  return { players: nextPlayers, owners: nextOwners }
+  return { players: nextPlayers, owners: nextOwners, houses: nextHouses }
 }
 
 export function createInitialGameState(setups: PlayerSetupConfig[]): GameState {
@@ -145,6 +162,7 @@ export function createInitialGameState(setups: PlayerSetupConfig[]): GameState {
     lastDice: null,
     doublesCount: 0,
     owners: {},
+    houses: {},
     pendingPropertyTileId: null,
     winnerId: null,
     logs: [`Permainan dimulai! Giliran ${players[0].name} melempar dadu.`],
@@ -279,7 +297,7 @@ function handleRollDice(
       // 3rd turn failed -> mandatory $50 bail to leave Jail
       if (currentPlayer.cash < JAIL_BAIL_COST) {
         const paid = currentPlayer.cash
-        const settled = settleBankruptcy(state.players, state.owners, currentPlayer.id)
+        const settled = settleBankruptcy(state.players, state.owners, state.houses, currentPlayer.id)
         events.push({ type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: paid })
         events.push({ type: 'PLAYER_BANKRUPT', playerId: currentPlayer.id })
         logs = appendLog(logs, `${currentPlayer.name} tidak sanggup bayar denda Penjara dan BANGKRUT!`)
@@ -293,6 +311,7 @@ function handleRollDice(
               ...state,
               players: settled.players,
               owners: settled.owners,
+              houses: settled.houses,
               phase: 'game_over',
               winnerId: winner.id,
               lastDice: dice,
@@ -318,6 +337,7 @@ function handleRollDice(
             ...state,
             players: settled.players,
             owners: settled.owners,
+            houses: settled.houses,
             currentPlayerIndex: nextIdx,
             phase: 'awaiting_roll',
             turnNumber: nextTurn,
@@ -468,6 +488,7 @@ function resolveBoardMovement(
   }
 
   let owners = state.owners
+  let houses = state.houses
   const updatedPlayer = players[state.currentPlayerIndex]
   const landedTile = getTileById(to)
   let nextPhase: GameState['phase'] = allowDoubleRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
@@ -525,7 +546,7 @@ function resolveBoardMovement(
         message,
       })
     } else {
-      const rent = calculateTileRent(landedTile, owners, diceTotal)
+      const rent = calculateTileRent(landedTile, owners, diceTotal, houses)
       const owner = players.find((p) => p.id === ownerId)
       if (owner && !owner.bankrupt) {
         if (updatedPlayer.cash >= rent) {
@@ -550,9 +571,10 @@ function resolveBoardMovement(
           players = players.map((p) =>
             p.id === owner.id ? { ...p, cash: p.cash + paid } : p,
           )
-          const settled = settleBankruptcy(players, owners, updatedPlayer.id, owner.id)
+          const settled = settleBankruptcy(players, owners, houses, updatedPlayer.id, owner.id)
           players = settled.players
           owners = settled.owners
+          houses = settled.houses
 
           events.push({
             type: 'RENT_PAID',
@@ -598,9 +620,10 @@ function resolveBoardMovement(
       logs = appendLog(logs, `${updatedPlayer.name} membayar $${taxAmount} (${landedTile.name}).`)
     } else {
       const paid = updatedPlayer.cash
-      const settled = settleBankruptcy(players, owners, updatedPlayer.id)
+      const settled = settleBankruptcy(players, owners, houses, updatedPlayer.id)
       players = settled.players
       owners = settled.owners
+      houses = settled.houses
       events.push({
         type: 'TAX_PAID',
         playerId: updatedPlayer.id,
@@ -670,6 +693,7 @@ function resolveBoardMovement(
       lastDice: dice,
       doublesCount: finalDoublesCount,
       owners,
+      houses,
       pendingPropertyTileId,
       winnerId,
       logs,

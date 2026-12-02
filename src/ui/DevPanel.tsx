@@ -1,10 +1,21 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bug, Dices, Lock, Navigation, Sparkles, Wallet, X } from 'lucide-react'
+import { Bug, Dices, Home, Lock, Navigation, Sparkles, Wallet, X } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, JAIL_TILE_ID } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameButton, GamePanel, GamePillButton } from './components'
+
+const PROPERTY_TILES = BOARD_TILES.filter((t) => t.type === 'property')
+
+const HOUSE_LEVEL_OPTIONS = [
+  { level: 0, label: 'Tanah' },
+  { level: 1, label: '1 Rmh' },
+  { level: 2, label: '2 Rmh' },
+  { level: 3, label: '3 Rmh' },
+  { level: 4, label: '4 Rmh' },
+  { level: 5, label: 'Hotel' },
+]
 
 const GROUP_LABELS: { value: ColorGroup; label: string }[] = [
   { value: 'brown', label: 'Vietnam (Cokelat)' },
@@ -23,6 +34,8 @@ export function DevPanel() {
   const [d2, setD2] = useState(2)
   const [targetTileId, setTargetTileId] = useState(30)
   const [targetGroup, setTargetGroup] = useState<ColorGroup>('orange')
+  const [buildingTileId, setBuildingTileId] = useState(PROPERTY_TILES[0]?.id ?? 1)
+  const [applyToWholeGroup, setApplyToWholeGroup] = useState(false)
 
   const game = useGameStore((s) => s.game)
   const isAnimating = useGameStore((s) => s.isAnimating)
@@ -31,6 +44,11 @@ export function DevPanel() {
   const devTeleportToTile = useGameStore((s) => s.devTeleportToTile)
   const devRollToTile = useGameStore((s) => s.devRollToTile)
   const devGrantColorGroup = useGameStore((s) => s.devGrantColorGroup)
+  const devSetPropertyLevel = useGameStore((s) => s.devSetPropertyLevel)
+  const devSetGroupLevel = useGameStore((s) => s.devSetGroupLevel)
+
+  const selectedBuildingTile = PROPERTY_TILES.find((t) => t.id === buildingTileId) ?? PROPERTY_TILES[0]
+  const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const canRollNow =
@@ -58,7 +76,7 @@ export function DevPanel() {
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
             className="pointer-events-auto w-76"
           >
-            <GamePanel className="space-y-3 rounded-2xl border-amber-300/45 p-3.5 text-xs text-white">
+            <GamePanel className="max-h-[calc(100vh-5.5rem)] space-y-3 overflow-y-auto rounded-2xl border-amber-300/45 p-3.5 text-xs text-white">
               <div className="flex items-center justify-between border-b border-white/10 pb-2">
                 <div>
                   <div className="font-display text-sm font-extrabold text-amber-300">
@@ -246,6 +264,78 @@ export function DevPanel() {
                   >
                     Klaim
                   </GameButton>
+                </div>
+              </div>
+
+              {/* 5. Houses & Hotel Preview Simulator */}
+              <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/55 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-extrabold text-sky-200 uppercase">
+                    <Home className="h-3.5 w-3.5 text-emerald-300" />
+                    Simulasi Rumah & Hotel
+                  </span>
+                  <label className="flex cursor-pointer items-center gap-1 text-[10px] font-bold text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={applyToWholeGroup}
+                      onChange={(e) => setApplyToWholeGroup(e.target.checked)}
+                      className="h-3 w-3 accent-emerald-400"
+                    />
+                    1 Komplek
+                  </label>
+                </div>
+
+                <select
+                  value={buildingTileId}
+                  onChange={(e) => setBuildingTileId(Number(e.target.value))}
+                  className="w-full cursor-pointer rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-xs font-bold text-white outline-none"
+                  style={{
+                    borderLeft: selectedBuildingTile?.group
+                      ? `6px solid ${COLOR_GROUP_HEX[selectedBuildingTile.group]}`
+                      : undefined,
+                  }}
+                >
+                  {PROPERTY_TILES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      #{t.id} — {t.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {HOUSE_LEVEL_OPTIONS.map((opt) => {
+                    const active = currentBuildingLevel === opt.level
+                    const isHotelBtn = opt.level === 5
+                    return (
+                      <button
+                        key={opt.level}
+                        type="button"
+                        onClick={() => {
+                          if (!selectedBuildingTile) return
+                          if (applyToWholeGroup && selectedBuildingTile.group) {
+                            devSetGroupLevel(
+                              selectedBuildingTile.group,
+                              opt.level,
+                              currentPlayer.id,
+                            )
+                          } else {
+                            devSetPropertyLevel(selectedBuildingTile.id, opt.level)
+                          }
+                        }}
+                        className={`cursor-pointer rounded-lg border py-1 text-[11px] font-extrabold transition ${
+                          active
+                            ? isHotelBtn
+                              ? 'border-amber-300 bg-rose-600 text-amber-100 shadow'
+                              : 'border-emerald-300 bg-emerald-500 text-slate-950 shadow'
+                            : isHotelBtn
+                              ? 'border-rose-400/35 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                              : 'border-white/15 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </GamePanel>
