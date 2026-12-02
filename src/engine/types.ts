@@ -41,6 +41,26 @@ export interface Tile {
   taxAmount?: number
 }
 
+export type CardDeckType = 'chance' | 'community_chest'
+
+export type CardEffect =
+  | { kind: 'cash'; delta: number }
+  | { kind: 'collect_from_all'; amountPerPlayer: number }
+  | { kind: 'pay_per_building'; houseCost: number; hotelCost: number }
+  | { kind: 'move_to'; tileId: number; collectGo: boolean }
+  | { kind: 'move_steps'; steps: number }
+  | { kind: 'nearest_railroad' }
+  | { kind: 'go_to_jail' }
+  | { kind: 'get_out_of_jail_card' }
+
+export interface GameCard {
+  id: string
+  deck: CardDeckType
+  title: string
+  description: string
+  effect: CardEffect
+}
+
 export interface Player {
   id: string
   name: string
@@ -51,14 +71,37 @@ export interface Player {
   position: number
   inJail: boolean
   jailTurns: number
+  jailCards: number
   bankrupt: boolean
 }
 
 export type TurnPhase =
   | 'awaiting_roll'
   | 'awaiting_decision'
+  | 'awaiting_auction'
   | 'awaiting_end_turn'
   | 'game_over'
+
+export interface AuctionState {
+  tileId: number
+  highestBid: number
+  highestBidderId: string | null
+  passedPlayerIds: string[]
+  currentBidderIndex: number
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+}
+
+export interface TradeOffer {
+  id: string
+  fromPlayerId: string
+  toPlayerId: string
+  offerCash: number
+  offerTileIds: number[]
+  offerJailCards: number
+  requestCash: number
+  requestTileIds: number[]
+  requestJailCards: number
+}
 
 export interface GameState {
   players: Player[]
@@ -69,7 +112,15 @@ export interface GameState {
   doublesCount: number
   owners: Record<number, string>
   houses: Record<number, number>
+  mortgaged: Record<number, boolean>
   pendingPropertyTileId: number | null
+  auction: AuctionState | null
+  pendingTrade: TradeOffer | null
+  chanceOrder: number[]
+  communityChestOrder: number[]
+  chanceCursor: number
+  communityChestCursor: number
+  lastDrawnCard: { card: GameCard; playerId: string } | null
   winnerId: string | null
   logs: string[]
 }
@@ -85,6 +136,10 @@ export type GameAction =
       playerId: string
     }
   | {
+      type: 'USE_JAIL_CARD'
+      playerId: string
+    }
+  | {
       type: 'BUY_PROPERTY'
       playerId: string
       tileId: number
@@ -93,6 +148,59 @@ export type GameAction =
       type: 'SKIP_PROPERTY'
       playerId: string
       tileId: number
+    }
+  | {
+      type: 'PLACE_BID'
+      playerId: string
+      amount: number
+    }
+  | {
+      type: 'PASS_AUCTION'
+      playerId: string
+    }
+  | {
+      type: 'BUILD_HOUSE'
+      playerId: string
+      tileId: number
+    }
+  | {
+      type: 'BUILD_GROUP_HOUSES'
+      playerId: string
+      group: ColorGroup
+    }
+  | {
+      type: 'SELL_HOUSE'
+      playerId: string
+      tileId: number
+    }
+  | {
+      type: 'MORTGAGE_PROPERTY'
+      playerId: string
+      tileId: number
+    }
+  | {
+      type: 'UNMORTGAGE_PROPERTY'
+      playerId: string
+      tileId: number
+    }
+  | {
+      type: 'PROPOSE_TRADE'
+      playerId: string
+      toPlayerId: string
+      offerCash: number
+      offerTileIds: number[]
+      offerJailCards: number
+      requestCash: number
+      requestTileIds: number[]
+      requestJailCards: number
+    }
+  | {
+      type: 'ACCEPT_TRADE'
+      playerId: string
+    }
+  | {
+      type: 'REJECT_TRADE'
+      playerId: string
     }
   | {
       type: 'END_TURN'
@@ -121,6 +229,17 @@ export type GameEvent =
       amount: number
     }
   | {
+      type: 'CARD_DRAWN'
+      playerId: string
+      card: GameCard
+    }
+  | {
+      type: 'CASH_ADJUSTED'
+      playerId: string
+      delta: number
+      reason: string
+    }
+  | {
       type: 'PROPERTY_OFFERED'
       playerId: string
       tileId: number
@@ -136,6 +255,61 @@ export type GameEvent =
       type: 'PROPERTY_SKIPPED'
       playerId: string
       tileId: number
+    }
+  | {
+      type: 'AUCTION_STARTED'
+      tileId: number
+      startingBid: number
+    }
+  | {
+      type: 'AUCTION_BID'
+      playerId: string
+      tileId: number
+      amount: number
+    }
+  | {
+      type: 'AUCTION_ENDED'
+      tileId: number
+      winnerId: string | null
+      amount: number
+    }
+  | {
+      type: 'HOUSE_BUILT'
+      playerId: string
+      tileId: number
+      level: number
+      cost: number
+    }
+  | {
+      type: 'HOUSE_SOLD'
+      playerId: string
+      tileId: number
+      level: number
+      refund: number
+    }
+  | {
+      type: 'PROPERTY_MORTGAGED'
+      playerId: string
+      tileId: number
+      amount: number
+    }
+  | {
+      type: 'PROPERTY_UNMORTGAGED'
+      playerId: string
+      tileId: number
+      cost: number
+    }
+  | {
+      type: 'TRADE_PROPOSED'
+      trade: TradeOffer
+    }
+  | {
+      type: 'TRADE_COMPLETED'
+      trade: TradeOffer
+    }
+  | {
+      type: 'TRADE_REJECTED'
+      trade: TradeOffer
     }
   | {
       type: 'RENT_PAID'
@@ -159,7 +333,7 @@ export type GameEvent =
       type: 'SENT_TO_JAIL'
       playerId: string
       fromTileId: number
-      reason: 'go_to_jail_tile' | 'three_doubles'
+      reason: 'go_to_jail_tile' | 'three_doubles' | 'card'
     }
   | {
       type: 'JAIL_BAIL_PAID'
@@ -169,7 +343,7 @@ export type GameEvent =
   | {
       type: 'FREED_FROM_JAIL'
       playerId: string
-      method: 'double' | 'bail' | 'third_turn'
+      method: 'double' | 'bail' | 'third_turn' | 'card'
     }
   | {
       type: 'INFO_NOTICE'

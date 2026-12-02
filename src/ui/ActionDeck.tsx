@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
+  ArrowLeftRight,
   Bot,
   Camera,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Dices,
   FastForward,
   Home,
+  KeyRound,
   LockOpen,
   RotateCcw,
   ScrollText,
@@ -119,6 +121,7 @@ export function ActionDeck() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const displayDice = useGameStore((s) => s.displayDice)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
+  const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const isHumanTurn = currentPlayer && !currentPlayer.isBot && !currentPlayer.bankrupt
@@ -197,6 +200,30 @@ export function ActionDeck() {
             </GamePanel>
           ) : game.phase === 'awaiting_roll' ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {!currentPlayer.inJail && (
+                <GameButton
+                  size="lg"
+                  variant="slate"
+                  disabled={isAnimating}
+                  onClick={() => setTradeModalOpen(true)}
+                >
+                  <ArrowLeftRight className="h-5 w-5 text-sky-300" />
+                  TRADE
+                </GameButton>
+              )}
+              {currentPlayer.inJail && currentPlayer.jailCards > 0 && (
+                <GameButton
+                  size="lg"
+                  variant="green"
+                  disabled={isAnimating}
+                  onClick={() =>
+                    dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })
+                  }
+                >
+                  <KeyRound className="h-5 w-5" />
+                  PAKAI KARTU BEBAS
+                </GameButton>
+              )}
               {currentPlayer.inJail && (
                 <GameButton
                   size="lg"
@@ -227,15 +254,26 @@ export function ActionDeck() {
               </GameButton>
             </div>
           ) : game.phase === 'awaiting_end_turn' ? (
-            <GameButton
-              size="lg"
-              variant="green"
-              disabled={isAnimating}
-              onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
-            >
-              <CheckCircle2 className="h-6 w-6" />
-              AKHIRI GILIRAN
-            </GameButton>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <GameButton
+                size="lg"
+                variant="slate"
+                disabled={isAnimating}
+                onClick={() => setTradeModalOpen(true)}
+              >
+                <ArrowLeftRight className="h-5 w-5 text-sky-300" />
+                TRADE
+              </GameButton>
+              <GameButton
+                size="lg"
+                variant="green"
+                disabled={isAnimating}
+                onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
+              >
+                <CheckCircle2 className="h-6 w-6" />
+                AKHIRI GILIRAN
+              </GameButton>
+            </div>
           ) : (
             <GamePanel className="rounded-2xl border-amber-300/60 px-4 py-2.5 font-display text-sm font-bold text-amber-200">
               Pilih Beli atau Lewati...

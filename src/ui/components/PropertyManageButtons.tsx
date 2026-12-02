@@ -1,0 +1,171 @@
+import { Building2, Hammer, Landmark, Layers, Undo2 } from 'lucide-react'
+import {
+  canBuildGroupHouses,
+  canBuildHouse,
+  canMortgageProperty,
+  canSellHouse,
+  canUnmortgageProperty,
+  ownsFullColorGroup,
+} from '../../engine'
+import type { Tile } from '../../engine'
+import { useGameStore } from '../../store/gameStore'
+import { GameButton } from './GameButton'
+
+/**
+ * Renders Build (single or whole color group) / Sell House & Mortgage controls when the active human player owns the tile.
+ */
+export function PropertyManageButtons({ tile }: { tile: Tile }) {
+  const game = useGameStore((s) => s.game)
+  const isAnimating = useGameStore((s) => s.isAnimating)
+  const dispatchAction = useGameStore((s) => s.dispatchAction)
+
+  const currentPlayer = game.players[game.currentPlayerIndex]
+  const canManage = Boolean(
+    !isAnimating &&
+      currentPlayer &&
+      !currentPlayer.isBot &&
+      !currentPlayer.bankrupt &&
+      (game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn') &&
+      game.owners[tile.id] === currentPlayer.id,
+  )
+
+  if (!canManage || !currentPlayer) return null
+
+  const buildCheck = canBuildHouse(game, currentPlayer.id, tile.id)
+  const sellCheck = canSellHouse(game, currentPlayer.id, tile.id)
+  const mortgageCheck = canMortgageProperty(game, currentPlayer.id, tile.id)
+  const unmortgageCheck = canUnmortgageProperty(game, currentPlayer.id, tile.id)
+  const isMortgaged = Boolean(game.mortgaged[tile.id])
+  const currentLevel = game.houses[tile.id] ?? 0
+
+  const hasFullGroup = Boolean(
+    tile.type === 'property' &&
+      tile.group &&
+      ownsFullColorGroup(game.owners, currentPlayer.id, tile.group),
+  )
+  const groupBuild = hasFullGroup
+    ? canBuildGroupHouses(game, currentPlayer.id, tile.group)
+    : null
+
+  const showBuildSection = tile.type === 'property' && (buildCheck.ok || sellCheck.ok || currentLevel < 5)
+
+  return (
+    <div className="space-y-2">
+      {showBuildSection && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <GameButton
+              variant="green"
+              size="sm"
+              disabled={!buildCheck.ok}
+              title={buildCheck.reason}
+              onClick={() =>
+                void dispatchAction({
+                  type: 'BUILD_HOUSE',
+                  playerId: currentPlayer.id,
+                  tileId: tile.id,
+                })
+              }
+            >
+              {currentLevel === 4 ? (
+                <Building2 className="h-3.5 w-3.5" />
+              ) : (
+                <Hammer className="h-3.5 w-3.5" />
+              )}
+              {currentLevel >= 5
+                ? 'Max Hotel'
+                : currentLevel === 4
+                  ? `Bangun Hotel ($${buildCheck.cost})`
+                  : `Bangun Rumah ($${buildCheck.cost})`}
+            </GameButton>
+
+            <GameButton
+              variant="slate"
+              size="sm"
+              disabled={!sellCheck.ok}
+              title={sellCheck.reason}
+              onClick={() =>
+                void dispatchAction({
+                  type: 'SELL_HOUSE',
+                  playerId: currentPlayer.id,
+                  tileId: tile.id,
+                })
+              }
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              {currentLevel === 0
+                ? 'Jual Rumah (0)'
+                : currentLevel >= 5
+                  ? `Jual Hotel (+$${sellCheck.refund})`
+                  : `Jual 1 Rumah (+$${sellCheck.refund})`}
+            </GameButton>
+          </div>
+
+          {hasFullGroup && tile.group && groupBuild && groupBuild.nextLevel <= 5 && (
+            <GameButton
+              variant="gold"
+              size="sm"
+              className="w-full"
+              disabled={!groupBuild.ok || groupBuild.tileIds.length === 0}
+              title={groupBuild.reason}
+              onClick={() =>
+                void dispatchAction({
+                  type: 'BUILD_GROUP_HOUSES',
+                  playerId: currentPlayer.id,
+                  group: tile.group!,
+                })
+              }
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {groupBuild.tileIds.length === 0
+                ? 'Komplek Max Hotel'
+                : groupBuild.nextLevel >= 5
+                  ? `Bangun Hotel Sekomplek (${groupBuild.tileIds.length}× / $${groupBuild.totalCost})`
+                  : groupBuild.isCatchUp
+                    ? `Ratakan Komplek (${groupBuild.tileIds.length}× / $${groupBuild.totalCost})`
+                    : `Bangun Sekomplek (+1×${groupBuild.tileIds.length} / $${groupBuild.totalCost})`}
+            </GameButton>
+          )}
+        </>
+      )}
+
+      {isMortgaged ? (
+        <GameButton
+          variant="gold"
+          size="sm"
+          className="w-full"
+          disabled={!unmortgageCheck.ok}
+          title={unmortgageCheck.reason}
+          onClick={() =>
+            void dispatchAction({
+              type: 'UNMORTGAGE_PROPERTY',
+              playerId: currentPlayer.id,
+              tileId: tile.id,
+            })
+          }
+        >
+          <Landmark className="h-3.5 w-3.5" />
+          {`Tebus Gadai ($${unmortgageCheck.cost})`}
+        </GameButton>
+      ) : (
+        <GameButton
+          variant="blue"
+          size="sm"
+          className="w-full"
+          disabled={!mortgageCheck.ok}
+          title={mortgageCheck.reason}
+          onClick={() =>
+            void dispatchAction({
+              type: 'MORTGAGE_PROPERTY',
+              playerId: currentPlayer.id,
+              tileId: tile.id,
+            })
+          }
+        >
+          <Landmark className="h-3.5 w-3.5" />
+          Gadai Tanah (+${mortgageCheck.amount})
+        </GameButton>
+      )}
+    </div>
+  )
+}

@@ -99,12 +99,12 @@ monopoly/
 - [x] Bot AI sederhana (otomatis lempar dadu & beli properti jika uang cukup).
 
 ### Fase 2 — Aturan Monopoly Lengkap
-- [ ] Sistem **Penjara (Jail)** (masuk karena petak/kartu/3x double, keluar via bayar/kartu/double).
-- [ ] Kartu **Kesempatan (Chance)** & **Dana Umum (Community Chest)**.
-- [ ] Petak **Pajak**, **Stasiun/Transportasi**, dan **Utilitas (Listrik/Air)**.
-- [ ] **Bangun Rumah & Hotel** (aturan bangun merata dalam 1 komplek warna) + muncul secara 3D di petak.
-- [ ] **Gadai (*Mortgage*)**, **Lelang (*Auction*)** jika pemain menolak beli, dan **Trading** antar pemain/bot.
-- [ ] Upgrade Bot AI (evaluasi nilai tukar, prioritas monopoli warna, bangun rumah).
+- [x] Sistem **Penjara (Jail)** (masuk karena petak/kartu/3x double, keluar via bayar/kartu/double).
+- [x] Kartu **Kesempatan (Chance)** & **Dana Umum (Community Chest)**.
+- [x] Petak **Pajak**, **Stasiun/Transportasi**, dan **Utilitas (Listrik/Air)**.
+- [x] **Bangun Rumah & Hotel** (aturan bangun merata dalam 1 komplek warna) + muncul secara 3D di petak.
+- [x] **Gadai (*Mortgage*)**, **Lelang (*Auction*)** jika pemain menolak beli, dan **Trading** antar pemain/bot.
+- [x] Upgrade Bot AI (evaluasi nilai tukar, prioritas monopoli warna, bangun rumah).
 
 ### Fase 3 — Polish Visual 3D, Fisika & Audio
 - [ ] Integrasi **@react-three/rapier** untuk lemparan dadu 3D berbasis fisika.

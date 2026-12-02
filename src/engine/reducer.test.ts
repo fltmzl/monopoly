@@ -49,7 +49,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('grants extra roll on doubles and resets on end turn', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
     // Roll 1 + 1 = 2 (Community Chest, no buy prompt -> directly awaiting_roll again)
     const doubleRoll = gameReducer(initial, {
       type: 'ROLL_DICE',
@@ -74,9 +74,12 @@ describe('Monopoly Fase 1 Engine', () => {
       playerId: 'p1',
       tileId: 5,
     })
-    expect(skipRes.state.phase).toBe('awaiting_end_turn')
+    expect(skipRes.state.phase).toBe('awaiting_auction')
+    const p2Pass = gameReducer(skipRes.state, { type: 'PASS_AUCTION', playerId: 'p2' })
+    const p1Pass = gameReducer(p2Pass.state, { type: 'PASS_AUCTION', playerId: 'p1' })
+    expect(p1Pass.state.phase).toBe('awaiting_end_turn')
 
-    const endRes = gameReducer(skipRes.state, {
+    const endRes = gameReducer(p1Pass.state, {
       type: 'END_TURN',
       playerId: 'p1',
     })
@@ -187,7 +190,9 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 2],
     })
     const p2Skip = gameReducer(p2Roll.state, { type: 'SKIP_PROPERTY', playerId: 'p2', tileId: 3 })
-    const backToP1 = gameReducer(p2Skip.state, { type: 'END_TURN', playerId: 'p2' })
+    const p1Pass = gameReducer(p2Skip.state, { type: 'PASS_AUCTION', playerId: 'p1' })
+    const p2Pass = gameReducer(p1Pass.state, { type: 'PASS_AUCTION', playerId: 'p2' })
+    const backToP1 = gameReducer(p2Pass.state, { type: 'END_TURN', playerId: 'p2' })
 
     // P1 fails to roll double -> stays in Jail
     const failedEscape = gameReducer(backToP1.state, {
@@ -219,5 +224,140 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(260)
     expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(400)
     expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(560)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 5 }, { 1: true })).toBe(0)
+  })
+
+  it('enforces even-build/sell house rules and mortgage/unmortgage constraints', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const setup = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p1' }, // Complete brown complex
+    }
+
+    // Build 1st house on tile 1 ($50)
+    const b1 = gameReducer(setup, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(b1.state.houses[1]).toBe(1)
+    expect(b1.state.players[0].cash).toBe(STARTING_CASH - 50)
+
+    // Cannot build 2nd house on tile 1 before tile 3 has 1 house
+    const illegalUneven = gameReducer(b1.state, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(illegalUneven.state.houses[1]).toBe(1)
+
+    // Build 1st house on tile 3, then 2nd house on tile 1 succeeds
+    const b2 = gameReducer(b1.state, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 3 })
+    expect(b2.state.houses[3]).toBe(1)
+    const b3 = gameReducer(b2.state, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(b3.state.houses[1]).toBe(2)
+
+    // Cannot mortgage while group has buildings
+    const illegalMortgage = gameReducer(b3.state, {
+      type: 'MORTGAGE_PROPERTY',
+      playerId: 'p1',
+      tileId: 3,
+    })
+    expect(illegalMortgage.state.mortgaged[3]).toBeUndefined()
+
+    // Even sell down to 0, then mortgage & unmortgage (+10%)
+    const s1 = gameReducer(b3.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 1 })
+    const s2 = gameReducer(s1.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 1 })
+    const s3 = gameReducer(s2.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 3 })
+    expect(s3.state.houses[1]).toBeUndefined()
+    expect(s3.state.houses[3]).toBeUndefined()
+
+    const cashBeforeMortgage = s3.state.players[0].cash
+    const mort = gameReducer(s3.state, { type: 'MORTGAGE_PROPERTY', playerId: 'p1', tileId: 1 })
+    expect(mort.state.mortgaged[1]).toBe(true)
+    expect(mort.state.players[0].cash).toBe(cashBeforeMortgage + 30)
+
+    const unmort = gameReducer(mort.state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileId: 1 })
+    expect(unmort.state.mortgaged[1]).toBeUndefined()
+    expect(unmort.state.players[0].cash).toBe(cashBeforeMortgage + 30 - 33)
+  })
+
+  it('runs auction on property skip and awards property to highest bidder', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const landed = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2],
+    })
+    expect(landed.state.pendingPropertyTileId).toBe(3)
+
+    const skipped = gameReducer(landed.state, {
+      type: 'SKIP_PROPERTY',
+      playerId: 'p1',
+      tileId: 3,
+    })
+    expect(skipped.state.phase).toBe('awaiting_auction')
+    expect(skipped.state.auction?.tileId).toBe(3)
+
+    // p2 bids $40, p1 passes -> p2 wins for $40
+    const bid = gameReducer(skipped.state, { type: 'PLACE_BID', playerId: 'p2', amount: 40 })
+    const pass = gameReducer(bid.state, { type: 'PASS_AUCTION', playerId: 'p1' })
+    expect(pass.state.phase).toBe('awaiting_end_turn')
+    expect(pass.state.owners[3]).toBe('p2')
+    expect(pass.state.players[1].cash).toBe(STARTING_CASH - 40)
+  })
+
+  it('draws cards on Chance / Community Chest and supports Use Jail Card + Trade', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    // Tile 2 is Community Chest; deck order [0] = chest-bonus (+$200)
+    const chestRoll = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1],
+    })
+    expect(chestRoll.events.some((e) => e.type === 'CARD_DRAWN')).toBe(true)
+    expect(chestRoll.state.players[0].cash).toBe(STARTING_CASH + 200)
+
+    // Jail card escape
+    const jailedWithCard = {
+      ...initial,
+      players: initial.players.map((p, idx) =>
+        idx === 0 ? { ...p, position: 10, inJail: true, jailCards: 1 } : p,
+      ),
+    }
+    const escaped = gameReducer(jailedWithCard, { type: 'USE_JAIL_CARD', playerId: 'p1' })
+    expect(escaped.state.players[0].inJail).toBe(false)
+    expect(escaped.state.players[0].jailCards).toBe(0)
+
+    // Trade proposal evaluated by Bot AI (p2 completes brown complex -> Bot accepts fair deal)
+    const tradeSetup = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p2' },
+    }
+    const proposed = gameReducer(tradeSetup, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 0,
+      offerTileIds: [1],
+      offerJailCards: 0,
+      requestCash: 80,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(proposed.state.pendingTrade).not.toBeNull()
+    const botDecision = decideBotAction(proposed.state)
+    expect(botDecision).toEqual({ type: 'ACCEPT_TRADE', playerId: 'p2' })
+
+    const accepted = gameReducer(proposed.state, botDecision!)
+    expect(accepted.state.pendingTrade).toBeNull()
+    expect(accepted.state.owners[1]).toBe('p2')
+    expect(accepted.state.players[0].cash).toBe(STARTING_CASH + 80)
+    expect(accepted.state.players[1].cash).toBe(STARTING_CASH - 80)
+  })
+
+  it('builds houses evenly across a complete color group in one action', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const setup = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p1' },
+    }
+
+    const g1 = gameReducer(setup, { type: 'BUILD_GROUP_HOUSES', playerId: 'p1', group: 'brown' })
+    expect(g1.state.houses[1]).toBe(1)
+    expect(g1.state.houses[3]).toBe(1)
+    expect(g1.state.players[0].cash).toBe(STARTING_CASH - 100)
   })
 })

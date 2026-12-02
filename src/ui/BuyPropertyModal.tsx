@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, calculateTileRent, getTileById, isOwnableTile } from '../engine'
 import { useGameStore } from '../store/gameStore'
-import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel } from './components'
+import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel, PropertyManageButtons } from './components'
 
 export function BuyPropertyModal() {
   const game = useGameStore((s) => s.game)
@@ -105,6 +105,7 @@ export function TileInspector() {
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
+  const mortgaged = useGameStore((s) => s.game.mortgaged)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
   const phase = useGameStore((s) => s.game.phase)
@@ -121,10 +122,12 @@ export function TileInspector() {
   const ownerId = tile ? owners[tile.id] : undefined
   const owner = ownerId ? players.find((p) => p.id === ownerId) : null
   const houseLevel = tile ? (houses[tile.id] ?? 0) : 0
+  const isTileMortgaged = tile ? Boolean(mortgaged[tile.id]) : false
   const hoveredHouseLevel = hoveredTile ? (houses[hoveredTile.id] ?? 0) : 0
+  const hoveredMortgaged = hoveredTile ? Boolean(mortgaged[hoveredTile.id]) : false
   const currentRent =
     tile && ownerId
-      ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1], houses)
+      ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1], houses, mortgaged)
       : tile?.baseRent
 
   return (
@@ -185,10 +188,15 @@ export function TileInspector() {
                           ? '4x/10x'
                           : `$${
                               hoveredOwnerId
-                                ? calculateTileRent(hoveredTile, owners, 7, houses)
+                                ? calculateTileRent(hoveredTile, owners, 7, houses, mortgaged)
                                 : hoveredTile.baseRent
                             }`}
                       </strong>
+                    </span>
+                  )}
+                  {hoveredMortgaged && (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700">
+                      Tergadai
                     </span>
                   )}
                   {hoveredHouseLevel > 0 && (
@@ -270,39 +278,47 @@ export function TileInspector() {
             key={`inspect-${tile.id}`}
             tile={tile}
             houseLevel={houseLevel}
+            mortgaged={isTileMortgaged}
             activeRent={
               ownerId
-                ? tile.type === 'utility'
-                  ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
-                      .length >= 2
-                    ? '10x Dadu'
-                    : '4x Dadu'
-                  : currentRent
+                ? isTileMortgaged
+                  ? 0
+                  : tile.type === 'utility'
+                    ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
+                        .length >= 2
+                      ? '10x Dadu'
+                      : '4x Dadu'
+                    : currentRent
                 : undefined
             }
             note={
               owner ? (
                 <span>
                   Dimiliki oleh <strong style={{ color: owner.color }}>{owner.name}</strong>
-                  {houseLevel > 0 && (
+                  {isTileMortgaged ? (
+                    <span className="ml-1.5 text-rose-300">• Tergadai</span>
+                  ) : houseLevel > 0 ? (
                     <span className="ml-1.5 text-amber-300">
                       • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
                     </span>
-                  )}
+                  ) : null}
                 </span>
               ) : (
                 'Belum dimiliki — tersedia untuk dibeli!'
               )
             }
             footer={
-              <GameButton
-                variant="slate"
-                size="md"
-                className="w-full"
-                onClick={() => setSelectedTileId(null)}
-              >
-                TUTUP
-              </GameButton>
+              <div className="space-y-2">
+                <PropertyManageButtons tile={tile} />
+                <GameButton
+                  variant="slate"
+                  size="md"
+                  className="w-full"
+                  onClick={() => setSelectedTileId(null)}
+                >
+                  TUTUP
+                </GameButton>
+              </div>
             }
           />
         )}

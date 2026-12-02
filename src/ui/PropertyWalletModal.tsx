@@ -14,6 +14,7 @@ import {
   GameButton,
   GameModal,
   GamePanel,
+  PropertyManageButtons,
   TokenIcon,
 } from './components'
 
@@ -30,6 +31,7 @@ export function PropertyWalletModal() {
   const players = useGameStore((s) => s.game.players)
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
+  const mortgaged = useGameStore((s) => s.game.mortgaged)
 
   const player = players.find((p) => p.id === walletPlayerId) ?? null
   const ownedTiles = player
@@ -154,12 +156,14 @@ export function PropertyWalletModal() {
                       (t) => t.type === 'utility' && owners[t.id] === player.id,
                     ).length
                     const level = houses[tile.id] ?? 0
-                    const activeRentLabel =
-                      tile.type === 'utility'
+                    const isMortgaged = Boolean(mortgaged[tile.id])
+                    const activeRentLabel = isMortgaged
+                      ? '$0'
+                      : tile.type === 'utility'
                         ? utilityCount >= 2
                           ? '10x Dadu'
                           : '4x Dadu'
-                        : `$${calculateTileRent(tile, owners, 7, houses)}`
+                        : `$${calculateTileRent(tile, owners, 7, houses, mortgaged)}`
 
                     return (
                       <button
@@ -205,7 +209,11 @@ export function PropertyWalletModal() {
                             <span className="rounded-lg bg-slate-950/80 px-2 py-0.5 font-display text-xs font-extrabold text-amber-300">
                               Sewa {activeRentLabel}
                             </span>
-                            {level >= 5 ? (
+                            {isMortgaged ? (
+                              <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
+                                Gadai
+                              </span>
+                            ) : level >= 5 ? (
                               <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-amber-200 shadow">
                                 <Building2 className="h-2.5 w-2.5" />
                                 Hotel
@@ -250,28 +258,37 @@ export function PropertyWalletModal() {
             key={`wallet-${inspectTile.id}`}
             tile={inspectTile}
             houseLevel={houses[inspectTile.id] ?? 0}
+            mortgaged={Boolean(mortgaged[inspectTile.id])}
             activeRent={
-              inspectTile.type === 'utility'
-                ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
-                    .length >= 2
-                  ? '10x Dadu'
-                  : '4x Dadu'
-                : calculateTileRent(inspectTile, owners, 7, houses)
+              mortgaged[inspectTile.id]
+                ? 0
+                : inspectTile.type === 'utility'
+                  ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
+                      .length >= 2
+                    ? '10x Dadu'
+                    : '4x Dadu'
+                  : calculateTileRent(inspectTile, owners, 7, houses, mortgaged)
             }
             note={
               <span>
                 Pemilik: <strong style={{ color: player.color }}>{player.name}</strong>
+                {mortgaged[inspectTile.id] && (
+                  <span className="ml-1.5 text-rose-300">• Tergadai</span>
+                )}
               </span>
             }
             footer={
-              <GameButton
-                variant="slate"
-                size="md"
-                className="w-full"
-                onClick={() => setInspectTile(null)}
-              >
-                KEMBALI KE DOMPET
-              </GameButton>
+              <div className="space-y-2">
+                <PropertyManageButtons tile={inspectTile} />
+                <GameButton
+                  variant="slate"
+                  size="md"
+                  className="w-full"
+                  onClick={() => setInspectTile(null)}
+                >
+                  KEMBALI KE DOMPET
+                </GameButton>
+              </div>
             }
           />
         )}

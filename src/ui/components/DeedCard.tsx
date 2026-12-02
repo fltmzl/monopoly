@@ -10,6 +10,7 @@ export interface DeedCardProps {
   subtitle?: string
   activeRent?: number | string
   houseLevel?: number
+  mortgaged?: boolean
   defaultFlipped?: boolean
   footer?: ReactNode
   note?: ReactNode
@@ -61,6 +62,7 @@ export function DeedCard({
   subtitle = 'kartu hak milik',
   activeRent,
   houseLevel = 0,
+  mortgaged = false,
   defaultFlipped = false,
   footer,
   note,
@@ -178,7 +180,7 @@ export function DeedCard({
                     >
                       {rentLabel}
                     </div>
-                    <div className="mt-0.5 flex items-baseline gap-2">
+                    <div className="mt-0.5">
                       <span
                         className={`font-display text-4xl leading-none font-extrabold sm:text-5xl ${
                           useDarkTextOnFront ? 'text-slate-950' : 'text-white game-text-shadow'
@@ -186,25 +188,6 @@ export function DeedCard({
                       >
                         {rentDisplay}
                       </span>
-                      {isBoosted && (
-                        <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">
-                          2x Aktif
-                        </span>
-                      )}
-                      {clampedLevel >= 1 && clampedLevel <= 4 && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/60 bg-slate-950/65 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300 shadow backdrop-blur-xs">
-                          {Array.from({ length: clampedLevel }).map((_, i) => (
-                            <Home key={i} className="h-3 w-3 fill-emerald-400 text-emerald-200" />
-                          ))}
-                          <span>{clampedLevel} Rumah</span>
-                        </span>
-                      )}
-                      {clampedLevel >= 5 && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-rose-600 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow">
-                          <Building2 className="h-3 w-3 text-amber-200" />
-                          <span>Hotel</span>
-                        </span>
-                      )}
                     </div>
                   </div>
 
@@ -219,6 +202,45 @@ export function DeedCard({
                     {tile.isCountryHub && tile.countryCode && (
                       <CountryFlag code={tile.countryCode} className="h-5 w-8" />
                     )}
+                    {mortgaged ? (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-300/60 bg-rose-600/90 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-white uppercase shadow-xs">
+                        Tergadai
+                      </span>
+                    ) : clampedLevel >= 5 ? (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/60 bg-rose-600/90 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow-xs">
+                        <Building2 className="h-3 w-3 shrink-0" />
+                        <span>Hotel</span>
+                      </span>
+                    ) : clampedLevel >= 1 ? (
+                      <span
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 shadow-xs backdrop-blur-xs ${
+                          useDarkTextOnFront
+                            ? 'border-slate-900/20 bg-slate-900/15'
+                            : 'border-white/25 bg-black/25'
+                        }`}
+                      >
+                        {Array.from({ length: clampedLevel }).map((_, i) => (
+                          <Home
+                            key={i}
+                            className={`h-3 w-3 shrink-0 ${
+                              useDarkTextOnFront
+                                ? 'fill-emerald-600 text-emerald-900'
+                                : 'fill-emerald-400 text-emerald-100'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    ) : isBoosted ? (
+                      <span
+                        className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-extrabold shadow-xs backdrop-blur-xs ${
+                          useDarkTextOnFront
+                            ? 'border-amber-700/30 bg-amber-300 text-slate-950'
+                            : 'border-amber-200/45 bg-amber-300/95 text-slate-950'
+                        }`}
+                      >
+                        2x Komplek
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </div>

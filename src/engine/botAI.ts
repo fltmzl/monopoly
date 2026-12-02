@@ -1,23 +1,128 @@
 import { BOARD_TILES, JAIL_BAIL_COST, getTileById } from './boardData'
-import type { GameAction, GameState } from './types'
+import {
+  AUCTION_MIN_STEP,
+  canBuildHouse,
+  canMortgageProperty,
+  canUnmortgageProperty,
+  ownsFullColorGroup,
+} from './reducer'
+import type { GameAction, GameState, TradeOffer } from './types'
 
 const SAFETY_CASH_RESERVE = 120
+const BUILD_CASH_RESERVE = 160
+const UNMORTGAGE_CASH_RESERVE = 260
+
+function estimateTileStrategicValue(
+  state: GameState,
+  tileId: number,
+  forPlayerId: string,
+): number {
+  const tile = getTileById(tileId)
+  const basePrice = tile.price ?? 100
+  if (state.mortgaged[tileId]) return Math.round(basePrice * 0.55)
+
+  if (tile.group) {
+    const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+    const ownedByTarget = groupTiles.filter(
+      (t) => t.id !== tileId && state.owners[t.id] === forPlayerId,
+    ).length
+    if (ownedByTarget === groupTiles.length - 1) {
+      return Math.round(basePrice * 1.9)
+    }
+    if (ownedByTarget > 0) {
+      return Math.round(basePrice * 1.3)
+    }
+  }
+
+  return basePrice
+}
+
+function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
+  const botId = trade.toPlayerId
+  const giverId = trade.fromPlayerId
+
+  let receivedValue = trade.offerCash + trade.offerJailCards * 50
+  for (const tid of trade.offerTileIds) {
+    receivedValue += estimateTileStrategicValue(state, tid, botId)
+  }
+
+  let givenValue = trade.requestCash + trade.requestJailCards * 50
+  for (const tid of trade.requestTileIds) {
+    let val = estimateTileStrategicValue(state, tid, botId)
+    const tile = getTileById(tid)
+    // Extra penalty if giving this property completes an opponent's monopoly
+    if (tile.group) {
+      const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+      const oppOwned = groupTiles.filter(
+        (t) => t.id !== tid && state.owners[t.id] === giverId,
+      ).length
+      if (oppOwned === groupTiles.length - 1) {
+        val = Math.round(val * 1.65)
+      }
+    }
+    givenValue += val
+  }
+
+  return receivedValue >= givenValue * 0.95 && receivedValue > 0
+}
 
 export function decideBotAction(state: GameState): GameAction | null {
   if (state.phase === 'game_over') return null
+
+  // 1. Evaluate incoming Trade proposal addressed to a Bot
+  if (state.pendingTrade) {
+    const recipient = state.players.find((p) => p.id === state.pendingTrade!.toPlayerId)
+    if (!recipient || !recipient.isBot || recipient.bankrupt) return null
+    return shouldBotAcceptTrade(state, state.pendingTrade)
+      ? { type: 'ACCEPT_TRADE', playerId: recipient.id }
+      : { type: 'REJECT_TRADE', playerId: recipient.id }
+  }
+
+  // 2. Participate in active Auction turn if current bidder is a Bot
+  if (state.phase === 'awaiting_auction' && state.auction) {
+    const bidder = state.players[state.auction.currentBidderIndex]
+    if (!bidder || !bidder.isBot || bidder.bankrupt) return null
+
+    const minBid = state.auction.highestBidderId
+      ? state.auction.highestBid + AUCTION_MIN_STEP
+      : AUCTION_MIN_STEP
+    const tile = getTileById(state.auction.tileId)
+    const basePrice = tile.price ?? 100
+    const completesGroup =
+      tile.group !== undefined &&
+      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
+        (t) => state.owners[t.id] === bidder.id,
+      )
+    const maxWilling = completesGroup
+      ? Math.round(basePrice * 1.45)
+      : Math.round(basePrice * 1.05)
+    const reserve = completesGroup ? 60 : SAFETY_CASH_RESERVE
+
+    if (minBid <= maxWilling && bidder.cash - minBid >= reserve) {
+      return { type: 'PLACE_BID', playerId: bidder.id, amount: minBid }
+    }
+    return { type: 'PASS_AUCTION', playerId: bidder.id }
+  }
 
   const currentPlayer = state.players[state.currentPlayerIndex]
   if (!currentPlayer || !currentPlayer.isBot || currentPlayer.bankrupt) {
     return null
   }
 
+  // 3. Pre-roll Jail decisions or Roll Dice
   if (state.phase === 'awaiting_roll') {
-    if (currentPlayer.inJail && currentPlayer.cash >= JAIL_BAIL_COST + 200) {
-      return { type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id }
+    if (currentPlayer.inJail) {
+      if (currentPlayer.jailCards > 0) {
+        return { type: 'USE_JAIL_CARD', playerId: currentPlayer.id }
+      }
+      if (currentPlayer.cash >= JAIL_BAIL_COST + 200) {
+        return { type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id }
+      }
     }
     return { type: 'ROLL_DICE', playerId: currentPlayer.id }
   }
 
+  // 4. Unowned tile Buy vs Skip (which opens Auction)
   if (state.phase === 'awaiting_decision' && state.pendingPropertyTileId !== null) {
     const tileId = state.pendingPropertyTileId
     const tile = getTileById(tileId)
@@ -31,7 +136,6 @@ export function decideBotAction(state: GameState): GameAction | null {
       (ownerId) => ownerId === currentPlayer.id,
     ).length
 
-    // Check if buying completes a color group
     const completesGroup =
       tile.group !== undefined &&
       BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
@@ -48,7 +152,45 @@ export function decideBotAction(state: GameState): GameAction | null {
     return { type: 'SKIP_PROPERTY', playerId: currentPlayer.id, tileId }
   }
 
+  // 5. End-turn management: Unmortgage -> Build Houses/Hotels -> Emergency Mortgage -> End Turn
   if (state.phase === 'awaiting_end_turn') {
+    // 5a. Unmortgage properties when flush with cash
+    for (const tile of BOARD_TILES) {
+      if (state.owners[tile.id] === currentPlayer.id && state.mortgaged[tile.id]) {
+        const check = canUnmortgageProperty(state, currentPlayer.id, tile.id)
+        if (check.ok && currentPlayer.cash - check.cost >= UNMORTGAGE_CASH_RESERVE) {
+          return { type: 'UNMORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+        }
+      }
+    }
+
+    // 5b. Build houses/hotels evenly on complete color groups while keeping reserve
+    for (const tile of BOARD_TILES) {
+      if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
+        const check = canBuildHouse(state, currentPlayer.id, tile.id)
+        if (check.ok && currentPlayer.cash - check.cost >= BUILD_CASH_RESERVE) {
+          return { type: 'BUILD_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
+        }
+      }
+    }
+
+    // 5c. Emergency liquidity: mortgage isolated properties if dangerously low on cash
+    if (currentPlayer.cash < 80) {
+      for (const tile of BOARD_TILES) {
+        if (state.owners[tile.id] === currentPlayer.id) {
+          const isComplete = tile.group
+            ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
+            : false
+          if (!isComplete) {
+            const check = canMortgageProperty(state, currentPlayer.id, tile.id)
+            if (check.ok) {
+              return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+            }
+          }
+        }
+      }
+    }
+
     return { type: 'END_TURN', playerId: currentPlayer.id }
   }
 

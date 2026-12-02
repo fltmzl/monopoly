@@ -129,6 +129,11 @@ export function PlayerHUD() {
                     <GameBadge tone="sky" className="rounded-lg px-1.5">
                       🏠 {ownedTiles.length}
                     </GameBadge>
+                    {player.jailCards > 0 && (
+                      <GameBadge tone="gold" className="rounded-lg px-1.5">
+                        🔑 {player.jailCards}
+                      </GameBadge>
+                    )}
                   </div>
 
                   {/* Mini Property Color Ownership Dots */}

@@ -26,6 +26,7 @@ export interface GameButtonProps {
   variant?: GameButtonVariant
   size?: GameButtonSize
   disabled?: boolean
+  title?: string
   className?: string
   type?: 'button' | 'submit'
 }
@@ -36,6 +37,7 @@ export function GameButton({
   variant = 'gold',
   size = 'md',
   disabled = false,
+  title,
   className = '',
   type = 'button',
 }: GameButtonProps) {
@@ -43,6 +45,7 @@ export function GameButton({
     <motion.button
       type={type}
       disabled={disabled}
+      title={title}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.96, y: 3 }}

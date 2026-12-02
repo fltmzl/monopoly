@@ -8,17 +8,25 @@ import {
   getTileById,
   isOwnableTile,
 } from './boardData'
+import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
 import type {
+  AuctionState,
+  CardDeckType,
   GameAction,
+  GameCard,
   GameEvent,
   GameState,
   Player,
   PlayerSetupConfig,
   ReducerResult,
   Tile,
+  TradeOffer,
 } from './types'
 
 const MAX_LOGS = 40
+export const AUCTION_MIN_STEP = 10
+
+let tradeCounter = 1
 
 function appendLog(logs: string[], entry: string): string[] {
   const next = [entry, ...logs]
@@ -27,6 +35,16 @@ function appendLog(logs: string[], entry: string): string[] {
 
 function rollSingleDie(): number {
   return Math.floor(Math.random() * 6) + 1
+}
+
+function createDeckOrder(length: number, shuffle: boolean): number[] {
+  const order = Array.from({ length }, (_, idx) => idx)
+  if (!shuffle) return order
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
 }
 
 function countOwnedByType(
@@ -43,7 +61,7 @@ function countOwnedByType(
   return count
 }
 
-function ownsFullColorGroup(
+export function ownsFullColorGroup(
   owners: Record<number, string>,
   ownerId: string,
   group: Tile['group'],
@@ -53,14 +71,20 @@ function ownsFullColorGroup(
   return groupTiles.length > 0 && groupTiles.every((t) => owners[t.id] === ownerId)
 }
 
+export function getColorGroupTiles(group: Tile['group']): Tile[] {
+  if (!group) return []
+  return BOARD_TILES.filter((t) => t.group === group)
+}
+
 export function calculateTileRent(
   tile: Tile,
   owners: Record<number, string>,
   diceTotal: number,
   houses: Record<number, number> = {},
+  mortgaged: Record<number, boolean> = {},
 ): number {
   const ownerId = owners[tile.id]
-  if (!ownerId) return 0
+  if (!ownerId || mortgaged[tile.id]) return 0
 
   if (tile.type === 'property') {
     const level = Math.max(0, Math.min(5, houses[tile.id] ?? 0))
@@ -92,6 +116,198 @@ export function calculateTileRent(
   return 0
 }
 
+export function canBuildHouse(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+): { ok: boolean; reason?: string; cost: number; nextLevel: number } {
+  const tile = getTileById(tileId)
+  const cost = tile.houseCost ?? 100
+  const currLevel = state.houses[tileId] ?? 0
+
+  if (tile.type !== 'property' || !tile.group) {
+    return { ok: false, reason: 'Bukan petak properti.', cost, nextLevel: currLevel }
+  }
+  if (state.owners[tileId] !== playerId) {
+    return { ok: false, reason: 'Bukan milikmu.', cost, nextLevel: currLevel }
+  }
+  if (!ownsFullColorGroup(state.owners, playerId, tile.group)) {
+    return { ok: false, reason: 'Harus punya 1 komplek warna lengkap.', cost, nextLevel: currLevel }
+  }
+  const groupTiles = getColorGroupTiles(tile.group)
+  if (groupTiles.some((t) => state.mortgaged[t.id])) {
+    return { ok: false, reason: 'Ada properti komplek ini yang sedang digadai.', cost, nextLevel: currLevel }
+  }
+  if (currLevel >= 5) {
+    return { ok: false, reason: 'Sudah maksimal (Hotel).', cost, nextLevel: currLevel }
+  }
+  const minLevel = Math.min(...groupTiles.map((t) => state.houses[t.id] ?? 0))
+  if (currLevel > minLevel) {
+    return {
+      ok: false,
+      reason: 'Harus bangun merata di komplek warna ini.',
+      cost,
+      nextLevel: currLevel,
+    }
+  }
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.cash < cost) {
+    return { ok: false, reason: `Uang kurang ($${cost}).`, cost, nextLevel: currLevel }
+  }
+
+  return { ok: true, cost, nextLevel: currLevel + 1 }
+}
+
+export function canBuildGroupHouses(
+  state: GameState,
+  playerId: string,
+  group: Tile['group'],
+): {
+  ok: boolean
+  reason?: string
+  tileIds: number[]
+  totalCost: number
+  nextLevel: number
+  isCatchUp: boolean
+} {
+  if (!group) {
+    return { ok: false, reason: 'Tidak memiliki grup warna.', tileIds: [], totalCost: 0, nextLevel: 0, isCatchUp: false }
+  }
+  const groupTiles = getColorGroupTiles(group)
+  if (!ownsFullColorGroup(state.owners, playerId, group)) {
+    return {
+      ok: false,
+      reason: 'Harus punya 1 komplek warna lengkap.',
+      tileIds: [],
+      totalCost: 0,
+      nextLevel: 0,
+      isCatchUp: false,
+    }
+  }
+  if (groupTiles.some((t) => state.mortgaged[t.id])) {
+    return {
+      ok: false,
+      reason: 'Ada properti komplek ini yang sedang digadai.',
+      tileIds: [],
+      totalCost: 0,
+      nextLevel: 0,
+      isCatchUp: false,
+    }
+  }
+  const minLevel = Math.min(...groupTiles.map((t) => state.houses[t.id] ?? 0))
+  if (minLevel >= 5) {
+    return {
+      ok: false,
+      reason: 'Komplek ini sudah maksimal (Hotel semua).',
+      tileIds: [],
+      totalCost: 0,
+      nextLevel: 5,
+      isCatchUp: false,
+    }
+  }
+  const targetTiles = groupTiles.filter((t) => (state.houses[t.id] ?? 0) === minLevel)
+  const totalCost = targetTiles.reduce((sum, t) => sum + (t.houseCost ?? 100), 0)
+  const player = state.players.find((p) => p.id === playerId)
+  const isCatchUp = targetTiles.length < groupTiles.length
+
+  if (!player || player.cash < totalCost) {
+    return {
+      ok: false,
+      reason: `Uang kurang ($${totalCost}).`,
+      tileIds: targetTiles.map((t) => t.id),
+      totalCost,
+      nextLevel: minLevel + 1,
+      isCatchUp,
+    }
+  }
+
+  return {
+    ok: true,
+    tileIds: targetTiles.map((t) => t.id),
+    totalCost,
+    nextLevel: minLevel + 1,
+    isCatchUp,
+  }
+}
+
+export function canSellHouse(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+): { ok: boolean; reason?: string; refund: number; nextLevel: number } {
+  const tile = getTileById(tileId)
+  const refund = Math.floor((tile.houseCost ?? 100) / 2)
+  const currLevel = state.houses[tileId] ?? 0
+
+  if (tile.type !== 'property' || !tile.group || state.owners[tileId] !== playerId) {
+    return { ok: false, reason: 'Bukan propertimu.', refund, nextLevel: currLevel }
+  }
+  if (currLevel <= 0) {
+    return { ok: false, reason: 'Belum ada bangunan.', refund, nextLevel: currLevel }
+  }
+  const groupTiles = getColorGroupTiles(tile.group)
+  const maxLevel = Math.max(...groupTiles.map((t) => state.houses[t.id] ?? 0))
+  if (currLevel < maxLevel) {
+    return {
+      ok: false,
+      reason: 'Jual bangunan harus merata dari yang tertinggi di komplek.',
+      refund,
+      nextLevel: currLevel,
+    }
+  }
+
+  return { ok: true, refund, nextLevel: currLevel - 1 }
+}
+
+export function canMortgageProperty(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+): { ok: boolean; reason?: string; amount: number } {
+  const tile = getTileById(tileId)
+  const amount = tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2)
+
+  if (!isOwnableTile(tile) || state.owners[tileId] !== playerId) {
+    return { ok: false, reason: 'Bukan milikmu.', amount }
+  }
+  if (state.mortgaged[tileId]) {
+    return { ok: false, reason: 'Sudah tergadai.', amount }
+  }
+  if (tile.group) {
+    const groupTiles = getColorGroupTiles(tile.group)
+    if (groupTiles.some((t) => (state.houses[t.id] ?? 0) > 0)) {
+      return { ok: false, reason: 'Jual semua rumah di komplek ini sebelum menggadai.', amount }
+    }
+  } else if ((state.houses[tileId] ?? 0) > 0) {
+    return { ok: false, reason: 'Jual bangunan dulu.', amount }
+  }
+
+  return { ok: true, amount }
+}
+
+export function canUnmortgageProperty(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+): { ok: boolean; reason?: string; cost: number } {
+  const tile = getTileById(tileId)
+  const mortgageVal = tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2)
+  const cost = Math.ceil(mortgageVal * 1.1)
+
+  if (!isOwnableTile(tile) || state.owners[tileId] !== playerId) {
+    return { ok: false, reason: 'Bukan milikmu.', cost }
+  }
+  if (!state.mortgaged[tileId]) {
+    return { ok: false, reason: 'Tidak sedang digadai.', cost }
+  }
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.cash < cost) {
+    return { ok: false, reason: `Uang tebus kurang ($${cost}).`, cost }
+  }
+
+  return { ok: true, cost }
+}
+
 function findNextActivePlayerIndex(players: Player[], fromIndex: number): number {
   const total = players.length
   for (let offset = 1; offset <= total; offset += 1) {
@@ -112,14 +328,32 @@ function settleBankruptcy(
   players: Player[],
   owners: Record<number, string>,
   houses: Record<number, number>,
+  mortgaged: Record<number, boolean>,
   bankruptPlayerId: string,
   creditorId?: string,
-): { players: Player[]; owners: Record<number, string>; houses: Record<number, number> } {
-  const nextPlayers = players.map((p) =>
-    p.id === bankruptPlayerId ? { ...p, cash: 0, bankrupt: true } : p,
-  )
+): {
+  players: Player[]
+  owners: Record<number, string>
+  houses: Record<number, number>
+  mortgaged: Record<number, boolean>
+} {
+  const bankruptPlayer = players.find((p) => p.id === bankruptPlayerId)
+  const transferredJailCards = creditorId ? (bankruptPlayer?.jailCards ?? 0) : 0
+
+  const nextPlayers = players.map((p) => {
+    if (p.id === bankruptPlayerId) {
+      return { ...p, cash: 0, jailCards: 0, bankrupt: true }
+    }
+    if (creditorId && p.id === creditorId && transferredJailCards > 0) {
+      return { ...p, jailCards: p.jailCards + transferredJailCards }
+    }
+    return p
+  })
+
   const nextOwners: Record<number, string> = {}
   const nextHouses: Record<number, number> = { ...houses }
+  const nextMortgaged: Record<number, boolean> = { ...mortgaged }
+
   for (const [tileIdStr, owner] of Object.entries(owners)) {
     const tileId = Number(tileIdStr)
     if (owner === bankruptPlayerId) {
@@ -127,20 +361,24 @@ function settleBankruptcy(
         nextOwners[tileId] = creditorId
       } else {
         delete nextHouses[tileId]
+        delete nextMortgaged[tileId]
       }
-      // If no creditor (bank/tax), property becomes unowned again
     } else {
       nextOwners[tileId] = owner
     }
   }
-  return { players: nextPlayers, owners: nextOwners, houses: nextHouses }
+  return { players: nextPlayers, owners: nextOwners, houses: nextHouses, mortgaged: nextMortgaged }
 }
 
-export function createInitialGameState(setups: PlayerSetupConfig[]): GameState {
+export function createInitialGameState(
+  setups: PlayerSetupConfig[],
+  options?: { shuffleDecks?: boolean },
+): GameState {
   if (setups.length < 2 || setups.length > 4) {
     throw new Error('Monopoly supports between 2 and 4 players.')
   }
 
+  const shuffle = options?.shuffleDecks ?? true
   const players: Player[] = setups.map((s) => ({
     id: s.id,
     name: s.name,
@@ -151,6 +389,7 @@ export function createInitialGameState(setups: PlayerSetupConfig[]): GameState {
     position: 0,
     inJail: false,
     jailTurns: 0,
+    jailCards: 0,
     bankrupt: false,
   }))
 
@@ -163,9 +402,57 @@ export function createInitialGameState(setups: PlayerSetupConfig[]): GameState {
     doublesCount: 0,
     owners: {},
     houses: {},
+    mortgaged: {},
     pendingPropertyTileId: null,
+    auction: null,
+    pendingTrade: null,
+    chanceOrder: createDeckOrder(CHANCE_CARDS.length, shuffle),
+    communityChestOrder: createDeckOrder(COMMUNITY_CHEST_CARDS.length, shuffle),
+    chanceCursor: 0,
+    communityChestCursor: 0,
+    lastDrawnCard: null,
     winnerId: null,
     logs: [`Permainan dimulai! Giliran ${players[0].name} melempar dadu.`],
+  }
+}
+
+function finalizeTurnOrBankruptAdvance(
+  state: GameState,
+  events: GameEvent[],
+  currentPlayerIndex: number,
+  currentTurnNumber: number,
+  currentPhase: GameState['phase'],
+  currentDoublesCount: number,
+): GameState {
+  const currentAfter = state.players[currentPlayerIndex]
+  let nextPlayerIndex = currentPlayerIndex
+  let nextTurnNumber = currentTurnNumber
+  let nextPhase = currentPhase
+  let nextDoublesCount = currentDoublesCount
+  let logs = state.logs
+
+  if (currentAfter?.bankrupt && nextPhase !== 'game_over') {
+    nextPlayerIndex = findNextActivePlayerIndex(state.players, currentPlayerIndex)
+    nextTurnNumber += 1
+    nextPhase = 'awaiting_roll'
+    nextDoublesCount = 0
+    const nextPlayer = state.players[nextPlayerIndex]
+    events.push({
+      type: 'TURN_ENDED',
+      fromPlayerId: currentAfter.id,
+      nextPlayerId: nextPlayer.id,
+      turnNumber: nextTurnNumber,
+    })
+    logs = appendLog(logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+  }
+
+  return {
+    ...state,
+    currentPlayerIndex: nextPlayerIndex,
+    turnNumber: nextTurnNumber,
+    phase: nextPhase,
+    doublesCount: nextDoublesCount,
+    logs,
   }
 }
 
@@ -174,6 +461,32 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
     return { state, events: [] }
   }
 
+  // Trades can be responded to by recipient (or cancelled by proposer) regardless of turn owner
+  if (action.type === 'ACCEPT_TRADE' || action.type === 'REJECT_TRADE') {
+    if (!state.pendingTrade) return { state, events: [] }
+    return action.type === 'ACCEPT_TRADE'
+      ? handleAcceptTrade(state, action.playerId)
+      : handleRejectTrade(state, action.playerId)
+  }
+
+  // Pending trade blocks regular turn actions except cancelling/responding to trade
+  if (state.pendingTrade) {
+    return { state, events: [] }
+  }
+
+  // Auction turns rotate among active non-passed bidders
+  if (state.phase === 'awaiting_auction') {
+    if (!state.auction) return { state, events: [] }
+    if (action.type === 'PLACE_BID') {
+      return handlePlaceBid(state, action.playerId, action.amount)
+    }
+    if (action.type === 'PASS_AUCTION') {
+      return handlePassAuction(state, action.playerId)
+    }
+    return { state, events: [] }
+  }
+
+  // Normal turn-gated actions
   const currentPlayer = state.players[state.currentPlayerIndex]
   if (!currentPlayer || currentPlayer.bankrupt || currentPlayer.id !== action.playerId) {
     return { state, events: [] }
@@ -184,10 +497,24 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
       return handleRollDice(state, currentPlayer, action.forcedDice)
     case 'PAY_JAIL_BAIL':
       return handlePayJailBail(state, currentPlayer)
+    case 'USE_JAIL_CARD':
+      return handleUseJailCard(state, currentPlayer)
     case 'BUY_PROPERTY':
       return handleBuyProperty(state, currentPlayer, action.tileId)
     case 'SKIP_PROPERTY':
       return handleSkipProperty(state, currentPlayer, action.tileId)
+    case 'BUILD_HOUSE':
+      return handleBuildHouse(state, currentPlayer, action.tileId)
+    case 'BUILD_GROUP_HOUSES':
+      return handleBuildGroupHouses(state, currentPlayer, action.group)
+    case 'SELL_HOUSE':
+      return handleSellHouse(state, currentPlayer, action.tileId)
+    case 'MORTGAGE_PROPERTY':
+      return handleMortgageProperty(state, currentPlayer, action.tileId)
+    case 'UNMORTGAGE_PROPERTY':
+      return handleUnmortgageProperty(state, currentPlayer, action.tileId)
+    case 'PROPOSE_TRADE':
+      return handleProposeTrade(state, currentPlayer, action)
     case 'END_TURN':
       return handleEndTurn(state, currentPlayer)
     default:
@@ -204,14 +531,9 @@ function handlePayJailBail(state: GameState, currentPlayer: Player): ReducerResu
     return { state, events: [] }
   }
 
-  const players = state.players.map((p) =>
+  const nextPlayers = state.players.map((p) =>
     p.id === currentPlayer.id
-      ? {
-          ...p,
-          cash: p.cash - JAIL_BAIL_COST,
-          inJail: false,
-          jailTurns: 0,
-        }
+      ? { ...p, cash: p.cash - JAIL_BAIL_COST, inJail: false, jailTurns: 0 }
       : p,
   )
 
@@ -219,7 +541,6 @@ function handlePayJailBail(state: GameState, currentPlayer: Player): ReducerResu
     { type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: JAIL_BAIL_COST },
     { type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'bail' },
   ]
-
   const logs = appendLog(
     state.logs,
     `${currentPlayer.name} membayar denda $${JAIL_BAIL_COST} dan bebas dari Penjara!`,
@@ -228,7 +549,36 @@ function handlePayJailBail(state: GameState, currentPlayer: Player): ReducerResu
   return {
     state: {
       ...state,
-      players,
+      players: nextPlayers,
+      logs,
+    },
+    events,
+  }
+}
+
+function handleUseJailCard(state: GameState, currentPlayer: Player): ReducerResult {
+  if (state.phase !== 'awaiting_roll' || !currentPlayer.inJail || currentPlayer.jailCards <= 0) {
+    return { state, events: [] }
+  }
+
+  const nextPlayers = state.players.map((p) =>
+    p.id === currentPlayer.id
+      ? { ...p, jailCards: p.jailCards - 1, inJail: false, jailTurns: 0 }
+      : p,
+  )
+
+  const events: GameEvent[] = [
+    { type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'card' },
+  ]
+  const logs = appendLog(
+    state.logs,
+    `${currentPlayer.name} menggunakan Kartu Bebas Penjara dan langsung bebas!`,
+  )
+
+  return {
+    state: {
+      ...state,
+      players: nextPlayers,
       logs,
     },
     events,
@@ -250,7 +600,7 @@ function handleRollDice(
   const diceTotal = d1 + d2
   const isDouble = d1 === d2
 
-  // Special handling if player starts roll inside Penjara
+  // Jail handling
   if (currentPlayer.inJail) {
     const events: GameEvent[] = [
       {
@@ -261,30 +611,31 @@ function handleRollDice(
         doublesCount: 0,
       },
     ]
-
     let logs = appendLog(
       state.logs,
-      `${currentPlayer.name} (di Penjara) melempar ${d1} + ${d2}${isDouble ? ' — KEMBAR! BEBAS!' : ''}`,
+      `${currentPlayer.name} (di Penjara) melempar ${d1} + ${d2}${isDouble ? ' — KEMBAR!' : ''}`,
     )
 
     if (!isDouble) {
       const nextJailTurns = currentPlayer.jailTurns + 1
       if (nextJailTurns < 3) {
-        const players = state.players.map((p) =>
+        const nextPlayers = state.players.map((p) =>
           p.id === currentPlayer.id ? { ...p, jailTurns: nextJailTurns } : p,
         )
-        const message = `Belum kembar! Tetap di Penjara (${nextJailTurns}/3).`
         events.push({
           type: 'INFO_NOTICE',
           playerId: currentPlayer.id,
           tileId: JAIL_TILE_ID,
-          message,
+          message: `Gagal lempar kembar (${nextJailTurns}/3). Tetap di Penjara.`,
         })
-        logs = appendLog(logs, `${currentPlayer.name}: ${message}`)
+        logs = appendLog(
+          logs,
+          `${currentPlayer.name} gagal kembar (${nextJailTurns}/3) dan tetap di Penjara.`,
+        )
         return {
           state: {
             ...state,
-            players,
+            players: nextPlayers,
             phase: 'awaiting_end_turn',
             lastDice: dice,
             doublesCount: 0,
@@ -294,13 +645,21 @@ function handleRollDice(
         }
       }
 
-      // 3rd turn failed -> mandatory $50 bail to leave Jail
       if (currentPlayer.cash < JAIL_BAIL_COST) {
         const paid = currentPlayer.cash
-        const settled = settleBankruptcy(state.players, state.owners, state.houses, currentPlayer.id)
+        const settled = settleBankruptcy(
+          state.players,
+          state.owners,
+          state.houses,
+          state.mortgaged,
+          currentPlayer.id,
+        )
         events.push({ type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: paid })
         events.push({ type: 'PLAYER_BANKRUPT', playerId: currentPlayer.id })
-        logs = appendLog(logs, `${currentPlayer.name} tidak sanggup bayar denda Penjara dan BANGKRUT!`)
+        logs = appendLog(
+          logs,
+          `${currentPlayer.name} tidak sanggup bayar denda Penjara dan BANGKRUT!`,
+        )
 
         const winner = checkWinner(settled.players)
         if (winner) {
@@ -312,6 +671,7 @@ function handleRollDice(
               players: settled.players,
               owners: settled.owners,
               houses: settled.houses,
+              mortgaged: settled.mortgaged,
               phase: 'game_over',
               winnerId: winner.id,
               lastDice: dice,
@@ -338,6 +698,7 @@ function handleRollDice(
             players: settled.players,
             owners: settled.owners,
             houses: settled.houses,
+            mortgaged: settled.mortgaged,
             currentPlayerIndex: nextIdx,
             phase: 'awaiting_roll',
             turnNumber: nextTurn,
@@ -363,7 +724,7 @@ function handleRollDice(
 
       return resolveBoardMovement(
         { ...state, players: freedPlayers, lastDice: dice, doublesCount: 0, logs },
-        freedPlayers[state.currentPlayerIndex],
+        currentPlayer.id,
         dice,
         diceTotal,
         false,
@@ -371,14 +732,13 @@ function handleRollDice(
       )
     }
 
-    // Rolled double in Jail -> free immediately and move (no bonus roll)
     const freedPlayers = state.players.map((p) =>
       p.id === currentPlayer.id ? { ...p, inJail: false, jailTurns: 0 } : p,
     )
     events.push({ type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'double' })
     return resolveBoardMovement(
       { ...state, players: freedPlayers, lastDice: dice, doublesCount: 0, logs },
-      freedPlayers[state.currentPlayerIndex],
+      currentPlayer.id,
       dice,
       diceTotal,
       false,
@@ -436,8 +796,8 @@ function handleRollDice(
   }
 
   return resolveBoardMovement(
-    { ...state, doublesCount: nextDoublesCount, logs },
-    currentPlayer,
+    { ...state, lastDice: dice, doublesCount: nextDoublesCount, logs },
+    currentPlayer.id,
     dice,
     diceTotal,
     isDouble,
@@ -447,20 +807,21 @@ function handleRollDice(
 
 function resolveBoardMovement(
   state: GameState,
-  currentPlayer: Player,
+  playerId: string,
   dice: [number, number],
   diceTotal: number,
   allowDoubleRollAgain: boolean,
   events: GameEvent[],
 ): ReducerResult {
-  let logs = state.logs
-  const from = currentPlayer.position
+  const player = state.players[state.currentPlayerIndex]
+  const from = player.position
   const rawNext = from + diceTotal
-  const to = rawNext % BOARD_SIZE
+  const to = ((rawNext % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
   const passedGo = rawNext >= BOARD_SIZE
 
-  let players = state.players.map((p) =>
-    p.id === currentPlayer.id
+  let logs = state.logs
+  const players = state.players.map((p) =>
+    p.id === playerId
       ? {
           ...p,
           position: to,
@@ -471,7 +832,7 @@ function resolveBoardMovement(
 
   events.push({
     type: 'TOKEN_MOVED',
-    playerId: currentPlayer.id,
+    playerId,
     from,
     to,
     steps: diceTotal,
@@ -481,223 +842,641 @@ function resolveBoardMovement(
   if (passedGo) {
     events.push({
       type: 'PASSED_GO',
-      playerId: currentPlayer.id,
+      playerId,
       amount: GO_SALARY,
     })
-    logs = appendLog(logs, `${currentPlayer.name} melewati MULAI dan mendapat $${GO_SALARY}!`)
+    logs = appendLog(logs, `${player.name} melewati MULAI dan mendapat $${GO_SALARY}!`)
   }
 
-  let owners = state.owners
-  let houses = state.houses
-  const updatedPlayer = players[state.currentPlayerIndex]
-  const landedTile = getTileById(to)
-  let nextPhase: GameState['phase'] = allowDoubleRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
-  let pendingPropertyTileId: number | null = null
-  let winnerId: string | null = null
-  let finalDoublesCount = state.doublesCount
-
-  if (landedTile.type === 'go_to_jail') {
-    players = players.map((p) =>
-      p.id === updatedPlayer.id
-        ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 }
-        : p,
-    )
-    nextPhase = 'awaiting_end_turn'
-    finalDoublesCount = 0
-    events.push({
-      type: 'SENT_TO_JAIL',
-      playerId: updatedPlayer.id,
-      fromTileId: landedTile.id,
-      reason: 'go_to_jail_tile',
-    })
-    logs = appendLog(
-      logs,
-      `${updatedPlayer.name} menginjak Masuk Penjara dan langsung dikirim ke Penjara!`,
-    )
-  } else if (isOwnableTile(landedTile)) {
-    const ownerId = owners[landedTile.id]
-    if (!ownerId) {
-      const price = landedTile.price ?? 0
-      if (updatedPlayer.cash >= price) {
-        nextPhase = 'awaiting_decision'
-        pendingPropertyTileId = landedTile.id
-        events.push({
-          type: 'PROPERTY_OFFERED',
-          playerId: updatedPlayer.id,
-          tileId: landedTile.id,
-          price,
-        })
-      } else {
-        const message = `Uang tidak cukup ($${price}) untuk membeli ${landedTile.name}.`
-        events.push({
-          type: 'INFO_NOTICE',
-          playerId: updatedPlayer.id,
-          tileId: landedTile.id,
-          message,
-        })
-        logs = appendLog(logs, `${updatedPlayer.name} singgah di ${landedTile.name} (${message})`)
-      }
-    } else if (ownerId === updatedPlayer.id) {
-      const message = `Singgah aman di ${landedTile.name} milik sendiri.`
-      events.push({
-        type: 'INFO_NOTICE',
-        playerId: updatedPlayer.id,
-        tileId: landedTile.id,
-        message,
-      })
-    } else {
-      const rent = calculateTileRent(landedTile, owners, diceTotal, houses)
-      const owner = players.find((p) => p.id === ownerId)
-      if (owner && !owner.bankrupt) {
-        if (updatedPlayer.cash >= rent) {
-          players = players.map((p) => {
-            if (p.id === updatedPlayer.id) return { ...p, cash: p.cash - rent }
-            if (p.id === owner.id) return { ...p, cash: p.cash + rent }
-            return p
-          })
-          events.push({
-            type: 'RENT_PAID',
-            fromPlayerId: updatedPlayer.id,
-            toPlayerId: owner.id,
-            tileId: landedTile.id,
-            amount: rent,
-          })
-          logs = appendLog(
-            logs,
-            `${updatedPlayer.name} membayar sewa $${rent} ke ${owner.name} untuk ${landedTile.name}.`,
-          )
-        } else {
-          const paid = updatedPlayer.cash
-          players = players.map((p) =>
-            p.id === owner.id ? { ...p, cash: p.cash + paid } : p,
-          )
-          const settled = settleBankruptcy(players, owners, houses, updatedPlayer.id, owner.id)
-          players = settled.players
-          owners = settled.owners
-          houses = settled.houses
-
-          events.push({
-            type: 'RENT_PAID',
-            fromPlayerId: updatedPlayer.id,
-            toPlayerId: owner.id,
-            tileId: landedTile.id,
-            amount: paid,
-          })
-          events.push({
-            type: 'PLAYER_BANKRUPT',
-            playerId: updatedPlayer.id,
-            creditorId: owner.id,
-          })
-          logs = appendLog(
-            logs,
-            `${updatedPlayer.name} tidak sanggup membayar sewa $${rent} ke ${owner.name} dan BANGKRUT!`,
-          )
-
-          const winner = checkWinner(players)
-          if (winner) {
-            nextPhase = 'game_over'
-            winnerId = winner.id
-            events.push({ type: 'GAME_WON', winnerId: winner.id })
-            logs = appendLog(logs, `${winner.name} memenangkan permainan!`)
-          } else {
-            nextPhase = 'awaiting_end_turn'
-          }
-        }
-      }
-    }
-  } else if (landedTile.type === 'tax') {
-    const taxAmount = landedTile.taxAmount ?? 0
-    if (updatedPlayer.cash >= taxAmount) {
-      players = players.map((p) =>
-        p.id === updatedPlayer.id ? { ...p, cash: p.cash - taxAmount } : p,
-      )
-      events.push({
-        type: 'TAX_PAID',
-        playerId: updatedPlayer.id,
-        tileId: landedTile.id,
-        amount: taxAmount,
-      })
-      logs = appendLog(logs, `${updatedPlayer.name} membayar $${taxAmount} (${landedTile.name}).`)
-    } else {
-      const paid = updatedPlayer.cash
-      const settled = settleBankruptcy(players, owners, houses, updatedPlayer.id)
-      players = settled.players
-      owners = settled.owners
-      houses = settled.houses
-      events.push({
-        type: 'TAX_PAID',
-        playerId: updatedPlayer.id,
-        tileId: landedTile.id,
-        amount: paid,
-      })
-      events.push({
-        type: 'PLAYER_BANKRUPT',
-        playerId: updatedPlayer.id,
-      })
-      logs = appendLog(logs, `${updatedPlayer.name} BANGKRUT saat membayar ${landedTile.name}!`)
-
-      const winner = checkWinner(players)
-      if (winner) {
-        nextPhase = 'game_over'
-        winnerId = winner.id
-        events.push({ type: 'GAME_WON', winnerId: winner.id })
-        logs = appendLog(logs, `${winner.name} memenangkan permainan!`)
-      } else {
-        nextPhase = 'awaiting_end_turn'
-      }
-    }
-  } else if (landedTile.type !== 'go') {
-    const noticeByType: Partial<Record<Tile['type'], string>> = {
-      jail: 'Penjara (Hanya Lewat) — cuma berkunjung, aman!',
-      free_parking: 'Transit Bebas — santai sejenak!',
-      chance: 'Petak Kartu Undian (kartu hadir di Fase 2)!',
-      community_chest: 'Petak Paspor Traveling (kartu hadir di Fase 2)!',
-    }
-    const message = noticeByType[landedTile.type] ?? `Singgah di ${landedTile.name}.`
-    events.push({
-      type: 'INFO_NOTICE',
-      playerId: updatedPlayer.id,
-      tileId: landedTile.id,
-      message,
-    })
-    logs = appendLog(logs, `${updatedPlayer.name}: ${message}`)
+  const nextState: GameState = {
+    ...state,
+    players,
+    lastDice: dice,
+    logs,
   }
 
-  // If player went bankrupt with other active players still playing, auto-advance turn cleanly
-  const currentAfter = players[state.currentPlayerIndex]
-  let nextPlayerIndex = state.currentPlayerIndex
-  let nextTurnNumber = state.turnNumber
+  return resolveTileLanding(nextState, playerId, to, diceTotal, allowDoubleRollAgain, events, 0)
+}
 
-  if (currentAfter.bankrupt && nextPhase !== 'game_over') {
-    nextPlayerIndex = findNextActivePlayerIndex(players, state.currentPlayerIndex)
-    nextTurnNumber += 1
-    nextPhase = 'awaiting_roll'
-    finalDoublesCount = 0
-    const nextPlayer = players[nextPlayerIndex]
-    events.push({
-      type: 'TURN_ENDED',
-      fromPlayerId: currentAfter.id,
-      nextPlayerId: nextPlayer.id,
-      turnNumber: nextTurnNumber,
-    })
-    logs = appendLog(logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+function applyBankDebitOrBankrupt(
+  state: GameState,
+  playerId: string,
+  amount: number,
+  reasonLabel: string,
+  taxTileId: number | null,
+  fallbackPhase: GameState['phase'],
+  events: GameEvent[],
+): { state: GameState; bankrupt: boolean } {
+  const player = state.players.find((p) => p.id === playerId)!
+  if (player.cash >= amount) {
+    const players = state.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash - amount } : p,
+    )
+    if (taxTileId !== null) {
+      events.push({ type: 'TAX_PAID', playerId, tileId: taxTileId, amount })
+    } else {
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: -amount, reason: reasonLabel })
+    }
+    return {
+      state: {
+        ...state,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(state.logs, `${player.name} membayar $${amount} (${reasonLabel}).`),
+      },
+      bankrupt: false,
+    }
+  }
+
+  const paid = player.cash
+  const settled = settleBankruptcy(state.players, state.owners, state.houses, state.mortgaged, playerId)
+  if (taxTileId !== null) {
+    events.push({ type: 'TAX_PAID', playerId, tileId: taxTileId, amount: paid })
+  } else if (paid > 0) {
+    events.push({ type: 'CASH_ADJUSTED', playerId, delta: -paid, reason: reasonLabel })
+  }
+  events.push({ type: 'PLAYER_BANKRUPT', playerId })
+  let logs = appendLog(state.logs, `${player.name} BANGKRUT saat membayar ${reasonLabel}!`)
+
+  const winner = checkWinner(settled.players)
+  if (winner) {
+    events.push({ type: 'GAME_WON', winnerId: winner.id })
+    logs = appendLog(logs, `${winner.name} memenangkan permainan!`)
+    return {
+      state: {
+        ...state,
+        players: settled.players,
+        owners: settled.owners,
+        houses: settled.houses,
+        mortgaged: settled.mortgaged,
+        phase: 'game_over',
+        winnerId: winner.id,
+        logs,
+      },
+      bankrupt: true,
+    }
   }
 
   return {
     state: {
       ...state,
-      players,
-      currentPlayerIndex: nextPlayerIndex,
-      phase: nextPhase,
-      turnNumber: nextTurnNumber,
-      lastDice: dice,
-      doublesCount: finalDoublesCount,
-      owners,
-      houses,
-      pendingPropertyTileId,
-      winnerId,
+      players: settled.players,
+      owners: settled.owners,
+      houses: settled.houses,
+      mortgaged: settled.mortgaged,
+      phase: 'awaiting_end_turn',
       logs,
     },
+    bankrupt: true,
+  }
+}
+
+function drawCardFromDeck(state: GameState, deck: CardDeckType): { card: GameCard; state: GameState } {
+  if (deck === 'chance') {
+    const idx = state.chanceOrder[state.chanceCursor % state.chanceOrder.length]
+    const card = CHANCE_CARDS[idx]
+    return {
+      card,
+      state: { ...state, chanceCursor: (state.chanceCursor + 1) % state.chanceOrder.length },
+    }
+  }
+
+  const idx = state.communityChestOrder[state.communityChestCursor % state.communityChestOrder.length]
+  const card = COMMUNITY_CHEST_CARDS[idx]
+  return {
+    card,
+    state: {
+      ...state,
+      communityChestCursor: (state.communityChestCursor + 1) % state.communityChestOrder.length,
+    },
+  }
+}
+
+function createAuctionState(
+  state: GameState,
+  tileId: number,
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn',
+): AuctionState | null {
+  const passedPlayerIds: string[] = []
+  for (const p of state.players) {
+    if (p.bankrupt || p.cash < AUCTION_MIN_STEP) {
+      passedPlayerIds.push(p.id)
+    }
+  }
+
+  const eligibleCount = state.players.filter(
+    (p) => !p.bankrupt && !passedPlayerIds.includes(p.id),
+  ).length
+  if (eligibleCount === 0) return null
+
+  // Start bidding from next active player after current player (or current if needed)
+  let startIdx = state.currentPlayerIndex
+  for (let offset = 1; offset <= state.players.length; offset += 1) {
+    const candidateIdx = (state.currentPlayerIndex + offset) % state.players.length
+    const cand = state.players[candidateIdx]
+    if (!cand.bankrupt && !passedPlayerIds.includes(cand.id)) {
+      startIdx = candidateIdx
+      break
+    }
+  }
+
+  return {
+    tileId,
+    highestBid: 0,
+    highestBidderId: null,
+    passedPlayerIds,
+    currentBidderIndex: startIdx,
+    nextPhaseAfter,
+  }
+}
+
+function resolveTileLanding(
+  inputState: GameState,
+  playerId: string,
+  tileId: number,
+  diceTotal: number,
+  allowDoubleRollAgain: boolean,
+  events: GameEvent[],
+  cardDepth: number,
+): ReducerResult {
+  let state = inputState
+  const player = state.players.find((p) => p.id === playerId)!
+  const landedTile = getTileById(tileId)
+  const fallbackPhase: GameState['phase'] = allowDoubleRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
+
+  if (landedTile.type === 'go_to_jail') {
+    const players = state.players.map((p) =>
+      p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+    )
+    events.push({
+      type: 'SENT_TO_JAIL',
+      playerId,
+      fromTileId: landedTile.id,
+      reason: 'go_to_jail_tile',
+    })
+    return {
+      state: {
+        ...state,
+        players,
+        phase: 'awaiting_end_turn',
+        doublesCount: 0,
+        pendingPropertyTileId: null,
+        logs: appendLog(
+          state.logs,
+          `${player.name} menginjak Masuk Penjara dan langsung dikirim ke Penjara!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (isOwnableTile(landedTile)) {
+    const ownerId = state.owners[landedTile.id]
+    if (!ownerId) {
+      const price = landedTile.price ?? 0
+      if (player.cash >= price) {
+        events.push({
+          type: 'PROPERTY_OFFERED',
+          playerId,
+          tileId: landedTile.id,
+          price,
+        })
+        return {
+          state: {
+            ...state,
+            phase: fallbackPhase === 'awaiting_roll' ? 'awaiting_decision' : 'awaiting_decision',
+            pendingPropertyTileId: landedTile.id,
+          },
+          events,
+        }
+      }
+
+      // Cannot afford -> trigger Auction among other players if anyone can bid
+      const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' = allowDoubleRollAgain
+        ? 'awaiting_roll'
+        : 'awaiting_end_turn'
+      const auction = createAuctionState(state, landedTile.id, nextPhaseAfter)
+      if (auction) {
+        events.push({
+          type: 'AUCTION_STARTED',
+          tileId: landedTile.id,
+          startingBid: AUCTION_MIN_STEP,
+        })
+        return {
+          state: {
+            ...state,
+            phase: 'awaiting_auction',
+            pendingPropertyTileId: null,
+            auction,
+            logs: appendLog(
+              state.logs,
+              `${player.name} tidak cukup uang ($${price}) untuk ${landedTile.name}. Lelang dimulai!`,
+            ),
+          },
+          events,
+        }
+      }
+
+      const message = `Uang tidak cukup ($${price}) untuk membeli ${landedTile.name}.`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `${player.name} singgah di ${landedTile.name} (${message})`),
+        },
+        events,
+      }
+    }
+
+    if (ownerId === playerId) {
+      const message = `Singgah aman di ${landedTile.name} milik sendiri.`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      return {
+        state: { ...state, phase: fallbackPhase },
+        events,
+      }
+    }
+
+    if (state.mortgaged[landedTile.id]) {
+      const message = `${landedTile.name} sedang digadaikan — bebas sewa!`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `${player.name}: ${message}`),
+        },
+        events,
+      }
+    }
+
+    const rent = calculateTileRent(landedTile, state.owners, diceTotal, state.houses, state.mortgaged)
+    const owner = state.players.find((p) => p.id === ownerId)
+    if (owner && !owner.bankrupt && rent > 0) {
+      if (player.cash >= rent) {
+        const players = state.players.map((p) => {
+          if (p.id === playerId) return { ...p, cash: p.cash - rent }
+          if (p.id === owner.id) return { ...p, cash: p.cash + rent }
+          return p
+        })
+        events.push({
+          type: 'RENT_PAID',
+          fromPlayerId: playerId,
+          toPlayerId: owner.id,
+          tileId: landedTile.id,
+          amount: rent,
+        })
+        return {
+          state: {
+            ...state,
+            players,
+            phase: fallbackPhase,
+            logs: appendLog(
+              state.logs,
+              `${player.name} membayar sewa $${rent} ke ${owner.name} untuk ${landedTile.name}.`,
+            ),
+          },
+          events,
+        }
+      }
+
+      const paid = player.cash
+      const playersWithOwnerPaid = state.players.map((p) =>
+        p.id === owner.id ? { ...p, cash: p.cash + paid } : p,
+      )
+      const settled = settleBankruptcy(
+        playersWithOwnerPaid,
+        state.owners,
+        state.houses,
+        state.mortgaged,
+        playerId,
+        owner.id,
+      )
+      events.push({
+        type: 'RENT_PAID',
+        fromPlayerId: playerId,
+        toPlayerId: owner.id,
+        tileId: landedTile.id,
+        amount: paid,
+      })
+      events.push({
+        type: 'PLAYER_BANKRUPT',
+        playerId,
+        creditorId: owner.id,
+      })
+      let logs = appendLog(
+        state.logs,
+        `${player.name} tidak sanggup membayar sewa $${rent} ke ${owner.name} dan BANGKRUT!`,
+      )
+
+      const winner = checkWinner(settled.players)
+      if (winner) {
+        events.push({ type: 'GAME_WON', winnerId: winner.id })
+        logs = appendLog(logs, `${winner.name} memenangkan permainan!`)
+        return {
+          state: {
+            ...state,
+            players: settled.players,
+            owners: settled.owners,
+            houses: settled.houses,
+            mortgaged: settled.mortgaged,
+            phase: 'game_over',
+            winnerId: winner.id,
+            logs,
+          },
+          events,
+        }
+      }
+
+      return {
+        state: finalizeTurnOrBankruptAdvance(
+          {
+            ...state,
+            players: settled.players,
+            owners: settled.owners,
+            houses: settled.houses,
+            mortgaged: settled.mortgaged,
+            logs,
+          },
+          events,
+          state.currentPlayerIndex,
+          state.turnNumber,
+          'awaiting_end_turn',
+          state.doublesCount,
+        ),
+        events,
+      }
+    }
+
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+
+  if (landedTile.type === 'tax') {
+    const taxAmount = landedTile.taxAmount ?? 0
+    const res = applyBankDebitOrBankrupt(
+      state,
+      playerId,
+      taxAmount,
+      landedTile.name,
+      landedTile.id,
+      fallbackPhase,
+      events,
+    )
+    return {
+      state: finalizeTurnOrBankruptAdvance(
+        res.state,
+        events,
+        state.currentPlayerIndex,
+        state.turnNumber,
+        res.state.phase,
+        state.doublesCount,
+      ),
+      events,
+    }
+  }
+
+  if ((landedTile.type === 'chance' || landedTile.type === 'community_chest') && cardDepth < 2) {
+    const deck: CardDeckType = landedTile.type === 'chance' ? 'chance' : 'community_chest'
+    const drawn = drawCardFromDeck(state, deck)
+    const card = drawn.card
+    state = {
+      ...drawn.state,
+      lastDrawnCard: { card, playerId },
+      logs: appendLog(drawn.state.logs, `${player.name} menarik kartu: "${card.title}"!`),
+    }
+    events.push({ type: 'CARD_DRAWN', playerId, card })
+
+    const effect = card.effect
+    if (effect.kind === 'cash') {
+      if (effect.delta >= 0) {
+        const players = state.players.map((p) =>
+          p.id === playerId ? { ...p, cash: p.cash + effect.delta } : p,
+        )
+        events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.delta, reason: card.title })
+        return {
+          state: {
+            ...state,
+            players,
+            phase: fallbackPhase,
+            logs: appendLog(state.logs, `${player.name} menerima $${effect.delta} (${card.title}).`),
+          },
+          events,
+        }
+      }
+
+      const debitRes = applyBankDebitOrBankrupt(
+        state,
+        playerId,
+        Math.abs(effect.delta),
+        card.title,
+        null,
+        fallbackPhase,
+        events,
+      )
+      return {
+        state: finalizeTurnOrBankruptAdvance(
+          debitRes.state,
+          events,
+          state.currentPlayerIndex,
+          state.turnNumber,
+          debitRes.state.phase,
+          state.doublesCount,
+        ),
+        events,
+      }
+    }
+
+    if (effect.kind === 'collect_from_all') {
+      let totalCollected = 0
+      const players = state.players.map((p) => {
+        if (p.bankrupt || p.id === playerId) return p
+        const gift = Math.min(p.cash, effect.amountPerPlayer)
+        totalCollected += gift
+        return { ...p, cash: p.cash - gift }
+      })
+      const updatedPlayers = players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + totalCollected } : p,
+      )
+      if (totalCollected > 0) {
+        events.push({
+          type: 'CASH_ADJUSTED',
+          playerId,
+          delta: totalCollected,
+          reason: card.title,
+        })
+      }
+      return {
+        state: {
+          ...state,
+          players: updatedPlayers,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `${player.name} mengumpulkan total $${totalCollected}!`),
+        },
+        events,
+      }
+    }
+
+    if (effect.kind === 'pay_per_building') {
+      let houseCount = 0
+      let hotelCount = 0
+      for (const [tidStr, owner] of Object.entries(state.owners)) {
+        if (owner !== playerId) continue
+        const lvl = state.houses[Number(tidStr)] ?? 0
+        if (lvl >= 5) hotelCount += 1
+        else if (lvl >= 1) houseCount += lvl
+      }
+      const totalDue = houseCount * effect.houseCost + hotelCount * effect.hotelCost
+      if (totalDue === 0) {
+        return {
+          state: {
+            ...state,
+            phase: fallbackPhase,
+            logs: appendLog(state.logs, `${player.name} belum punya bangunan, bebas biaya renovasi!`),
+          },
+          events,
+        }
+      }
+      const debitRes = applyBankDebitOrBankrupt(
+        state,
+        playerId,
+        totalDue,
+        `${card.title} (${houseCount} rumah, ${hotelCount} hotel)`,
+        null,
+        fallbackPhase,
+        events,
+      )
+      return {
+        state: finalizeTurnOrBankruptAdvance(
+          debitRes.state,
+          events,
+          state.currentPlayerIndex,
+          state.turnNumber,
+          debitRes.state.phase,
+          state.doublesCount,
+        ),
+        events,
+      }
+    }
+
+    if (effect.kind === 'get_out_of_jail_card') {
+      const players = state.players.map((p) =>
+        p.id === playerId ? { ...p, jailCards: p.jailCards + 1 } : p,
+      )
+      return {
+        state: {
+          ...state,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `${player.name} menyimpan 1 Kartu Bebas Penjara!`),
+        },
+        events,
+      }
+    }
+
+    if (effect.kind === 'go_to_jail') {
+      const players = state.players.map((p) =>
+        p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+      )
+      events.push({
+        type: 'SENT_TO_JAIL',
+        playerId,
+        fromTileId: tileId,
+        reason: 'card',
+      })
+      return {
+        state: {
+          ...state,
+          players,
+          phase: 'awaiting_end_turn',
+          doublesCount: 0,
+          pendingPropertyTileId: null,
+          logs: appendLog(state.logs, `${player.name} dikirim ke Penjara oleh kartu!`),
+        },
+        events,
+      }
+    }
+
+    if (effect.kind === 'move_to' || effect.kind === 'nearest_railroad' || effect.kind === 'move_steps') {
+      let targetTileId = tileId
+      let steps = 0
+      let passedGo = false
+
+      if (effect.kind === 'move_to') {
+        targetTileId = effect.tileId
+        steps = (targetTileId - tileId + BOARD_SIZE) % BOARD_SIZE
+        if (steps === 0 && targetTileId === 0) steps = BOARD_SIZE
+        passedGo = effect.collectGo && (targetTileId <= tileId || targetTileId === 0)
+      } else if (effect.kind === 'nearest_railroad') {
+        for (let off = 1; off <= BOARD_SIZE; off += 1) {
+          const cand = (tileId + off) % BOARD_SIZE
+          if (getTileById(cand).type === 'railroad') {
+            targetTileId = cand
+            steps = off
+            passedGo = tileId + off >= BOARD_SIZE
+            break
+          }
+        }
+      } else {
+        steps = effect.steps
+        targetTileId = ((tileId + steps) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
+      }
+
+      const players = state.players.map((p) =>
+        p.id === playerId
+          ? {
+              ...p,
+              position: targetTileId,
+              cash: passedGo ? p.cash + GO_SALARY : p.cash,
+            }
+          : p,
+      )
+      events.push({
+        type: 'TOKEN_MOVED',
+        playerId,
+        from: tileId,
+        to: targetTileId,
+        steps,
+        passedGo,
+      })
+      let nextLogs = state.logs
+      if (passedGo) {
+        events.push({ type: 'PASSED_GO', playerId, amount: GO_SALARY })
+        nextLogs = appendLog(nextLogs, `${player.name} melewati MULAI dan mendapat $${GO_SALARY}!`)
+      }
+
+      return resolveTileLanding(
+        { ...state, players, logs: nextLogs },
+        playerId,
+        targetTileId,
+        diceTotal,
+        allowDoubleRollAgain,
+        events,
+        cardDepth + 1,
+      )
+    }
+  }
+
+  if (landedTile.type !== 'go') {
+    const noticeByType: Partial<Record<Tile['type'], string>> = {
+      jail: 'Penjara (Hanya Lewat) — cuma berkunjung, aman!',
+      free_parking: 'Transit Bebas — santai sejenak!',
+    }
+    const message = noticeByType[landedTile.type] ?? `Singgah di ${landedTile.name}.`
+    events.push({
+      type: 'INFO_NOTICE',
+      playerId,
+      tileId: landedTile.id,
+      message,
+    })
+    state = {
+      ...state,
+      logs: appendLog(state.logs, `${player.name}: ${message}`),
+    }
+  }
+
+  return {
+    state: { ...state, phase: fallbackPhase },
     events,
   }
 }
@@ -764,7 +1543,9 @@ function handleSkipProperty(
 
   const tile = getTileById(tileId)
   const canRollAgain = state.doublesCount > 0
-  const nextPhase: GameState['phase'] = canRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
+  const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' = canRollAgain
+    ? 'awaiting_roll'
+    : 'awaiting_end_turn'
 
   const events: GameEvent[] = [
     {
@@ -774,21 +1555,499 @@ function handleSkipProperty(
     },
   ]
 
-  const logs = appendLog(
-    state.logs,
-    `${currentPlayer.name} melewati pembelian ${tile.name}.${
-      canRollAgain ? ' (Lempar lagi karena kembar!)' : ''
-    }`,
-  )
+  const auction = createAuctionState(state, tileId, nextPhaseAfter)
+  if (!auction) {
+    return {
+      state: {
+        ...state,
+        phase: nextPhaseAfter,
+        pendingPropertyTileId: null,
+        logs: appendLog(state.logs, `${currentPlayer.name} melewati ${tile.name}.`),
+      },
+      events,
+    }
+  }
+
+  events.push({
+    type: 'AUCTION_STARTED',
+    tileId,
+    startingBid: AUCTION_MIN_STEP,
+  })
 
   return {
     state: {
       ...state,
-      phase: nextPhase,
+      phase: 'awaiting_auction',
       pendingPropertyTileId: null,
+      auction,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} melepas ${tile.name} — Lelang dimulai dari $${AUCTION_MIN_STEP}!`,
+      ),
+    },
+    events,
+  }
+}
+
+function finalizeOrAdvanceAuction(
+  state: GameState,
+  auction: AuctionState,
+  events: GameEvent[],
+  logs: string[],
+): ReducerResult {
+  const minNextBid = auction.highestBidderId ? auction.highestBid + AUCTION_MIN_STEP : AUCTION_MIN_STEP
+  const passedSet = new Set(auction.passedPlayerIds)
+
+  // Auto-pass players who cannot afford minNextBid (unless they are already highestBidder)
+  for (const p of state.players) {
+    if (p.bankrupt) {
+      passedSet.add(p.id)
+    } else if (p.id !== auction.highestBidderId && p.cash < minNextBid) {
+      passedSet.add(p.id)
+    }
+  }
+
+  const activeContenders = state.players.filter((p) => !p.bankrupt && !passedSet.has(p.id))
+  const tile = getTileById(auction.tileId)
+
+  // Winner determined when highestBidder exists and all other players have passed
+  const onlyWinnerRemains =
+    auction.highestBidderId !== null &&
+    activeContenders.every((p) => p.id === auction.highestBidderId)
+
+  if (onlyWinnerRemains && auction.highestBidderId) {
+    const winnerId = auction.highestBidderId
+    const amount = auction.highestBid
+    const winner = state.players.find((p) => p.id === winnerId)!
+    const players = state.players.map((p) =>
+      p.id === winnerId ? { ...p, cash: p.cash - amount } : p,
+    )
+    const owners = { ...state.owners, [auction.tileId]: winnerId }
+
+    events.push({ type: 'AUCTION_ENDED', tileId: auction.tileId, winnerId, amount })
+    events.push({ type: 'PROPERTY_BOUGHT', playerId: winnerId, tileId: auction.tileId, price: amount })
+
+    return {
+      state: {
+        ...state,
+        players,
+        owners,
+        phase: auction.nextPhaseAfter,
+        auction: null,
+        logs: appendLog(logs, `${winner.name} memenangkan lelang ${tile.name} seharga $${amount}!`),
+      },
+      events,
+    }
+  }
+
+  if (activeContenders.length === 0) {
+    events.push({ type: 'AUCTION_ENDED', tileId: auction.tileId, winnerId: null, amount: 0 })
+    return {
+      state: {
+        ...state,
+        phase: auction.nextPhaseAfter,
+        auction: null,
+        logs: appendLog(logs, `Lelang ${tile.name} selesai tanpa pemenang.`),
+      },
+      events,
+    }
+  }
+
+  // Rotate to next eligible contender
+  let nextIdx = auction.currentBidderIndex
+  for (let offset = 1; offset <= state.players.length; offset += 1) {
+    const candIdx = (auction.currentBidderIndex + offset) % state.players.length
+    const cand = state.players[candIdx]
+    if (!cand.bankrupt && !passedSet.has(cand.id) && cand.id !== auction.highestBidderId) {
+      nextIdx = candIdx
+      break
+    }
+    if (!cand.bankrupt && !passedSet.has(cand.id)) {
+      nextIdx = candIdx
+    }
+  }
+
+  return {
+    state: {
+      ...state,
+      auction: {
+        ...auction,
+        passedPlayerIds: Array.from(passedSet),
+        currentBidderIndex: nextIdx,
+      },
       logs,
     },
     events,
+  }
+}
+
+function handlePlaceBid(state: GameState, playerId: string, amount: number): ReducerResult {
+  const auction = state.auction
+  if (!auction) return { state, events: [] }
+
+  const bidder = state.players[auction.currentBidderIndex]
+  if (!bidder || bidder.id !== playerId || bidder.bankrupt) return { state, events: [] }
+  if (auction.passedPlayerIds.includes(playerId)) return { state, events: [] }
+
+  const minBid = auction.highestBidderId ? auction.highestBid + AUCTION_MIN_STEP : AUCTION_MIN_STEP
+  if (amount < minBid || bidder.cash < amount) return { state, events: [] }
+
+  const tile = getTileById(auction.tileId)
+  const events: GameEvent[] = [
+    { type: 'AUCTION_BID', playerId, tileId: auction.tileId, amount },
+  ]
+  const logs = appendLog(state.logs, `${bidder.name} menawar ${tile.shortName} sebesar $${amount}.`)
+
+  return finalizeOrAdvanceAuction(
+    state,
+    { ...auction, highestBid: amount, highestBidderId: playerId },
+    events,
+    logs,
+  )
+}
+
+function handlePassAuction(state: GameState, playerId: string): ReducerResult {
+  const auction = state.auction
+  if (!auction) return { state, events: [] }
+
+  const bidder = state.players[auction.currentBidderIndex]
+  if (!bidder || bidder.id !== playerId) return { state, events: [] }
+
+  const passedPlayerIds = auction.passedPlayerIds.includes(playerId)
+    ? auction.passedPlayerIds
+    : [...auction.passedPlayerIds, playerId]
+
+  const tile = getTileById(auction.tileId)
+  const logs = appendLog(state.logs, `${bidder.name} mundur dari lelang ${tile.shortName}.`)
+
+  return finalizeOrAdvanceAuction(state, { ...auction, passedPlayerIds }, [], logs)
+}
+
+function handleBuildHouse(state: GameState, currentPlayer: Player, tileId: number): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const check = canBuildHouse(state, currentPlayer.id, tileId)
+  if (!check.ok) return { state, events: [] }
+
+  const tile = getTileById(tileId)
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash - check.cost } : p,
+  )
+  const houses = { ...state.houses, [tileId]: check.nextLevel }
+  const label = check.nextLevel >= 5 ? 'Hotel' : `${check.nextLevel} Rumah`
+
+  return {
+    state: {
+      ...state,
+      players,
+      houses,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost}).`,
+      ),
+    },
+    events: [
+      {
+        type: 'HOUSE_BUILT',
+        playerId: currentPlayer.id,
+        tileId,
+        level: check.nextLevel,
+        cost: check.cost,
+      },
+    ],
+  }
+}
+
+function handleBuildGroupHouses(
+  state: GameState,
+  currentPlayer: Player,
+  group: Tile['group'],
+): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const plan = canBuildGroupHouses(state, currentPlayer.id, group)
+  if (!plan.ok || plan.tileIds.length === 0) return { state, events: [] }
+
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash - plan.totalCost } : p,
+  )
+  const houses = { ...state.houses }
+  const events: GameEvent[] = []
+  for (const tid of plan.tileIds) {
+    houses[tid] = plan.nextLevel
+    const tile = getTileById(tid)
+    events.push({
+      type: 'HOUSE_BUILT',
+      playerId: currentPlayer.id,
+      tileId: tid,
+      level: plan.nextLevel,
+      cost: tile.houseCost ?? 100,
+    })
+  }
+
+  const label = plan.nextLevel >= 5 ? 'Hotel' : `${plan.nextLevel} Rumah`
+  return {
+    state: {
+      ...state,
+      players,
+      houses,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} membangun sekomplek (${plan.tileIds.length} petak ke ${label}, $${plan.totalCost}).`,
+      ),
+    },
+    events,
+  }
+}
+
+function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const check = canSellHouse(state, currentPlayer.id, tileId)
+  if (!check.ok) return { state, events: [] }
+
+  const tile = getTileById(tileId)
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash + check.refund } : p,
+  )
+  const houses = { ...state.houses }
+  if (check.nextLevel <= 0) {
+    delete houses[tileId]
+  } else {
+    houses[tileId] = check.nextLevel
+  }
+
+  return {
+    state: {
+      ...state,
+      players,
+      houses,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} menjual bangunan di ${tile.name} (+$${check.refund}).`,
+      ),
+    },
+    events: [
+      {
+        type: 'HOUSE_SOLD',
+        playerId: currentPlayer.id,
+        tileId,
+        level: check.nextLevel,
+        refund: check.refund,
+      },
+    ],
+  }
+}
+
+function handleMortgageProperty(
+  state: GameState,
+  currentPlayer: Player,
+  tileId: number,
+): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const check = canMortgageProperty(state, currentPlayer.id, tileId)
+  if (!check.ok) return { state, events: [] }
+
+  const tile = getTileById(tileId)
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash + check.amount } : p,
+  )
+  const mortgaged = { ...state.mortgaged, [tileId]: true }
+
+  return {
+    state: {
+      ...state,
+      players,
+      mortgaged,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} menggadaikan ${tile.name} (+$${check.amount}).`,
+      ),
+    },
+    events: [
+      {
+        type: 'PROPERTY_MORTGAGED',
+        playerId: currentPlayer.id,
+        tileId,
+        amount: check.amount,
+      },
+    ],
+  }
+}
+
+function handleUnmortgageProperty(
+  state: GameState,
+  currentPlayer: Player,
+  tileId: number,
+): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const check = canUnmortgageProperty(state, currentPlayer.id, tileId)
+  if (!check.ok) return { state, events: [] }
+
+  const tile = getTileById(tileId)
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash - check.cost } : p,
+  )
+  const mortgaged = { ...state.mortgaged }
+  delete mortgaged[tileId]
+
+  return {
+    state: {
+      ...state,
+      players,
+      mortgaged,
+      logs: appendLog(
+        state.logs,
+        `${currentPlayer.name} menebus gadai ${tile.name} ($${check.cost}).`,
+      ),
+    },
+    events: [
+      {
+        type: 'PROPERTY_UNMORTGAGED',
+        playerId: currentPlayer.id,
+        tileId,
+        cost: check.cost,
+      },
+    ],
+  }
+}
+
+function groupHasAnyBuildings(state: GameState, tileId: number): boolean {
+  const tile = getTileById(tileId)
+  if (tile.group) {
+    return getColorGroupTiles(tile.group).some((t) => (state.houses[t.id] ?? 0) > 0)
+  }
+  return (state.houses[tileId] ?? 0) > 0
+}
+
+function handleProposeTrade(
+  state: GameState,
+  fromPlayer: Player,
+  action: Extract<GameAction, { type: 'PROPOSE_TRADE' }>,
+): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const toPlayer = state.players.find((p) => p.id === action.toPlayerId)
+  if (!toPlayer || toPlayer.bankrupt || toPlayer.id === fromPlayer.id) {
+    return { state, events: [] }
+  }
+
+  const offerCash = Math.max(0, Math.floor(action.offerCash))
+  const requestCash = Math.max(0, Math.floor(action.requestCash))
+  const offerJailCards = Math.max(0, Math.floor(action.offerJailCards))
+  const requestJailCards = Math.max(0, Math.floor(action.requestJailCards))
+
+  if (offerCash > fromPlayer.cash || requestCash > toPlayer.cash) return { state, events: [] }
+  if (offerJailCards > fromPlayer.jailCards || requestJailCards > toPlayer.jailCards) {
+    return { state, events: [] }
+  }
+
+  const offerTileIds = Array.from(new Set(action.offerTileIds))
+  const requestTileIds = Array.from(new Set(action.requestTileIds))
+
+  if (
+    offerCash + offerTileIds.length + offerJailCards === 0 &&
+    requestCash + requestTileIds.length + requestJailCards === 0
+  ) {
+    return { state, events: [] }
+  }
+
+  const validOfferTiles = offerTileIds.every(
+    (tid) => state.owners[tid] === fromPlayer.id && !groupHasAnyBuildings(state, tid),
+  )
+  const validRequestTiles = requestTileIds.every(
+    (tid) => state.owners[tid] === toPlayer.id && !groupHasAnyBuildings(state, tid),
+  )
+  if (!validOfferTiles || !validRequestTiles) return { state, events: [] }
+
+  const trade: TradeOffer = {
+    id: `trade-${tradeCounter++}`,
+    fromPlayerId: fromPlayer.id,
+    toPlayerId: toPlayer.id,
+    offerCash,
+    offerTileIds,
+    offerJailCards,
+    requestCash,
+    requestTileIds,
+    requestJailCards,
+  }
+
+  return {
+    state: {
+      ...state,
+      pendingTrade: trade,
+      logs: appendLog(state.logs, `${fromPlayer.name} mengajukan penawaran Trade ke ${toPlayer.name}.`),
+    },
+    events: [{ type: 'TRADE_PROPOSED', trade }],
+  }
+}
+
+function handleAcceptTrade(state: GameState, playerId: string): ReducerResult {
+  const trade = state.pendingTrade
+  if (!trade || trade.toPlayerId !== playerId) return { state, events: [] }
+
+  const fromPlayer = state.players.find((p) => p.id === trade.fromPlayerId)
+  const toPlayer = state.players.find((p) => p.id === trade.toPlayerId)
+  if (!fromPlayer || !toPlayer || fromPlayer.bankrupt || toPlayer.bankrupt) {
+    return { state: { ...state, pendingTrade: null }, events: [] }
+  }
+
+  const players = state.players.map((p) => {
+    if (p.id === fromPlayer.id) {
+      return {
+        ...p,
+        cash: p.cash - trade.offerCash + trade.requestCash,
+        jailCards: p.jailCards - trade.offerJailCards + trade.requestJailCards,
+      }
+    }
+    if (p.id === toPlayer.id) {
+      return {
+        ...p,
+        cash: p.cash - trade.requestCash + trade.offerCash,
+        jailCards: p.jailCards - trade.requestJailCards + trade.offerJailCards,
+      }
+    }
+    return p
+  })
+
+  const owners = { ...state.owners }
+  for (const tid of trade.offerTileIds) owners[tid] = toPlayer.id
+  for (const tid of trade.requestTileIds) owners[tid] = fromPlayer.id
+
+  return {
+    state: {
+      ...state,
+      players,
+      owners,
+      pendingTrade: null,
+      logs: appendLog(state.logs, `Trade berhasil disepakati antara ${fromPlayer.name} & ${toPlayer.name}!`),
+    },
+    events: [{ type: 'TRADE_COMPLETED', trade }],
+  }
+}
+
+function handleRejectTrade(state: GameState, playerId: string): ReducerResult {
+  const trade = state.pendingTrade
+  if (!trade || (trade.toPlayerId !== playerId && trade.fromPlayerId !== playerId)) {
+    return { state, events: [] }
+  }
+
+  const rejector = state.players.find((p) => p.id === playerId)
+  return {
+    state: {
+      ...state,
+      pendingTrade: null,
+      logs: appendLog(state.logs, `${rejector?.name ?? 'Pemain'} menolak penawaran Trade.`),
+    },
+    events: [{ type: 'TRADE_REJECTED', trade }],
   }
 }
 

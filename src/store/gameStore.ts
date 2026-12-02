@@ -12,6 +12,7 @@ import {
 import type {
   ColorGroup,
   GameAction,
+  GameCard,
   GameEvent,
   GameState,
   PlayerSetupConfig,
@@ -156,6 +157,58 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const cardDrawn = events.find((e) => e.type === 'CARD_DRAWN')
+  if (cardDrawn) {
+    const drawer = state.players.find((p) => p.id === cardDrawn.playerId)
+    return {
+      title: cardDrawn.card.deck === 'chance' ? `UNDIAN: ${cardDrawn.card.title}` : `PASPOR: ${cardDrawn.card.title}`,
+      subtitle: `${drawer?.name}: ${cardDrawn.card.description}`,
+      tone: cardDrawn.card.deck === 'chance' ? 'green' : 'gold',
+    }
+  }
+
+  const houseBuilt = events.find((e) => e.type === 'HOUSE_BUILT')
+  if (houseBuilt) {
+    const builder = state.players.find((p) => p.id === houseBuilt.playerId)
+    const tile = getTileById(houseBuilt.tileId)
+    return {
+      title: houseBuilt.level >= 5 ? `HOTEL DIBANGUN!` : `BANGUN ${houseBuilt.level} RUMAH!`,
+      subtitle: `${builder?.name} upgrade ${tile.shortName} ($${houseBuilt.cost})`,
+      tone: 'green',
+    }
+  }
+
+  const tradeDone = events.find((e) => e.type === 'TRADE_COMPLETED')
+  if (tradeDone) {
+    const p1 = state.players.find((p) => p.id === tradeDone.trade.fromPlayerId)
+    const p2 = state.players.find((p) => p.id === tradeDone.trade.toPlayerId)
+    return {
+      title: 'TRADE SEPAKAT!',
+      subtitle: `${p1?.name} & ${p2?.name} bertukar aset.`,
+      tone: 'green',
+    }
+  }
+
+  const tradeRejected = events.find((e) => e.type === 'TRADE_REJECTED')
+  if (tradeRejected) {
+    const p2 = state.players.find((p) => p.id === tradeRejected.trade.toPlayerId)
+    return {
+      title: 'TRADE DITOLAK',
+      subtitle: `${p2?.name} menolak tawaran trade.`,
+      tone: 'red',
+    }
+  }
+
+  const auctionEnded = events.find((e) => e.type === 'AUCTION_ENDED')
+  if (auctionEnded && !auctionEnded.winnerId) {
+    const tile = getTileById(auctionEnded.tileId)
+    return {
+      title: 'LELANG SELESAI',
+      subtitle: `Tidak ada penawar untuk ${tile.shortName}.`,
+      tone: 'blue',
+    }
+  }
+
   const dice = events.find((e) => e.type === 'DICE_ROLLED')
   if (dice && dice.isDouble) {
     return {
@@ -208,6 +261,16 @@ function deriveEmotesFromEvents(events: GameEvent[]): Record<string, string> {
       case 'FREED_FROM_JAIL':
         emotes[ev.playerId] = 'Bebas! 🎉'
         break
+      case 'HOUSE_BUILT':
+        emotes[ev.playerId] = ev.level >= 5 ? 'Hotel megah! 🏨' : 'Bangun! 🏠'
+        break
+      case 'CARD_DRAWN':
+        emotes[ev.playerId] = ev.card.deck === 'chance' ? 'Undian! 🎲' : 'Paspor! ✈️'
+        break
+      case 'TRADE_COMPLETED':
+        emotes[ev.trade.fromPlayerId] = 'Deal! 🤝'
+        emotes[ev.trade.toPlayerId] = 'Deal! 🤝'
+        break
       case 'GAME_WON':
         emotes[ev.winnerId] = 'Juara! 🏆'
         break
@@ -231,6 +294,8 @@ interface GameStoreState {
   selectedTileId: number | null
   hoveredTileId: number | null
   walletPlayerId: string | null
+  tradeModalOpen: boolean
+  drawnCardPopup: { card: GameCard; playerId: string } | null
   pathTrailTileIds: number[]
   activeBanner: GameBanner | null
   cashPopups: CashPopup[]
@@ -248,6 +313,8 @@ interface GameStoreState {
   setSelectedTileId: (tileId: number | null) => void
   setHoveredTileId: (tileId: number | null) => void
   setWalletPlayerId: (playerId: string | null) => void
+  setTradeModalOpen: (open: boolean) => void
+  dismissDrawnCard: () => void
   clearBanner: () => void
 
   // Development-only helpers
@@ -279,6 +346,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   selectedTileId: null,
   hoveredTileId: null,
   walletPlayerId: null,
+  tradeModalOpen: false,
+  drawnCardPopup: null,
   pathTrailTileIds: [],
   activeBanner: null,
   cashPopups: [],
@@ -297,6 +366,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedTileId: null,
       hoveredTileId: null,
       walletPlayerId: null,
+      tradeModalOpen: false,
+      drawnCardPopup: null,
       pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
@@ -319,6 +390,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedTileId: null,
       hoveredTileId: null,
       walletPlayerId: null,
+      tradeModalOpen: false,
+      drawnCardPopup: null,
       pathTrailTileIds: [],
       cashPopups: [],
       playerEmotes: {},
@@ -338,7 +411,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     if (action.type === 'ROLL_DICE') {
       const diceEvent = result.events.find((e) => e.type === 'DICE_ROLLED')
-      const moveEvent = result.events.find((e) => e.type === 'TOKEN_MOVED')
+      const moveEvents = result.events.filter((e) => e.type === 'TOKEN_MOVED')
 
       soundFX.playDiceRoll()
       set({
@@ -358,11 +431,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         soundFX.playDouble()
       }
 
-      if (moveEvent) {
+      for (const moveEvent of moveEvents) {
         const stepDelay = Math.round(165 / get().animationSpeed)
-        for (let step = 1; step <= moveEvent.steps; step += 1) {
+        const dir = moveEvent.steps >= 0 ? 1 : -1
+        const count = Math.abs(moveEvent.steps)
+        for (let step = 1; step <= count; step += 1) {
           if (get().sessionToken !== activeToken) return
-          const intermediatePos = (moveEvent.from + step) % BOARD_SIZE
+          const intermediatePos =
+            (((moveEvent.from + step * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
           soundFX.playHop(step - 1)
           set((prev) => ({
             visualPositions: {
@@ -395,17 +471,50 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     // Sound triggers for committed outcome events
     if (result.events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
-    } else if (result.events.some((e) => e.type === 'PROPERTY_BOUGHT')) {
+    } else if (
+      result.events.some(
+        (e) =>
+          e.type === 'PROPERTY_BOUGHT' ||
+          e.type === 'HOUSE_BUILT' ||
+          e.type === 'TRADE_COMPLETED',
+      )
+    ) {
       soundFX.playBuyProperty()
     } else if (
       result.events.some(
-        (e) => e.type === 'RENT_PAID' || e.type === 'TAX_PAID' || e.type === 'JAIL_BAIL_PAID',
+        (e) =>
+          e.type === 'RENT_PAID' ||
+          e.type === 'TAX_PAID' ||
+          e.type === 'JAIL_BAIL_PAID' ||
+          e.type === 'PROPERTY_UNMORTGAGED',
       )
     ) {
       soundFX.playCoinLoss()
-    } else if (result.events.some((e) => e.type === 'PASSED_GO' || e.type === 'FREED_FROM_JAIL')) {
+    } else if (
+      result.events.some(
+        (e) =>
+          e.type === 'PASSED_GO' ||
+          e.type === 'FREED_FROM_JAIL' ||
+          e.type === 'HOUSE_SOLD' ||
+          e.type === 'PROPERTY_MORTGAGED',
+      )
+    ) {
       soundFX.playCoinGain()
+    } else {
+      const adj = result.events.find((e) => e.type === 'CASH_ADJUSTED')
+      if (adj) {
+        if (adj.delta >= 0) soundFX.playCoinGain()
+        else soundFX.playCoinLoss()
+      }
     }
+
+    const humanCardDrawn = result.events.find(
+      (e): e is Extract<GameEvent, { type: 'CARD_DRAWN' }> => {
+        if (e.type !== 'CARD_DRAWN') return false
+        const drawer = result.state.players.find((p) => p.id === e.playerId)
+        return Boolean(drawer && !drawer.isBot)
+      },
+    )
 
     // Compute per-player cash deltas for floating popups
     const newPopups: CashPopup[] = []
@@ -437,6 +546,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       visualPositions: buildVisualPositions(result.state),
       isAnimating: false,
       isRollingDice: false,
+      drawnCardPopup: humanCardDrawn
+        ? { card: humanCardDrawn.card, playerId: humanCardDrawn.playerId }
+        : curr.drawnCardPopup,
       activeBanner: bannerData ? { id: ++bannerCounter, ...bannerData } : curr.activeBanner,
       cashPopups: newPopups.length > 0 ? [...curr.cashPopups, ...newPopups] : curr.cashPopups,
       playerEmotes: nextEmotes,
@@ -492,6 +604,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),
+  setTradeModalOpen: (open) => set({ tradeModalOpen: open }),
+  dismissDrawnCard: () => set({ drawnCardPopup: null }),
   clearBanner: () => set({ activeBanner: null }),
 
   devSetCash: (playerId, cash) =>
@@ -639,8 +753,8 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 }
 
 export function runBotTurnStep(): Promise<void> {
-  const { screen, game, isAnimating, dispatchAction } = useGameStore.getState()
-  if (screen !== 'playing' || isAnimating) return Promise.resolve()
+  const { screen, game, isAnimating, drawnCardPopup, dispatchAction } = useGameStore.getState()
+  if (screen !== 'playing' || isAnimating || drawnCardPopup) return Promise.resolve()
   const action = decideBotAction(game)
   if (!action) return Promise.resolve()
   return dispatchAction(action)

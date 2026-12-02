@@ -701,6 +701,7 @@ interface TileMeshProps {
   tile: Tile
   ownerColor?: string
   houseLevel?: number
+  isMortgaged?: boolean
   isMonopolyComplete?: boolean
   isCurrentLanding?: boolean
   isInPathTrail?: boolean
@@ -713,6 +714,7 @@ function TileMesh({
   tile,
   ownerColor,
   houseLevel = 0,
+  isMortgaged = false,
   isMonopolyComplete = false,
   isCurrentLanding = false,
   isInPathTrail = false,
@@ -912,24 +914,45 @@ function TileMesh({
             <mesh>
               <boxGeometry args={[w - 0.08, 0.03, 0.08]} />
               <meshStandardMaterial
-                color={ownerColor}
-                emissive={ownerColor}
-                emissiveIntensity={0.35}
+                color={isMortgaged ? '#475569' : ownerColor}
+                emissive={isMortgaged ? '#0f172a' : ownerColor}
+                emissiveIntensity={isMortgaged ? 0.1 : 0.35}
               />
             </mesh>
             <mesh position={[w * 0.36, 0.16, 0.12]} castShadow>
               <cylinderGeometry args={[0.025, 0.025, 0.32, 8]} />
               <meshStandardMaterial color="#f8fafc" metalness={0.5} roughness={0.25} />
             </mesh>
-            <mesh position={[w * 0.36 + 0.09, 0.27, 0.12]} castShadow>
+            <mesh position={[w * 0.36 + 0.09, isMortgaged ? 0.18 : 0.27, 0.12]} castShadow>
               <boxGeometry args={[0.18, 0.12, 0.03]} />
               <meshStandardMaterial
-                color={ownerColor}
-                emissive={ownerColor}
-                emissiveIntensity={0.3}
+                color={isMortgaged ? '#64748b' : ownerColor}
+                emissive={isMortgaged ? '#1e293b' : ownerColor}
+                emissiveIntensity={isMortgaged ? 0.1 : 0.3}
               />
             </mesh>
-            {isMonopolyComplete && (
+            {isMortgaged && (
+              <group position={[0, 0.02, 0.2]}>
+                <mesh>
+                  <boxGeometry args={[0.48, 0.016, 0.15]} />
+                  <meshStandardMaterial color="#be123c" roughness={0.4} />
+                </mesh>
+                <Text
+                  font={GAME_FONT_URL}
+                  position={[0, 0.012, 0]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  fontSize={0.085}
+                  color="#ffffff"
+                  outlineWidth={0.008}
+                  outlineColor="#4c0519"
+                  anchorX="center"
+                  anchorY="middle"
+                >
+                  GADAI
+                </Text>
+              </group>
+            )}
+            {isMonopolyComplete && !isMortgaged && (
               <mesh position={[w * 0.36, 0.38, 0.12]} castShadow>
                 <octahedronGeometry args={[0.07, 0]} />
                 <meshStandardMaterial
@@ -996,6 +1019,7 @@ function TileMesh({
 export function Board3D() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
+  const mortgaged = useGameStore((s) => s.game.mortgaged)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const visualPositions = useGameStore((s) => s.visualPositions)
@@ -1116,6 +1140,7 @@ export function Board3D() {
             tile={tile}
             ownerColor={ownerId ? playerColorById[ownerId] : undefined}
             houseLevel={houses[tile.id] ?? 0}
+            isMortgaged={Boolean(mortgaged[tile.id])}
             isMonopolyComplete={monopolyTileIds.has(tile.id)}
             isCurrentLanding={currentLandingTileId === tile.id}
             isInPathTrail={pathTrailSet.has(tile.id)}
