@@ -1,0 +1,306 @@
+import { useState, type ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { RotateCw } from 'lucide-react'
+import { COLOR_GROUP_HEX } from '../../engine'
+import type { Tile } from '../../engine'
+import { CountryFlag } from './CountryFlag'
+
+export interface DeedCardProps {
+  tile: Tile
+  subtitle?: string
+  activeRent?: number | string
+  defaultFlipped?: boolean
+  footer?: ReactNode
+  note?: ReactNode
+}
+
+function RentTableRow({
+  label,
+  value,
+  badgeNumber,
+  isLast = false,
+}: {
+  label: string
+  value: string
+  badgeNumber?: number
+  isLast?: boolean
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between py-1.5 text-xs ${
+        isLast ? '' : 'border-b border-slate-300/75'
+      }`}
+    >
+      <div className="flex items-center gap-2 text-slate-600 font-bold">
+        {badgeNumber !== undefined ? (
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-[10px] font-extrabold text-white">
+            {badgeNumber}
+          </span>
+        ) : (
+          <span className="w-4" />
+        )}
+        <span>{label}</span>
+      </div>
+      <div className="flex items-center gap-3 font-display text-sm font-extrabold text-slate-800">
+        <span className="text-slate-400">:</span>
+        <span className="min-w-[44px] text-right">{value}</span>
+      </div>
+    </div>
+  )
+}
+
+export function DeedCard({
+  tile,
+  subtitle = 'kartu hak milik',
+  activeRent,
+  defaultFlipped = false,
+  footer,
+  note,
+}: DeedCardProps) {
+  const [isFlipped, setIsFlipped] = useState(defaultFlipped)
+
+  const complexColor = tile.group
+    ? COLOR_GROUP_HEX[tile.group]
+    : tile.type === 'railroad'
+      ? '#f97316'
+      : '#0ea5e9'
+
+  const price = tile.price ?? 0
+  const baseRent = tile.baseRent ?? 0
+  const rentLabel =
+    tile.type === 'railroad'
+      ? 'harga sewa bandara'
+      : tile.type === 'utility'
+        ? 'tarif sewa utilitas'
+        : 'harga sewa tanah'
+
+  const rentDisplay =
+    activeRent !== undefined
+      ? typeof activeRent === 'number'
+        ? `$${activeRent}`
+        : activeRent
+      : tile.type === 'utility'
+        ? '4x Dadu'
+        : `$${baseRent}`
+
+  const isBoosted = typeof activeRent === 'number' && baseRent > 0 && activeRent > baseRent
+  const rentLevels = tile.rentLevels ?? [
+    tile.baseRent ?? 10,
+    (tile.baseRent ?? 10) * 4,
+    (tile.baseRent ?? 10) * 11,
+    (tile.baseRent ?? 10) * 24,
+    (tile.baseRent ?? 10) * 35,
+    (tile.baseRent ?? 10) * 48,
+  ]
+  const houseCost = tile.houseCost ?? 100
+  const mortgage = tile.mortgageValue ?? Math.floor(price / 2)
+  const useDarkTextOnFront = tile.group === 'yellow'
+
+  return (
+    <div className="w-full space-y-3">
+      {/* Interactive 3D Flippable Physical Card */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setIsFlipped((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setIsFlipped((v) => !v)
+          }
+        }}
+        className="group relative h-[376px] w-full cursor-pointer select-none [perspective:1200px]"
+      >
+        <motion.div
+          animate={{ rotateY: isFlipped ? 180 : 0 }}
+          transition={{ type: 'spring', stiffness: 250, damping: 22 }}
+          className="relative h-full w-full [transform-style:preserve-3d]"
+        >
+          {/* ================= FRONT FACE (Kartu Hak Milik) ================= */}
+          <div className="absolute inset-0 rounded-[26px] bg-white p-2.5 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [backface-visibility:hidden]">
+            <div
+              className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[18px]"
+              style={{ backgroundColor: complexColor }}
+            >
+              {/* Landmark Artwork occupying lower 62% blending smoothly into card color */}
+              {tile.image && (
+                <div className="absolute inset-x-0 bottom-0 h-[62%] overflow-hidden">
+                  <img
+                    src={tile.image}
+                    alt={tile.name}
+                    className="h-full w-full object-cover"
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background: `linear-gradient(to bottom, ${complexColor} 0%, ${complexColor}cc 18%, transparent 58%)`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Top Card Typography (mirrors physical card layout) */}
+              <div
+                className={`relative z-10 p-4 ${
+                  useDarkTextOnFront ? 'text-slate-900' : 'text-white'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h2
+                      className={`font-display text-2xl leading-tight font-extrabold tracking-wide ${
+                        useDarkTextOnFront ? '' : 'game-text-shadow'
+                      }`}
+                    >
+                      {tile.name}
+                    </h2>
+                    <div
+                      className={`my-1.5 h-[1.5px] w-28 ${
+                        useDarkTextOnFront ? 'bg-slate-900/35' : 'bg-white/45'
+                      }`}
+                    />
+                    <div
+                      className={`text-[11px] font-bold tracking-wide lowercase ${
+                        useDarkTextOnFront ? 'text-slate-800/85' : 'text-white/90'
+                      }`}
+                    >
+                      {rentLabel}
+                    </div>
+                    <div className="mt-0.5 flex items-baseline gap-2">
+                      <span
+                        className={`font-display text-4xl leading-none font-extrabold ${
+                          useDarkTextOnFront ? 'text-slate-950' : 'text-white game-text-shadow'
+                        }`}
+                      >
+                        {rentDisplay}
+                      </span>
+                      {isBoosted && (
+                        <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">
+                          2x Aktif
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
+                    <span
+                      className={`max-w-[68px] text-[10px] leading-tight font-extrabold lowercase ${
+                        useDarkTextOnFront ? 'text-slate-800/80' : 'text-white/90'
+                      }`}
+                    >
+                      {subtitle}
+                    </span>
+                    {tile.isCountryHub && tile.countryCode && (
+                      <CountryFlag code={tile.countryCode} className="h-5 w-8" />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom bar: purchase price tag + flip prompt */}
+              <div className="relative z-10 flex items-center justify-between gap-2 p-3">
+                {price > 0 ? (
+                  <span className="inline-flex items-center rounded-full border border-white/25 bg-slate-950/70 px-2.5 py-1 text-[10px] font-extrabold text-amber-300 shadow backdrop-blur-xs">
+                    Harga Beli ${price}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-slate-950/75 px-2.5 py-1 text-[10px] font-extrabold text-white shadow backdrop-blur-xs transition group-hover:scale-105">
+                  <RotateCw className="h-3 w-3 text-amber-300" />
+                  Balik Kartu (Sewa)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* ================= BACK FACE (Daftar Biaya Sewa) ================= */}
+          <div className="absolute inset-0 flex flex-col justify-between rounded-[26px] border-4 border-white bg-[#f8fafc] p-4 text-slate-800 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [transform:rotateY(180deg)] [backface-visibility:hidden]">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-slate-500">Daftar</div>
+                <h3 className="font-display text-xl leading-none font-extrabold text-slate-700">
+                  Biaya Sewa
+                </h3>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <span
+                  className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-xs"
+                  style={{ backgroundColor: complexColor }}
+                >
+                  {tile.shortName}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                  <RotateCw className="h-2.5 w-2.5" />
+                  Depan
+                </span>
+              </div>
+            </div>
+
+            {/* Rent Table Box */}
+            <div className="rounded-2xl border-2 border-slate-400/60 bg-white px-3.5 py-1.5">
+              {tile.type === 'property' ? (
+                <>
+                  <RentTableRow label="Tanah" value={`$${rentLevels[0]}`} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[1]}`} badgeNumber={1} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[2]}`} badgeNumber={2} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[3]}`} badgeNumber={3} />
+                  <RentTableRow label="Rumah" value={`$${rentLevels[4]}`} badgeNumber={4} />
+                  <RentTableRow label="Hotel" value={`$${rentLevels[5]}`} isLast />
+                </>
+              ) : tile.type === 'railroad' ? (
+                <>
+                  <RentTableRow label="Bandara" value="$25" badgeNumber={1} />
+                  <RentTableRow label="Bandara" value="$50" badgeNumber={2} />
+                  <RentTableRow label="Bandara" value="$100" badgeNumber={3} />
+                  <RentTableRow label="Bandara" value="$200" badgeNumber={4} isLast />
+                </>
+              ) : (
+                <>
+                  <RentTableRow label="1 Utilitas" value="4x Dadu" />
+                  <RentTableRow label="2 Utilitas" value="10x Dadu" isLast />
+                </>
+              )}
+            </div>
+
+            {/* House & Hotel construction costs */}
+            {tile.type === 'property' ? (
+              <div className="space-y-0.5 px-1 text-[11px] font-bold text-slate-600">
+                <div>
+                  Harga 1 Rumah : <span className="font-extrabold text-slate-900">${houseCost}</span>
+                </div>
+                <div>
+                  Harga 1 Hotel :{' '}
+                  <span className="font-extrabold text-slate-900">${houseCost} + 4 Rumah</span>
+                </div>
+              </div>
+            ) : (
+              <div className="px-1 text-[11px] font-bold text-slate-500">
+                {tile.type === 'railroad'
+                  ? 'Sewa naik berlipat tiap tambahan bandara yang kamu miliki.'
+                  : 'Sewa dihitung dari angka dadu dikalikan pengali utilitas.'}
+              </div>
+            )}
+
+            {/* Hipotik Pill + Note Box (mirrors bottom of Image #2) */}
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-400/70 bg-white p-1.5">
+              <div className="shrink-0 rounded-xl bg-slate-600 px-3 py-1.5 font-display text-xs font-extrabold text-white">
+                Hipotik : ${mortgage}
+              </div>
+              <div className="text-[9px] leading-tight font-bold text-slate-500">
+                <span className="font-extrabold text-slate-700">Note:</span>{' '}
+                {tile.type === 'property'
+                  ? 'Jika memiliki 1 komplek penuh, biaya sewa menjadi 2x lipat.'
+                  : 'Nilai hipotik sebesar 50% harga beli properti.'}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+
+      {note && <div className="text-center text-xs font-bold text-sky-200">{note}</div>}
+      {footer && <div>{footer}</div>}
+    </div>
+  )
+}

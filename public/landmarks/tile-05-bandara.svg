@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="65%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#fed7aa"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#sky)"/>
+  <circle cx="515" cy="84" r="46" fill="#fde047"/>
+  <!-- Runway -->
+  <rect y="250" width="640" height="110" fill="#1e293b"/>
+  <line x1="20" y1="305" x2="620" y2="305" stroke="#facc15" stroke-width="8" stroke-dasharray="36 24"/>
+  <!-- Control Tower -->
+  <rect x="108" y="135" width="36" height="120" fill="#e2e8f0"/>
+  <polygon points="82,135 170,135 158,92 94,92" fill="#0ea5e9" stroke="#0f172a" stroke-width="5"/>
+  <rect x="78" y="82" width="96" height="14" rx="5" fill="#f97316"/>
+  <!-- Terminal building -->
+  <path d="M180 250 L180 185 Q310 145 450 185 L450 250 Z" fill="#f8fafc" stroke="#334155" stroke-width="5"/>
+  <rect x="215" y="200" width="200" height="34" rx="6" fill="#38bdf8"/>
+  <!-- Airplane flying overhead -->
+  <g transform="translate(385,105) rotate(-14)">
+    <path d="M-95 0 L35 -16 L95 -6 Q112 0 95 8 L35 16 L-95 10 Z" fill="#ffffff" stroke="#0f172a" stroke-width="6"/>
+    <path d="M-12 -12 L22 -78 L48 -78 L28 -10 Z" fill="#f97316" stroke="#0f172a" stroke-width="5"/>
+    <path d="M-12 12 L22 78 L48 78 L28 10 Z" fill="#f97316" stroke="#0f172a" stroke-width="5"/>
+    <path d="M-85 -3 L-104 -36 L-82 -36 L-60 -4 Z" fill="#ef4444"/>
+  </g>
+</svg>

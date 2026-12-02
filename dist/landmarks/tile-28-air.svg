@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <!-- Waves -->
+  <path d="M0 245 Q80 215 160 245 T320 245 T480 245 T640 245 L640 360 L0 360 Z" fill="#0ea5e9"/>
+  <path d="M0 285 Q80 255 160 285 T320 285 T480 285 T640 285 L640 360 L0 360 Z" fill="#38bdf8"/>
+  <!-- Big Water Drop -->
+  <path d="M320 52 C320 52 215 170 215 225 A105 105 0 0 0 425 225 C425 170 320 52 320 52 Z" fill="#e0f2fe" stroke="#ffffff" stroke-width="8"/>
+  <path d="M265 215 Q265 265 315 278" fill="none" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="150" cy="125" r="24" fill="#bae6fd" opacity="0.7"/>
+  <circle cx="490" cy="145" r="30" fill="#bae6fd" opacity="0.7"/>
+</svg>

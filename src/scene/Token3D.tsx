@@ -1,0 +1,250 @@
+import { useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import type { Player, TokenShape } from '../engine'
+import { getTokenWorldTarget } from './boardLayout'
+
+function TokenModel({ shape, color }: { shape: TokenShape; color: string }) {
+  if (shape === 'crown') {
+    return (
+      <group>
+        <mesh position={[0, 0.12, 0]} castShadow>
+          <cylinderGeometry args={[0.24, 0.27, 0.16, 16]} />
+          <meshStandardMaterial color={color} metalness={0.35} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0.28, 0]} castShadow>
+          <cylinderGeometry args={[0.26, 0.21, 0.22, 6]} />
+          <meshStandardMaterial color="#facc15" metalness={0.5} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 0.44, 0]} castShadow>
+          <octahedronGeometry args={[0.1, 0]} />
+          <meshStandardMaterial color="#ffffff" emissive={color} emissiveIntensity={0.4} />
+        </mesh>
+      </group>
+    )
+  }
+
+  if (shape === 'rocket') {
+    return (
+      <group>
+        <mesh position={[0, 0.08, 0]} castShadow>
+          <cylinderGeometry args={[0.22, 0.25, 0.1, 16]} />
+          <meshStandardMaterial color={color} roughness={0.35} />
+        </mesh>
+        <mesh position={[0, 0.3, 0]} castShadow>
+          <cylinderGeometry args={[0.14, 0.17, 0.34, 14]} />
+          <meshStandardMaterial color="#f8fafc" metalness={0.2} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0.56, 0]} castShadow>
+          <coneGeometry args={[0.14, 0.22, 14]} />
+          <meshStandardMaterial color={color} roughness={0.3} />
+        </mesh>
+        <mesh position={[0.15, 0.18, 0]} rotation={[0, 0, -0.3]} castShadow>
+          <boxGeometry args={[0.08, 0.18, 0.04]} />
+          <meshStandardMaterial color={color} />
+        </mesh>
+        <mesh position={[-0.15, 0.18, 0]} rotation={[0, 0, 0.3]} castShadow>
+          <boxGeometry args={[0.08, 0.18, 0.04]} />
+          <meshStandardMaterial color={color} />
+        </mesh>
+      </group>
+    )
+  }
+
+  if (shape === 'car') {
+    return (
+      <group>
+        <mesh position={[0, 0.14, 0]} castShadow>
+          <boxGeometry args={[0.42, 0.14, 0.26]} />
+          <meshStandardMaterial color={color} metalness={0.25} roughness={0.25} />
+        </mesh>
+        <mesh position={[-0.02, 0.26, 0]} castShadow>
+          <boxGeometry args={[0.24, 0.12, 0.22]} />
+          <meshStandardMaterial color="#e0f2fe" roughness={0.2} />
+        </mesh>
+        {[
+          [-0.13, 0.07, 0.13],
+          [0.13, 0.07, 0.13],
+          [-0.13, 0.07, -0.13],
+          [0.13, 0.07, -0.13],
+        ].map(([wx, wy, wz], idx) => (
+          <mesh key={idx} position={[wx, wy, wz]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.065, 0.065, 0.05, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.8} />
+          </mesh>
+        ))}
+      </group>
+    )
+  }
+
+  // Default: top hat
+  return (
+    <group>
+      <mesh position={[0, 0.08, 0]} castShadow>
+        <cylinderGeometry args={[0.28, 0.28, 0.06, 20]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.16, 0]} castShadow>
+        <cylinderGeometry args={[0.18, 0.18, 0.08, 20]} />
+        <meshStandardMaterial color={color} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.32, 0]} castShadow>
+        <cylinderGeometry args={[0.19, 0.17, 0.26, 20]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.4} />
+      </mesh>
+    </group>
+  )
+}
+
+function JailCage3D() {
+  const r = 0.29
+  const h = 0.72
+  const innerOffsets = [-0.145, 0, 0.145]
+  const barPositions: [number, number, boolean][] = [
+    // Corners
+    [-r, -r, true],
+    [r, -r, true],
+    [-r, r, true],
+    [r, r, true],
+    // Inner bars on all 4 sides
+    ...innerOffsets.map((o): [number, number, boolean] => [o, r, false]),
+    ...innerOffsets.map((o): [number, number, boolean] => [o, -r, false]),
+    ...innerOffsets.map((o): [number, number, boolean] => [r, o, false]),
+    ...innerOffsets.map((o): [number, number, boolean] => [-r, o, false]),
+  ]
+
+  const railHeights = [0.04, 0.36, h]
+
+  return (
+    <group>
+      {/* 16 Vertical iron bars */}
+      {barPositions.map(([bx, bz, isCorner], idx) => (
+        <mesh key={idx} position={[bx, h / 2 + 0.01, bz]} castShadow>
+          <cylinderGeometry args={[isCorner ? 0.022 : 0.013, isCorner ? 0.022 : 0.013, h, 8]} />
+          <meshStandardMaterial
+            color={isCorner ? '#475569' : '#94a3b8'}
+            metalness={0.75}
+            roughness={0.28}
+          />
+        </mesh>
+      ))}
+
+      {/* Horizontal welded steel rails (bottom, middle, top) */}
+      {railHeights.map((ry, rIdx) => (
+        <group key={rIdx} position={[0, ry, 0]}>
+          <mesh position={[0, 0, r]} castShadow>
+            <boxGeometry args={[r * 2 + 0.04, 0.032, 0.032]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0, -r]} castShadow>
+            <boxGeometry args={[r * 2 + 0.04, 0.032, 0.032]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+          <mesh position={[r, 0, 0]} castShadow>
+            <boxGeometry args={[0.032, 0.032, r * 2 + 0.04]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+          <mesh position={[-r, 0, 0]} castShadow>
+            <boxGeometry args={[0.032, 0.032, r * 2 + 0.04]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Top roof grille bars */}
+      {innerOffsets.map((o, i) => (
+        <mesh key={`roof-${i}`} position={[o, h, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.012, 0.012, r * 2, 8]} />
+          <meshStandardMaterial color="#64748b" metalness={0.7} roughness={0.3} />
+        </mesh>
+      ))}
+
+      {/* Golden padlock on front bar */}
+      <group position={[0, 0.34, r + 0.025]}>
+        <mesh position={[0, 0.045, 0]}>
+          <torusGeometry args={[0.032, 0.009, 8, 14, Math.PI]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.8} roughness={0.2} />
+        </mesh>
+        <mesh castShadow>
+          <boxGeometry args={[0.09, 0.08, 0.035]} />
+          <meshStandardMaterial color="#facc15" metalness={0.45} roughness={0.25} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+interface Token3DProps {
+  player: Player
+  visualTileId: number
+  slotIndex: number
+  isCurrentTurn: boolean
+}
+
+export function Token3D({ player, visualTileId, slotIndex, isCurrentTurn }: Token3DProps) {
+  const groupRef = useRef<THREE.Group>(null)
+  const haloRef = useRef<THREE.Mesh>(null)
+  const [targetX, targetZ] = getTokenWorldTarget(visualTileId, slotIndex)
+  const currentPosRef = useRef(new THREE.Vector3(targetX, 0.25, targetZ))
+  const hopProgressRef = useRef(1)
+  const lastTargetRef = useRef(`${targetX.toFixed(2)},${targetZ.toFixed(2)}`)
+
+  useFrame((state, delta) => {
+    const group = groupRef.current
+    if (!group) return
+
+    const key = `${targetX.toFixed(2)},${targetZ.toFixed(2)}`
+    if (key !== lastTargetRef.current) {
+      lastTargetRef.current = key
+      hopProgressRef.current = 0
+    }
+
+    const lerpSpeed = Math.min(1, delta * 14)
+    currentPosRef.current.x = THREE.MathUtils.lerp(currentPosRef.current.x, targetX, lerpSpeed)
+    currentPosRef.current.z = THREE.MathUtils.lerp(currentPosRef.current.z, targetZ, lerpSpeed)
+
+    const dist = Math.hypot(targetX - currentPosRef.current.x, targetZ - currentPosRef.current.z)
+    let hopY = 0
+    if (dist > 0.03) {
+      hopProgressRef.current = Math.min(1, hopProgressRef.current + delta * 6.5)
+      hopY = Math.sin(hopProgressRef.current * Math.PI) * 0.55
+    } else {
+      hopProgressRef.current = 1
+    }
+
+    const idleBob = isCurrentTurn && !player.bankrupt ? Math.sin(state.clock.elapsedTime * 4) * 0.04 : 0
+    group.position.set(currentPosRef.current.x, 0.25 + hopY + idleBob, currentPosRef.current.z)
+
+    if (player.bankrupt) {
+      group.scale.setScalar(0.55)
+      group.rotation.z = 0.65
+    } else {
+      group.scale.setScalar(1)
+      group.rotation.z = 0
+    }
+
+    if (haloRef.current && isCurrentTurn && !player.bankrupt) {
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 5) * 0.12
+      haloRef.current.scale.set(pulse, pulse, 1)
+    }
+  })
+
+  return (
+    <group ref={groupRef} position={[targetX, 0.25, targetZ]}>
+      {isCurrentTurn && !player.bankrupt && (
+        <mesh ref={haloRef} position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.28, 0.37, 24]} />
+          <meshStandardMaterial
+            color={player.color}
+            emissive={player.color}
+            emissiveIntensity={0.85}
+            transparent
+            opacity={0.9}
+          />
+        </mesh>
+      )}
+      {player.inJail && !player.bankrupt && <JailCage3D />}
+      <TokenModel shape={player.token} color={player.color} />
+    </group>
+  )
+}
