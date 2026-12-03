@@ -36,14 +36,14 @@ const COURTYARD_COLLAGE_SLOTS: {
   gy: number
   accent: string
 }[] = [
-  { image: '/landmarks/tile-03-halong.jpg', gx: 0, gy: 0, accent: '#a15324' }, // Vietnam
-  { image: '/landmarks/tile-08-watarun.jpg', gx: 1, gy: 0, accent: '#0ea5e9' }, // Thailand
-  { image: '/landmarks/tile-13-petronas.jpg', gx: 2, gy: 0, accent: '#ec4899' }, // Malaysia
-  { image: '/landmarks/tile-18-borobudur.jpg', gx: 0, gy: 1, accent: '#f97316' }, // Indonesia
-  { image: '/landmarks/tile-23-greatwall.jpg', gx: 2, gy: 1, accent: '#ef4444' }, // Tiongkok
-  { image: '/landmarks/tile-27-nseoul.jpg', gx: 0, gy: 2, accent: '#facc15' }, // Korea Selatan
-  { image: '/landmarks/tile-32-fuji.jpg', gx: 1, gy: 2, accent: '#22c55e' }, // Jepang
-  { image: '/landmarks/tile-39-marinabay.jpg', gx: 2, gy: 2, accent: '#2563eb' }, // Singapura
+  { image: '/landmarks/tile-03-halong.webp', gx: 0, gy: 0, accent: '#a15324' }, // Vietnam
+  { image: '/landmarks/tile-08-watarun.webp', gx: 1, gy: 0, accent: '#0ea5e9' }, // Thailand
+  { image: '/landmarks/tile-13-petronas.webp', gx: 2, gy: 0, accent: '#ec4899' }, // Malaysia
+  { image: '/landmarks/tile-18-borobudur.webp', gx: 0, gy: 1, accent: '#f97316' }, // Indonesia
+  { image: '/landmarks/tile-23-greatwall.webp', gx: 2, gy: 1, accent: '#ef4444' }, // Tiongkok
+  { image: '/landmarks/tile-27-nseoul.webp', gx: 0, gy: 2, accent: '#facc15' }, // Korea Selatan
+  { image: '/landmarks/tile-32-fuji.webp', gx: 1, gy: 2, accent: '#22c55e' }, // Jepang
+  { image: '/landmarks/tile-39-marinabay.webp', gx: 2, gy: 2, accent: '#2563eb' }, // Singapura
 ]
 
 function drawCoverImage(
