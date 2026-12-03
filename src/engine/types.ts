@@ -20,7 +20,15 @@ export type TileType =
   | 'free_parking'
   | 'go_to_jail'
 
-export type TokenShape = 'crown' | 'rocket' | 'car' | 'hat'
+export type TokenShape =
+  | 'crown'
+  | 'rocket'
+  | 'car'
+  | 'hat'
+  | 'ship'
+  | 'plane'
+  | 'gem'
+  | 'cat'
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
 
@@ -79,6 +87,7 @@ export type TurnPhase =
   | 'awaiting_roll'
   | 'awaiting_decision'
   | 'awaiting_auction'
+  | 'awaiting_free_parking'
   | 'awaiting_end_turn'
   | 'game_over'
 
@@ -103,7 +112,18 @@ export interface TradeOffer {
   requestJailCards: number
 }
 
+export interface GameConfig {
+  startingCash: number
+  goSalary: number
+  jailBailCost: number
+  auctionEnabled: boolean
+  doubleGoBonus: boolean
+  freeParkingJackpot: boolean
+}
+
 export interface GameState {
+  config: GameConfig
+  freeParkingPot: number
   players: Player[]
   currentPlayerIndex: number
   phase: TurnPhase
@@ -201,6 +221,15 @@ export type GameAction =
   | {
       type: 'REJECT_TRADE'
       playerId: string
+    }
+  | {
+      type: 'FREE_PARKING_TAKE_POT'
+      playerId: string
+    }
+  | {
+      type: 'FREE_PARKING_TELEPORT'
+      playerId: string
+      targetTileId: number
     }
   | {
       type: 'END_TURN'

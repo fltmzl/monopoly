@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeftRight, Check, KeyRound, X } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, getTileById } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GameModal, GamePanel } from './components'
 
 function CashInputField({
@@ -84,6 +84,8 @@ export function TradeModal() {
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
   const game = useGameStore((s) => s.game)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
@@ -92,7 +94,7 @@ export function TradeModal() {
     pendingTrade &&
       (() => {
         const toP = game.players.find((p) => p.id === pendingTrade.toPlayerId)
-        return Boolean(toP && !toP.isBot && !toP.bankrupt)
+        return isPlayerControlledLocally(playMode, localPlayerId, toP)
       })(),
   )
 
@@ -226,8 +228,7 @@ export function TradeModal() {
 
   const canOpenPropose = Boolean(
     tradeModalOpen &&
-      currentPlayer &&
-      !currentPlayer.isBot &&
+      isPlayerControlledLocally(playMode, localPlayerId, currentPlayer) &&
       partner &&
       (game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn'),
   )

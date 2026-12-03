@@ -154,12 +154,15 @@ export function CardDrawModal() {
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const dismissDrawnCard = useGameStore((s) => s.dismissDrawnCard)
   const players = useGameStore((s) => s.game.players)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const [isFlipped, setIsFlipped] = useState(false)
 
   const card = drawnCardPopup?.card ?? null
   const drawer = drawnCardPopup
     ? players.find((p) => p.id === drawnCardPopup.playerId)
     : null
+  const isMyCard = playMode !== 'online' || drawnCardPopup?.playerId === localPlayerId
   const isChance = card?.deck === 'chance'
 
   useEffect(() => {
@@ -209,7 +212,7 @@ export function CardDrawModal() {
                   </span>
                   {drawer && (
                     <span className="text-[11px] font-extrabold text-slate-500">
-                      Untuk{' '}
+                      {isMyCard ? 'Untuk ' : 'Ditarik '}
                       <strong style={{ color: drawer.color }}>{drawer.name}</strong>
                     </span>
                   )}
@@ -267,7 +270,7 @@ export function CardDrawModal() {
             className="w-full"
             onClick={dismissDrawnCard}
           >
-            LANJUTKAN
+            {isMyCard ? 'LANJUTKAN' : 'TUTUP'}
           </GameButton>
         </div>
       )}

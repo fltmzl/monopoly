@@ -103,16 +103,16 @@ function SimulatedDie({
   const outerRef = useRef<THREE.Group>(null)
   const innerOffsetRef = useRef<THREE.Group>(null)
   const shadowRef = useRef<THREE.Mesh>(null)
-  const elapsedRef = useRef(0)
+  const rollStartMsRef = useRef(0)
 
   const pA = useMemo(() => new THREE.Vector3(), [])
   const pB = useMemo(() => new THREE.Vector3(), [])
   const qA = useMemo(() => new THREE.Quaternion(), [])
   const qB = useMemo(() => new THREE.Quaternion(), [])
 
-  // Reset playback clock and apply pre-aligned 90-deg cube orientation at frame 0 (zero snap at landing!)
+  // Reset wall-clock start time and apply pre-aligned 90-deg cube orientation at frame 0 (zero snap at landing!)
   useEffect(() => {
-    elapsedRef.current = 0
+    rollStartMsRef.current = performance.now()
     const inner = innerOffsetRef.current
     if (!inner) return
 
@@ -124,7 +124,7 @@ function SimulatedDie({
     }
   }, [rollNonce, activeDiceSim, index])
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     const outer = outerRef.current
     const shadow = shadowRef.current
     if (!outer) return
@@ -145,8 +145,9 @@ function SimulatedDie({
 
     const frames = activeDiceSim.frames
     const maxIdx = frames.length - 1
-    elapsedRef.current += delta * animationSpeed
-    const frameFloat = Math.min(maxIdx, elapsedRef.current * 60)
+    // Wall-clock timing keeps dice playback locked in real time even if an unfocused browser window drops frames
+    const elapsedSec = Math.max(0, (performance.now() - rollStartMsRef.current) / 1000) * animationSpeed
+    const frameFloat = Math.min(maxIdx, elapsedSec * 60)
     const i0 = Math.floor(frameFloat)
     const i1 = Math.min(maxIdx, i0 + 1)
     const alpha = frameFloat - i0

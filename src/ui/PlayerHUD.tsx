@@ -16,12 +16,20 @@ export function PlayerHUD() {
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
   const phase = useGameStore((s) => s.game.phase)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const cashPopups = useGameStore((s) => s.cashPopups)
   const playerEmotes = useGameStore((s) => s.playerEmotes)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
 
+  const compact = players.length > 4
+
   return (
-    <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-2.5 sm:top-4 sm:left-4">
+    <div
+      className={`pointer-events-none fixed top-3 left-3 z-20 sm:top-4 sm:left-4 ${
+        compact ? 'grid max-w-[390px] grid-cols-2 gap-1.5 sm:max-w-[430px] sm:gap-2' : 'flex flex-col gap-2.5'
+      }`}
+    >
       {players.map((player, index) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
         const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
@@ -91,11 +99,20 @@ export function PlayerHUD() {
                   </div>
                 </div>
 
-                <div className="min-w-[132px]">
+                <div className={compact ? 'min-w-[106px]' : 'min-w-[132px]'}>
                   <div className="flex items-center gap-1.5">
-                    <span className="max-w-[96px] truncate font-display text-sm font-bold text-white game-text-shadow">
+                    <span
+                      className={`truncate font-display font-bold text-white game-text-shadow ${
+                        compact ? 'max-w-[74px] text-xs' : 'max-w-[96px] text-sm'
+                      }`}
+                    >
                       {player.name}
                     </span>
+                    {playMode === 'online' && player.id === localPlayerId && (
+                      <GameBadge tone="emerald" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
+                        Kamu
+                      </GameBadge>
+                    )}
                     {isTurn && (
                       <GameBadge tone="gold" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         <Flame className="h-2.5 w-2.5" />

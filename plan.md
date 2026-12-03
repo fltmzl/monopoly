@@ -114,10 +114,10 @@ monopoly/
 - [x] Menu pengaturan grafis & kecepatan animasi (penting agar giliran Bot tidak terasa lambat).
 
 ### Fase 4 — Multiplayer Online
-- [ ] Ubah struktur ke monorepo (`packages/game-core`, `apps/web`, `apps/server`).
-- [ ] Setup server **Colyseus**  menjalankan `game-core` secara *authoritative*.
-- [ ] Fitur Lobby: *Create Room*, *Join via Room Code*, pilih pion, kombinasi Player + Bot.
-- [ ] Sinkronisasi animasi, *reconnection handling*, dan sistem chat / emote.
+- [x] Setup struktur *shared engine* (`src/engine` + `src/multiplayer/protocol.ts` + `server/`) yang simpel tanpa migrasi monorepo berat.
+- [x] Setup server **Colyseus** menjalankan `gameReducer` & Bot AI secara *authoritative* (`server/MonopolyRoom.ts`, `server/index.ts`).
+- [x] Fitur Lobby: *Create Room*, *Join via Room Code* (6 karakter), pilih pion/warna/nama, kombinasi Player + Bot.
+- [x] Sinkronisasi animasi, *reconnection handling* (`allowReconnection` + `reconnectionToken`), dan sistem chat / emote *real-time*.
 
 ---
 

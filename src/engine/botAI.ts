@@ -1,4 +1,4 @@
-import { BOARD_TILES, JAIL_BAIL_COST, getTileById } from './boardData'
+import { BOARD_TILES, getTileById, isOwnableTile } from './boardData'
 import {
   AUCTION_MIN_STEP,
   canBuildHouse,
@@ -115,7 +115,8 @@ export function decideBotAction(state: GameState): GameAction | null {
       if (currentPlayer.jailCards > 0) {
         return { type: 'USE_JAIL_CARD', playerId: currentPlayer.id }
       }
-      if (currentPlayer.cash >= JAIL_BAIL_COST + 200) {
+      const bailCost = state.config.jailBailCost
+      if (currentPlayer.cash >= bailCost + 200) {
         return { type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id }
       }
     }
@@ -150,6 +151,39 @@ export function decideBotAction(state: GameState): GameAction | null {
     }
 
     return { type: 'SKIP_PROPERTY', playerId: currentPlayer.id, tileId }
+  }
+
+  // 4b. Free Parking decision: take center pot OR teleport to strategic tile
+  if (state.phase === 'awaiting_free_parking') {
+    let bestTileId: number | null = null
+    let bestScore = -1
+
+    for (const tile of BOARD_TILES) {
+      if (tile.id === currentPlayer.position || tile.type === 'go_to_jail') continue
+      if (isOwnableTile(tile) && !state.owners[tile.id] && currentPlayer.cash >= (tile.price ?? 0)) {
+        const completesGroup =
+          tile.group !== undefined &&
+          BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
+            (t) => state.owners[t.id] === currentPlayer.id,
+          )
+        const val = estimateTileStrategicValue(state, tile.id, currentPlayer.id) + (completesGroup ? 400 : 0)
+        if (val > bestScore) {
+          bestScore = val
+          bestTileId = tile.id
+        }
+      }
+    }
+
+    if (state.freeParkingPot >= 120 && (!bestTileId || bestScore < state.freeParkingPot * 2)) {
+      return { type: 'FREE_PARKING_TAKE_POT', playerId: currentPlayer.id }
+    }
+    if (bestTileId !== null) {
+      return { type: 'FREE_PARKING_TELEPORT', playerId: currentPlayer.id, targetTileId: bestTileId }
+    }
+    if (state.freeParkingPot > 0) {
+      return { type: 'FREE_PARKING_TAKE_POT', playerId: currentPlayer.id }
+    }
+    return { type: 'FREE_PARKING_TELEPORT', playerId: currentPlayer.id, targetTileId: 0 }
   }
 
   // 5. End-turn management: Unmortgage -> Build Houses/Hotels -> Emergency Mortgage -> End Turn

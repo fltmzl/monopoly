@@ -16,11 +16,6 @@ export function CameraRig() {
   const { camera } = useThree()
   const cameraMode = useGameStore((s) => s.cameraMode)
   const cameraResetNonce = useGameStore((s) => s.cameraResetNonce)
-  const isRollingDice = useGameStore((s) => s.isRollingDice)
-  const isAnimating = useGameStore((s) => s.isAnimating)
-  const players = useGameStore((s) => s.game.players)
-  const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
-  const visualPositions = useGameStore((s) => s.visualPositions)
 
   const desiredCamRef = useRef(new THREE.Vector3().copy(ISO_POSITION))
   const desiredTargetRef = useRef(new THREE.Vector3().copy(ORIGIN_TARGET))
@@ -47,6 +42,8 @@ export function CameraRig() {
     }
 
     if (cameraMode === 'action') {
+      const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
+      const { players, currentPlayerIndex } = game
       if (isRollingDice) {
         desiredTargetRef.current.copy(DICE_TARGET)
         desiredCamRef.current.copy(DICE_CAM_POS)

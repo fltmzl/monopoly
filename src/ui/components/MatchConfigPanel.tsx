@@ -1,0 +1,226 @@
+import { useState } from 'react'
+import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { DEFAULT_GAME_CONFIG, type GameConfig } from '../../engine'
+import { GamePillButton } from './GamePillButton'
+
+interface NumberRuleRowProps {
+  label: string
+  value: number
+  presets: number[]
+  min: number
+  max: number
+  step?: number
+  disabled?: boolean
+  onChange: (next: number) => void
+}
+
+function NumberRuleRow({
+  label,
+  value,
+  presets,
+  min,
+  max,
+  step = 50,
+  disabled,
+  onChange,
+}: NumberRuleRowProps) {
+  return (
+    <div className="space-y-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-extrabold text-slate-200">{label}</span>
+        <div className="flex items-center rounded-lg border border-white/20 bg-slate-900 px-2 py-0.5 focus-within:border-amber-300">
+          <span className="mr-1 font-display text-xs font-extrabold text-amber-300">$</span>
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            disabled={disabled}
+            value={value}
+            onChange={(e) => {
+              const parsed = Number(e.target.value)
+              if (Number.isFinite(parsed)) {
+                onChange(Math.max(min, Math.min(max, Math.round(parsed))))
+              }
+            }}
+            className="w-16 bg-transparent text-right font-display text-xs font-extrabold text-white outline-none disabled:opacity-60"
+          />
+        </div>
+      </div>
+
+      {!disabled && (
+        <div className="flex flex-wrap gap-1">
+          {presets.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onChange(p)}
+              className={`cursor-pointer rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                value === p
+                  ? 'border-amber-300 bg-amber-400 text-slate-950'
+                  : 'border-white/10 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              ${p.toLocaleString()}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface ToggleRuleRowProps {
+  label: string
+  description: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (next: boolean) => void
+}
+
+function ToggleRuleRow({
+  label,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: ToggleRuleRowProps) {
+  return (
+    <label
+      className={`flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-2 ${
+        disabled ? 'opacity-75' : 'cursor-pointer hover:border-white/20'
+      }`}
+    >
+      <div>
+        <div className="text-[11px] font-extrabold text-white">{label}</div>
+        <div className="text-[10px] font-semibold text-slate-400">{description}</div>
+      </div>
+      <input
+        type="checkbox"
+        disabled={disabled}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 shrink-0 accent-amber-400"
+      />
+    </label>
+  )
+}
+
+export function MatchConfigPanel({
+  config,
+  readOnly = false,
+  onChange,
+}: {
+  config: GameConfig
+  readOnly?: boolean
+  onChange: (patch: Partial<GameConfig>) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+
+  const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
+
+  return (
+    <div className="rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 font-display text-xs font-extrabold text-amber-300">
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span>Aturan & Config Match</span>
+            {readOnly && (
+              <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                Diatur Host
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 truncate text-[10px] font-bold text-slate-300/85">
+            {summary}
+            {config.doubleGoBonus ? ' • 2x MULAI' : ''}
+            {config.freeParkingJackpot ? ' • Jackpot Parkir' : ''}
+            {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
+          </div>
+        </div>
+        <span className="rounded-lg bg-white/10 p-1 text-slate-200">
+          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5">
+          <NumberRuleRow
+            label="Uang Awal Pemain"
+            value={config.startingCash}
+            presets={[1000, 1500, 2500, 5000]}
+            min={200}
+            max={50000}
+            step={100}
+            disabled={readOnly}
+            onChange={(startingCash) => onChange({ startingCash })}
+          />
+
+          <NumberRuleRow
+            label="Gaji Lewat MULAI"
+            value={config.goSalary}
+            presets={[100, 200, 300, 500]}
+            min={0}
+            max={10000}
+            step={50}
+            disabled={readOnly}
+            onChange={(goSalary) => onChange({ goSalary })}
+          />
+
+          <NumberRuleRow
+            label="Denda Keluar Penjara"
+            value={config.jailBailCost}
+            presets={[0, 50, 100, 150]}
+            min={0}
+            max={5000}
+            step={25}
+            disabled={readOnly}
+            onChange={(jailBailCost) => onChange({ jailBailCost })}
+          />
+
+          <ToggleRuleRow
+            label="Lelang Properti Otomatis"
+            description="Jika pemain menolak atau kurang uang, petak dilelang ke pemain lain"
+            checked={config.auctionEnabled}
+            disabled={readOnly}
+            onChange={(auctionEnabled) => onChange({ auctionEnabled })}
+          />
+
+          <ToggleRuleRow
+            label="Bonus 2x Tepat di MULAI"
+            description="Mendarat persis di petak MULAI mendapat 2x gaji"
+            checked={config.doubleGoBonus}
+            disabled={readOnly}
+            onChange={(doubleGoBonus) => onChange({ doubleGoBonus })}
+          />
+
+          <ToggleRuleRow
+            label="Jackpot Transit Bebas"
+            description="Uang pajak & denda terkumpul di Transit Bebas untuk dipanen"
+            checked={config.freeParkingJackpot}
+            disabled={readOnly}
+            onChange={(freeParkingJackpot) => onChange({ freeParkingJackpot })}
+          />
+
+          {!readOnly && (
+            <div className="flex justify-end pt-1">
+              <GamePillButton
+                tone="slate"
+                onClick={() => onChange(DEFAULT_GAME_CONFIG)}
+                className="rounded-xl px-2.5 py-1 text-[10px]"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset Default
+              </GamePillButton>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,10 +1,71 @@
-import type { ColorGroup, Tile } from './types'
+import type { ColorGroup, GameConfig, Tile } from './types'
 
 export const BOARD_SIZE = 40
+export const MIN_PLAYERS = 2
+export const MAX_PLAYERS = 8
 export const STARTING_CASH = 1500
 export const GO_SALARY = 200
 export const JAIL_TILE_ID = 10
 export const JAIL_BAIL_COST = 50
+
+export const PLAYER_COLORS = [
+  '#ef4444', // Merah
+  '#38bdf8', // Biru Langit
+  '#22c55e', // Hijau
+  '#facc15', // Kuning
+  '#a855f7', // Ungu
+  '#ec4899', // Pink
+  '#14b8a6', // Toska
+  '#f97316', // Oranye
+  '#2563eb', // Biru Royal
+  '#84cc16', // Lime
+  '#d946ef', // Magenta
+  '#b45309', // Perunggu
+] as const
+
+export function pickUnusedColor(usedColors: Iterable<string>, preferred?: string): string {
+  const used = new Set(Array.from(usedColors, (c) => c.toLowerCase()))
+  if (preferred && !used.has(preferred.toLowerCase())) {
+    return preferred
+  }
+  return (
+    PLAYER_COLORS.find((c) => !used.has(c.toLowerCase())) ??
+    PLAYER_COLORS[used.size % PLAYER_COLORS.length]
+  )
+}
+
+export const DEFAULT_GAME_CONFIG: GameConfig = {
+  startingCash: STARTING_CASH,
+  goSalary: GO_SALARY,
+  jailBailCost: JAIL_BAIL_COST,
+  auctionEnabled: true,
+  doubleGoBonus: false,
+  freeParkingJackpot: true,
+}
+
+export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
+  const clampInt = (val: unknown, fallback: number, min: number, max: number) => {
+    const num = typeof val === 'number' && Number.isFinite(val) ? Math.round(val) : fallback
+    return Math.max(min, Math.min(max, num))
+  }
+  return {
+    startingCash: clampInt(partial?.startingCash, DEFAULT_GAME_CONFIG.startingCash, 200, 50000),
+    goSalary: clampInt(partial?.goSalary, DEFAULT_GAME_CONFIG.goSalary, 0, 10000),
+    jailBailCost: clampInt(partial?.jailBailCost, DEFAULT_GAME_CONFIG.jailBailCost, 0, 5000),
+    auctionEnabled:
+      typeof partial?.auctionEnabled === 'boolean'
+        ? partial.auctionEnabled
+        : DEFAULT_GAME_CONFIG.auctionEnabled,
+    doubleGoBonus:
+      typeof partial?.doubleGoBonus === 'boolean'
+        ? partial.doubleGoBonus
+        : DEFAULT_GAME_CONFIG.doubleGoBonus,
+    freeParkingJackpot:
+      typeof partial?.freeParkingJackpot === 'boolean'
+        ? partial.freeParkingJackpot
+        : DEFAULT_GAME_CONFIG.freeParkingJackpot,
+  }
+}
 
 export const COLOR_GROUP_HEX: Record<ColorGroup, string> = {
   brown: '#a15324',
@@ -23,7 +84,7 @@ export const BOARD_TILES: readonly Tile[] = [
     name: 'BERANGKAT (MULAI)',
     shortName: 'MULAI',
     type: 'go',
-    image: '/landmarks/tile-00-start.svg',
+    image: '/landmarks/tile-00-start.jpg',
   },
   {
     id: 1,
@@ -45,7 +106,7 @@ export const BOARD_TILES: readonly Tile[] = [
     name: 'Paspor Traveling',
     shortName: 'Paspor',
     type: 'community_chest',
-    image: '/landmarks/tile-02-paspor.svg',
+    image: '/landmarks/tile-02-paspor.jpg',
   },
   {
     id: 3,
@@ -219,7 +280,7 @@ export const BOARD_TILES: readonly Tile[] = [
     name: 'Paspor Traveling',
     shortName: 'Paspor',
     type: 'community_chest',
-    image: '/landmarks/tile-02-paspor.svg',
+    image: '/landmarks/tile-02-paspor.jpg',
   },
   {
     id: 18,
@@ -410,7 +471,7 @@ export const BOARD_TILES: readonly Tile[] = [
     name: 'Paspor Traveling',
     shortName: 'Paspor',
     type: 'community_chest',
-    image: '/landmarks/tile-02-paspor.svg',
+    image: '/landmarks/tile-02-paspor.jpg',
   },
   {
     id: 34,

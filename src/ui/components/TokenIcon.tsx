@@ -1,4 +1,4 @@
-import { Car, Crown, Rocket, Sparkles } from 'lucide-react'
+import { Car, Cat, Crown, Gem, Plane, Rocket, Ship, Sparkles } from 'lucide-react'
 import type { TokenShape } from '../../engine'
 
 export function TokenIcon({
@@ -17,5 +17,13 @@ export function TokenIcon({
       return <Car className={className} />
     case 'hat':
       return <Sparkles className={className} />
+    case 'ship':
+      return <Ship className={className} />
+    case 'plane':
+      return <Plane className={className} />
+    case 'gem':
+      return <Gem className={className} />
+    case 'cat':
+      return <Cat className={className} />
   }
 }

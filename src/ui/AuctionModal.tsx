@@ -1,12 +1,14 @@
 import { Bot, Gavel, SkipForward } from 'lucide-react'
 import { AUCTION_MIN_STEP, COLOR_GROUP_HEX, getTileById } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, GameBadge, GameButton, GameModal, GamePanel } from './components'
 
 export function AuctionModal() {
   const phase = useGameStore((s) => s.game.phase)
   const auction = useGameStore((s) => s.game.auction)
   const players = useGameStore((s) => s.game.players)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
@@ -28,7 +30,7 @@ export function AuctionModal() {
       ? '#f97316'
       : '#0ea5e9'
 
-  const isHumanBidder = Boolean(currentBidder && !currentBidder.isBot && !currentBidder.bankrupt)
+  const isHumanBidder = isPlayerControlledLocally(playMode, localPlayerId, currentBidder)
 
   return (
     <GameModal open={open && tile !== null} maxWidthClass="max-w-md" zIndexClass="z-40">

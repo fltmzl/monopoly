@@ -1,11 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, calculateTileRent, getTileById, isOwnableTile } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel, PropertyManageButtons } from './components'
 
 export function BuyPropertyModal() {
   const game = useGameStore((s) => s.game)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
@@ -14,8 +16,7 @@ export function BuyPropertyModal() {
     !isAnimating &&
       game.phase === 'awaiting_decision' &&
       game.pendingPropertyTileId !== null &&
-      currentPlayer &&
-      !currentPlayer.isBot,
+      isPlayerControlledLocally(playMode, localPlayerId, currentPlayer),
   )
 
   const tile =

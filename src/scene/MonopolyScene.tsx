@@ -9,7 +9,6 @@ import { Token3D } from './Token3D'
 export function MonopolyScene() {
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
-  const visualPositions = useGameStore((s) => s.visualPositions)
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
   const currentPlayerId = players[currentPlayerIndex]?.id
 
@@ -60,7 +59,6 @@ export function MonopolyScene() {
           <Token3D
             key={player.id}
             player={player}
-            visualTileId={visualPositions[player.id] ?? player.position}
             slotIndex={index}
             isCurrentTurn={player.id === currentPlayerId}
           />

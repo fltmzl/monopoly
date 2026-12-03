@@ -1,5 +1,23 @@
 import { create } from 'zustand'
+import type { Room } from '@colyseus/sdk'
 import { soundFX } from '../audio/soundEffects'
+import {
+  clearSavedReconnectInfo,
+  createOnlineRoom,
+  getSavedReconnectInfo,
+  joinOnlineRoom,
+  reconnectOnlineRoom,
+  saveReconnectInfo,
+  type SavedReconnectInfo,
+} from '../multiplayer/client'
+import type {
+  ChatMessage,
+  ClientJoinOptions,
+  RoomActionResultPayload,
+  RoomSeat,
+  RoomSnapshot,
+  RoomWelcomePayload,
+} from '../multiplayer/protocol'
 import {
   ensureRapierReady,
   simulateRapierDiceRoll,
@@ -8,7 +26,9 @@ import {
 import {
   BOARD_SIZE,
   BOARD_TILES,
+  DEFAULT_GAME_CONFIG,
   JAIL_TILE_ID,
+  PLAYER_COLORS,
   createInitialGameState,
   decideBotAction,
   gameReducer,
@@ -18,15 +38,30 @@ import type {
   ColorGroup,
   GameAction,
   GameCard,
+  GameConfig,
   GameEvent,
   GameState,
+  Player,
   PlayerSetupConfig,
   TokenShape,
 } from '../engine'
 
 export type ScreenMode = 'lobby' | 'playing'
+export type PlayMode = 'local' | 'online'
 export type CameraMode = 'iso' | 'action' | 'free'
 export type GraphicsQuality = 'low' | 'medium' | 'high'
+
+export function isPlayerControlledLocally(
+  playMode: PlayMode,
+  localPlayerId: string | null,
+  player: Player | null | undefined,
+): boolean {
+  if (!player || player.bankrupt) return false
+  if (playMode === 'online') {
+    return player.id === localPlayerId
+  }
+  return !player.isBot
+}
 
 export interface GameBanner {
   id: number
@@ -46,11 +81,17 @@ export interface PlayerEmote {
   text: string
 }
 
+export { PLAYER_COLORS }
+
 export const DEFAULT_PLAYER_PRESETS: PlayerSetupConfig[] = [
-  { id: 'p1', name: 'Kamu', isBot: false, color: '#ef4444', token: 'crown' },
-  { id: 'p2', name: 'Bot Baron', isBot: true, color: '#38bdf8', token: 'rocket' },
-  { id: 'p3', name: 'Bot Mina', isBot: true, color: '#22c55e', token: 'car' },
-  { id: 'p4', name: 'Bot Rex', isBot: true, color: '#f59e0b', token: 'hat' },
+  { id: 'p1', name: 'Kamu', isBot: false, color: PLAYER_COLORS[0], token: 'crown' },
+  { id: 'p2', name: 'Bot Baron', isBot: true, color: PLAYER_COLORS[1], token: 'rocket' },
+  { id: 'p3', name: 'Bot Mina', isBot: true, color: PLAYER_COLORS[2], token: 'car' },
+  { id: 'p4', name: 'Bot Rex', isBot: true, color: PLAYER_COLORS[3], token: 'hat' },
+  { id: 'p5', name: 'Bot Kira', isBot: true, color: PLAYER_COLORS[4], token: 'ship' },
+  { id: 'p6', name: 'Bot Zane', isBot: true, color: PLAYER_COLORS[5], token: 'plane' },
+  { id: 'p7', name: 'Bot Luna', isBot: true, color: PLAYER_COLORS[6], token: 'gem' },
+  { id: 'p8', name: 'Bot Bimo', isBot: true, color: PLAYER_COLORS[7], token: 'cat' },
 ]
 
 export const TOKEN_OPTIONS: { value: TokenShape; label: string }[] = [
@@ -58,9 +99,11 @@ export const TOKEN_OPTIONS: { value: TokenShape; label: string }[] = [
   { value: 'rocket', label: 'Roket' },
   { value: 'car', label: 'Mobil' },
   { value: 'hat', label: 'Topi' },
+  { value: 'ship', label: 'Kapal' },
+  { value: 'plane', label: 'Pesawat' },
+  { value: 'gem', label: 'Berlian' },
+  { value: 'cat', label: 'Kucing' },
 ]
-
-export const PLAYER_COLORS = ['#ef4444', '#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899']
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -288,6 +331,7 @@ function deriveEmotesFromEvents(events: GameEvent[]): Record<string, string> {
 
 interface GameStoreState {
   screen: ScreenMode
+  playMode: PlayMode
   game: GameState
   visualPositions: Record<string, number>
   isAnimating: boolean
@@ -314,7 +358,19 @@ interface GameStoreState {
   playerEmotes: Record<string, PlayerEmote>
   sessionToken: number
 
-  startGame: (setups: PlayerSetupConfig[]) => void
+  // Multiplayer Online (Colyseus)
+  onlineConnecting: boolean
+  onlineError: string | null
+  onlineRoomId: string | null
+  onlineHostSessionId: string | null
+  onlineSessionId: string | null
+  localPlayerId: string | null
+  onlineSeats: RoomSeat[]
+  onlineMaxPlayers: number
+  onlineGameConfig: GameConfig
+  chatMessages: ChatMessage[]
+
+  startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
   dispatchAction: (action: GameAction, options?: { rollPower?: number }) => Promise<void>
   setAnimationSpeed: (speed: 1 | 2) => void
@@ -332,6 +388,19 @@ interface GameStoreState {
   dismissDrawnCard: () => void
   clearBanner: () => void
 
+  // Multiplayer Online actions
+  createAndJoinOnlineRoom: (options: ClientJoinOptions) => Promise<void>
+  joinOnlineRoomByCode: (roomCode: string, options: ClientJoinOptions) => Promise<void>
+  attemptReconnectOnline: (tokenOrInfo: SavedReconnectInfo | string) => Promise<void>
+  leaveOnlineRoom: () => Promise<void>
+  updateOnlineProfile: (patch: { name?: string; color?: string; token?: TokenShape }) => void
+  toggleOnlineBotSeat: (seatIndex: number) => void
+  setOnlineMaxPlayers: (maxPlayers: number) => void
+  setOnlineGameConfig: (patch: Partial<GameConfig>) => void
+  startOnlineGame: () => void
+  sendChatMessage: (text: string, emote?: string) => void
+  clearOnlineError: () => void
+
   // Development-only helpers
   devSetCash: (playerId: string, cash: number) => void
   devTeleportToTile: (playerId: string, tileId: number, inJail?: boolean) => void
@@ -341,115 +410,42 @@ interface GameStoreState {
   devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
 }
 
-const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS)
+const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
 
 let bannerCounter = 1
 let popupCounter = 1
 let emoteCounter = 1
 
-export const useGameStore = create<GameStoreState>((set, get) => ({
-  screen: 'lobby',
-  game: initialGame,
-  visualPositions: buildVisualPositions(initialGame),
-  isAnimating: false,
-  isRollingDice: false,
-  rollNonce: 0,
-  lastRollPower: 0.45,
-  activeDiceSim: null,
-  displayDice: [3, 4],
-  animationSpeed: 1,
-  graphicsQuality: 'high',
-  cameraMode: 'iso',
-  cameraResetNonce: 0,
-  soundMuted: false,
-  bgmMuted: false,
-  settingsModalOpen: false,
-  selectedTileId: null,
-  hoveredTileId: null,
-  walletPlayerId: null,
-  tradeModalOpen: false,
-  drawnCardPopup: null,
-  pathTrailTileIds: [],
-  activeBanner: null,
-  cashPopups: [],
-  playerEmotes: {},
-  sessionToken: 1,
+let activeRoomInstance: Room | null = null
+let incomingQueuePromise: Promise<void> = Promise.resolve()
 
-  startGame: (setups) => {
-    const nextGame = createInitialGameState(setups)
-    if (!get().bgmMuted) {
-      soundFX.startBgm()
-    }
-    set((state) => ({
-      screen: 'playing',
-      game: nextGame,
-      visualPositions: buildVisualPositions(nextGame),
-      isAnimating: false,
-      isRollingDice: false,
-      displayDice: [1, 1],
-      selectedTileId: null,
-      hoveredTileId: null,
-      walletPlayerId: null,
-      tradeModalOpen: false,
-      drawnCardPopup: null,
-      activeDiceSim: null,
-      pathTrailTileIds: [],
-      cashPopups: [],
-      playerEmotes: {},
-      activeBanner: {
-        id: ++bannerCounter,
-        title: 'PERTANDINGAN DIMULAI!',
-        subtitle: `${nextGame.players[0].name} jalan duluan!`,
-        tone: 'gold',
-      },
-      sessionToken: state.sessionToken + 1,
-    }))
-  },
+export const useGameStore = create<GameStoreState>((set, get) => {
+  async function animateOutcome(
+    prevGame: GameState,
+    nextGame: GameState,
+    events: GameEvent[],
+    activeToken: number,
+    explicitRollPower?: number,
+    explicitRollSeed?: number,
+  ) {
+    const hasRoll = events.some((e) => e.type === 'DICE_ROLLED')
+    const moveEvents = events.filter((e) => e.type === 'TOKEN_MOVED')
+    const jailedEvent = events.find((e) => e.type === 'SENT_TO_JAIL')
 
-  returnToLobby: () => {
-    set((state) => ({
-      screen: 'lobby',
-      isAnimating: false,
-      isRollingDice: false,
-      activeBanner: null,
-      selectedTileId: null,
-      hoveredTileId: null,
-      walletPlayerId: null,
-      tradeModalOpen: false,
-      drawnCardPopup: null,
-      activeDiceSim: null,
-      pathTrailTileIds: [],
-      cashPopups: [],
-      playerEmotes: {},
-      sessionToken: state.sessionToken + 1,
-    }))
-  },
-
-  dispatchAction: async (action, options) => {
-    const state = get()
-    if (state.isAnimating) return
-
-    const prevGame = state.game
-    const result = gameReducer(prevGame, action)
-    if (result.state === prevGame && result.events.length === 0) return
-
-    const activeToken = state.sessionToken
-
-    if (action.type === 'ROLL_DICE') {
-      const diceEvent = result.events.find((e) => e.type === 'DICE_ROLLED')
-      const moveEvents = result.events.filter((e) => e.type === 'TOKEN_MOVED')
-      const actor = state.game.players.find((p) => p.id === action.playerId)
+    if (hasRoll) {
+      const diceEvent = events.find((e) => e.type === 'DICE_ROLLED')
+      const actor = prevGame.players.find((p) => p.id === diceEvent?.playerId)
       const rollPower = Math.max(
         0.2,
-        Math.min(1, options?.rollPower ?? (actor?.isBot ? 0.5 : 0.38)),
+        Math.min(1, explicitRollPower ?? (actor?.isBot ? 0.5 : 0.38)),
       )
       const nextNonce = get().rollNonce + 1
-      const targetDice: [number, number] = diceEvent ? diceEvent.dice : state.displayDice
+      const simSeed = explicitRollSeed ?? nextNonce
+      const targetDice: [number, number] = diceEvent ? diceEvent.dice : get().displayDice
 
-      // Run deterministic off-screen Rapier simulation (~1ms) so dice tumble & stop 100% naturally
       await ensureRapierReady()
       if (get().sessionToken !== activeToken) return
-      const sim = simulateRapierDiceRoll(targetDice, rollPower, nextNonce)
+      const sim = simulateRapierDiceRoll(targetDice, rollPower, simSeed)
 
       soundFX.playDiceRoll()
       set({
@@ -458,6 +454,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         rollNonce: nextNonce,
         lastRollPower: rollPower,
         activeDiceSim: sim,
+        drawnCardPopup: null,
         selectedTileId: null,
         pathTrailTileIds: [],
         displayDice: targetDice,
@@ -482,11 +479,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (diceEvent?.isDouble) {
         soundFX.playDouble()
       }
+    } else if (moveEvents.length > 0 || jailedEvent) {
+      set({
+        isAnimating: true,
+        selectedTileId: null,
+        pathTrailTileIds: [],
+      })
+    }
 
+    if (moveEvents.length > 0 || jailedEvent) {
       for (const moveEvent of moveEvents) {
-        const stepDelay = Math.round(165 / get().animationSpeed)
-        const dir = moveEvent.steps >= 0 ? 1 : -1
         const count = Math.abs(moveEvent.steps)
+        const baseStepMs = count > 12 ? 65 : 165
+        const stepDelay = Math.round(baseStepMs / get().animationSpeed)
+        const dir = moveEvent.steps >= 0 ? 1 : -1
         for (let step = 1; step <= count; step += 1) {
           if (get().sessionToken !== activeToken) return
           const intermediatePos =
@@ -503,7 +509,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         }
       }
 
-      const jailedEvent = result.events.find((e) => e.type === 'SENT_TO_JAIL')
       if (jailedEvent) {
         await sleep(Math.round(320 / get().animationSpeed))
         if (get().sessionToken !== activeToken) return
@@ -521,27 +526,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     // Sound triggers for committed outcome events
-    const builtEv = result.events.find(
+    const builtEv = events.find(
       (e): e is Extract<GameEvent, { type: 'HOUSE_BUILT' }> => e.type === 'HOUSE_BUILT',
     )
-    if (result.events.some((e) => e.type === 'GAME_WON')) {
+    if (events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
     } else if (builtEv) {
       soundFX.playBuildHouse(builtEv.level >= 5)
-    } else if (result.events.some((e) => e.type === 'CARD_DRAWN')) {
+    } else if (events.some((e) => e.type === 'CARD_DRAWN')) {
       soundFX.playCardDraw()
-    } else if (result.events.some((e) => e.type === 'AUCTION_BID')) {
+    } else if (events.some((e) => e.type === 'AUCTION_BID')) {
       soundFX.playAuctionBid()
-    } else if (result.events.some((e) => e.type === 'TRADE_REJECTED')) {
+    } else if (events.some((e) => e.type === 'TRADE_REJECTED')) {
       soundFX.playUiDeny()
     } else if (
-      result.events.some(
-        (e) => e.type === 'PROPERTY_BOUGHT' || e.type === 'TRADE_COMPLETED',
-      )
+      events.some((e) => e.type === 'PROPERTY_BOUGHT' || e.type === 'TRADE_COMPLETED')
     ) {
       soundFX.playBuyProperty()
     } else if (
-      result.events.some(
+      events.some(
         (e) =>
           e.type === 'RENT_PAID' ||
           e.type === 'TAX_PAID' ||
@@ -551,7 +554,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     ) {
       soundFX.playCoinLoss()
     } else if (
-      result.events.some(
+      events.some(
         (e) =>
           e.type === 'PASSED_GO' ||
           e.type === 'FREED_FROM_JAIL' ||
@@ -561,24 +564,28 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     ) {
       soundFX.playCoinGain()
     } else {
-      const adj = result.events.find((e) => e.type === 'CASH_ADJUSTED')
+      const adj = events.find((e) => e.type === 'CASH_ADJUSTED')
       if (adj) {
         if (adj.delta >= 0) soundFX.playCoinGain()
         else soundFX.playCoinLoss()
       }
     }
 
-    const humanCardDrawn = result.events.find(
+    const mode = get().playMode
+    const humanCardDrawn = events.find(
       (e): e is Extract<GameEvent, { type: 'CARD_DRAWN' }> => {
         if (e.type !== 'CARD_DRAWN') return false
-        const drawer = result.state.players.find((p) => p.id === e.playerId)
+        if (mode === 'online') {
+          // Show drawn Chance / Community Chest card to everyone in the online room
+          return true
+        }
+        const drawer = nextGame.players.find((p) => p.id === e.playerId)
         return Boolean(drawer && !drawer.isBot)
       },
     )
 
-    // Compute per-player cash deltas for floating popups
     const newPopups: CashPopup[] = []
-    for (const nextP of result.state.players) {
+    for (const nextP of nextGame.players) {
       const oldP = prevGame.players.find((p) => p.id === nextP.id)
       if (oldP && nextP.cash !== oldP.cash) {
         newPopups.push({
@@ -589,8 +596,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     }
 
-    // Compute emotes for affected players
-    const emoteMap = deriveEmotesFromEvents(result.events)
+    const emoteMap = deriveEmotesFromEvents(events)
     const nextEmotes: Record<string, PlayerEmote> = { ...get().playerEmotes }
     const createdEmoteIds: Record<string, number> = {}
     for (const [playerId, text] of Object.entries(emoteMap)) {
@@ -599,11 +605,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       createdEmoteIds[playerId] = id
     }
 
-    const bannerData = pickBannerFromEvents(result.events, result.state)
+    const bannerData = pickBannerFromEvents(events, nextGame)
 
     set((curr) => ({
-      game: result.state,
-      visualPositions: buildVisualPositions(result.state),
+      game: nextGame,
+      visualPositions: buildVisualPositions(nextGame),
       isAnimating: false,
       isRollingDice: false,
       drawnCardPopup: humanCardDrawn
@@ -644,7 +650,380 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         })
       }, 2400)
     }
-  },
+  }
+
+  function bindRoomListeners(room: Room, playerName: string, resumeKey?: string) {
+    activeRoomInstance = room
+    saveReconnectInfo(room, playerName, resumeKey)
+
+    room.onMessage<RoomWelcomePayload>('welcome', (payload) => {
+      set({
+        onlineRoomId: payload.roomId,
+        onlineSessionId: payload.sessionId,
+        localPlayerId: payload.playerId,
+        onlineConnecting: false,
+        onlineError: null,
+      })
+    })
+
+    room.onMessage<RoomSnapshot>('room_snapshot', (snapshot) => {
+      const prevScreen = get().screen
+      const isPlayingNow = snapshot.status === 'playing' && snapshot.game !== null
+
+      if (isPlayingNow && snapshot.game && !get().bgmMuted) {
+        soundFX.startBgm()
+      }
+
+      set((curr) => ({
+        playMode: 'online',
+        screen: isPlayingNow ? 'playing' : 'lobby',
+        onlineRoomId: snapshot.roomId,
+        onlineHostSessionId: snapshot.hostSessionId,
+        onlineMaxPlayers: snapshot.maxPlayers,
+        onlineGameConfig: snapshot.config ?? curr.onlineGameConfig,
+        onlineSeats: snapshot.seats,
+        chatMessages: snapshot.chatMessages,
+        game: snapshot.game ?? curr.game,
+        visualPositions: snapshot.game
+          ? buildVisualPositions(snapshot.game)
+          : curr.visualPositions,
+        activeBanner:
+          prevScreen === 'lobby' && isPlayingNow && snapshot.game
+            ? {
+                id: ++bannerCounter,
+                title: 'MATCH ONLINE DIMULAI!',
+                subtitle: `${snapshot.game.players[0]?.name ?? 'Pemain'} jalan duluan!`,
+                tone: 'gold',
+              }
+            : curr.activeBanner,
+      }))
+    })
+
+    room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
+      const token = get().sessionToken
+      incomingQueuePromise = incomingQueuePromise.then(async () => {
+        if (get().sessionToken !== token || get().playMode !== 'online') return
+        const prevGame = get().game
+        await animateOutcome(
+          prevGame,
+          payload.state,
+          payload.events,
+          token,
+          payload.rollPower,
+          payload.seq,
+        )
+      })
+    })
+
+    room.onMessage<ChatMessage>('chat_message', (msg) => {
+      set((curr) => ({
+        chatMessages: [...curr.chatMessages.slice(-49), msg],
+      }))
+
+      if (msg.emote) {
+        const eid = ++emoteCounter
+        set((curr) => ({
+          playerEmotes: {
+            ...curr.playerEmotes,
+            [msg.playerId]: { id: eid, text: msg.emote! },
+          },
+        }))
+        setTimeout(() => {
+          set((curr) => {
+            if (curr.playerEmotes[msg.playerId]?.id !== eid) return curr
+            const next = { ...curr.playerEmotes }
+            delete next[msg.playerId]
+            return { playerEmotes: next }
+          })
+        }, 2400)
+      }
+    })
+
+    room.onLeave((code) => {
+      if (activeRoomInstance !== room) return
+      activeRoomInstance = null
+      if (code === 4000) {
+        clearSavedReconnectInfo()
+      } else {
+        const saved = getSavedReconnectInfo()
+        set({
+          onlineError: 'Koneksi ke server terputus. Mencoba menyambung ulang...',
+        })
+        if (saved && get().playMode === 'online') {
+          setTimeout(() => {
+            if (!activeRoomInstance && get().playMode === 'online' && !get().onlineConnecting) {
+              void get().attemptReconnectOnline(saved)
+            }
+          }, 700)
+        }
+      }
+    })
+
+    room.send('request_sync')
+  }
+
+  return {
+    screen: 'lobby',
+    playMode: 'local',
+    game: initialGame,
+    visualPositions: buildVisualPositions(initialGame),
+    isAnimating: false,
+    isRollingDice: false,
+    rollNonce: 0,
+    lastRollPower: 0.45,
+    activeDiceSim: null,
+    displayDice: [3, 4],
+    animationSpeed: 1,
+    graphicsQuality: 'high',
+    cameraMode: 'iso',
+    cameraResetNonce: 0,
+    soundMuted: false,
+    bgmMuted: false,
+    settingsModalOpen: false,
+    selectedTileId: null,
+    hoveredTileId: null,
+    walletPlayerId: null,
+    tradeModalOpen: false,
+    drawnCardPopup: null,
+    pathTrailTileIds: [],
+    activeBanner: null,
+    cashPopups: [],
+    playerEmotes: {},
+    sessionToken: 1,
+
+    onlineConnecting: false,
+    onlineError: null,
+    onlineRoomId: null,
+    onlineHostSessionId: null,
+    onlineSessionId: null,
+    localPlayerId: null,
+    onlineSeats: [],
+    onlineMaxPlayers: 4,
+    onlineGameConfig: { ...DEFAULT_GAME_CONFIG },
+    chatMessages: [],
+
+    startGame: (setups, config) => {
+      if (activeRoomInstance) {
+        void activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      clearSavedReconnectInfo()
+      const nextGame = createInitialGameState(setups, { config })
+      if (!get().bgmMuted) {
+        soundFX.startBgm()
+      }
+      set((state) => ({
+        screen: 'playing',
+        playMode: 'local',
+        onlineRoomId: null,
+        onlineHostSessionId: null,
+        onlineSessionId: null,
+        localPlayerId: null,
+        onlineSeats: [],
+        chatMessages: [],
+        game: nextGame,
+        visualPositions: buildVisualPositions(nextGame),
+        isAnimating: false,
+        isRollingDice: false,
+        displayDice: [1, 1],
+        selectedTileId: null,
+        hoveredTileId: null,
+        walletPlayerId: null,
+        tradeModalOpen: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+        cashPopups: [],
+        playerEmotes: {},
+        activeBanner: {
+          id: ++bannerCounter,
+          title: 'PERTANDINGAN DIMULAI!',
+          subtitle: `${nextGame.players[0].name} jalan duluan!`,
+          tone: 'gold',
+        },
+        sessionToken: state.sessionToken + 1,
+      }))
+    },
+
+    returnToLobby: () => {
+      if (activeRoomInstance) {
+        void activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      clearSavedReconnectInfo()
+      set((state) => ({
+        screen: 'lobby',
+        playMode: 'local',
+        onlineRoomId: null,
+        onlineHostSessionId: null,
+        onlineSessionId: null,
+        localPlayerId: null,
+        onlineSeats: [],
+        chatMessages: [],
+        isAnimating: false,
+        isRollingDice: false,
+        activeBanner: null,
+        selectedTileId: null,
+        hoveredTileId: null,
+        walletPlayerId: null,
+        tradeModalOpen: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+        cashPopups: [],
+        playerEmotes: {},
+        sessionToken: state.sessionToken + 1,
+      }))
+    },
+
+    dispatchAction: async (action, options) => {
+      const state = get()
+      if (state.isAnimating) return
+
+      if (state.playMode === 'online') {
+        if (activeRoomInstance) {
+          activeRoomInstance.send('game_action', {
+            action,
+            rollPower: options?.rollPower,
+          })
+        }
+        return
+      }
+
+      const prevGame = state.game
+      const result = gameReducer(prevGame, action)
+      if (result.state === prevGame && result.events.length === 0) return
+
+      await animateOutcome(
+        prevGame,
+        result.state,
+        result.events,
+        state.sessionToken,
+        options?.rollPower,
+      )
+    },
+
+    createAndJoinOnlineRoom: async (options) => {
+      if (activeRoomInstance) {
+        await activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      set({ onlineConnecting: true, onlineError: null })
+      try {
+        const { room, resumeKey } = await createOnlineRoom(options)
+        set((s) => ({
+          playMode: 'online',
+          onlineSessionId: room.sessionId,
+          onlineRoomId: room.roomId,
+          sessionToken: s.sessionToken + 1,
+        }))
+        bindRoomListeners(room, options.name ?? 'Host', resumeKey)
+      } catch (err) {
+        set({
+          onlineConnecting: false,
+          onlineError:
+            err instanceof Error
+              ? err.message
+              : 'Gagal terhubung ke server Colyseus (pastikan npm run server aktif).',
+        })
+      }
+    },
+
+    joinOnlineRoomByCode: async (roomCode, options) => {
+      if (activeRoomInstance) {
+        await activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      set({ onlineConnecting: true, onlineError: null })
+      try {
+        const { room, resumeKey } = await joinOnlineRoom(roomCode, options)
+        set((s) => ({
+          playMode: 'online',
+          onlineSessionId: room.sessionId,
+          onlineRoomId: room.roomId,
+          sessionToken: s.sessionToken + 1,
+        }))
+        bindRoomListeners(room, options.name ?? 'Pemain', resumeKey)
+      } catch (err) {
+        set({
+          onlineConnecting: false,
+          onlineError:
+            err instanceof Error
+              ? `Gagal masuk room: ${err.message}`
+              : 'Kode room tidak ditemukan atau penuh.',
+        })
+      }
+    },
+
+    attemptReconnectOnline: async (tokenOrInfo) => {
+      if (activeRoomInstance) {
+        await activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      set({ onlineConnecting: true, onlineError: null })
+      try {
+        const { room, playerName, resumeKey } = await reconnectOnlineRoom(tokenOrInfo)
+        set((s) => ({
+          playMode: 'online',
+          onlineSessionId: room.sessionId,
+          onlineRoomId: room.roomId,
+          sessionToken: s.sessionToken + 1,
+        }))
+        bindRoomListeners(room, playerName, resumeKey)
+      } catch {
+        clearSavedReconnectInfo()
+        set({
+          onlineConnecting: false,
+          onlineError: 'Sesi reconnect sudah habis atau room sudah ditutup.',
+        })
+      }
+    },
+
+    leaveOnlineRoom: async () => {
+      if (activeRoomInstance) {
+        await activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      clearSavedReconnectInfo()
+      set((s) => ({
+        screen: 'lobby',
+        playMode: 'local',
+        onlineConnecting: false,
+        onlineRoomId: null,
+        onlineHostSessionId: null,
+        onlineSessionId: null,
+        localPlayerId: null,
+        onlineSeats: [],
+        chatMessages: [],
+        sessionToken: s.sessionToken + 1,
+      }))
+    },
+
+    updateOnlineProfile: (patch) => {
+      activeRoomInstance?.send('update_profile', patch)
+    },
+
+    toggleOnlineBotSeat: (seatIndex) => {
+      activeRoomInstance?.send('toggle_bot_seat', { seatIndex })
+    },
+
+    setOnlineMaxPlayers: (maxPlayers) => {
+      activeRoomInstance?.send('set_max_players', { maxPlayers })
+    },
+
+    setOnlineGameConfig: (patch) => {
+      activeRoomInstance?.send('set_game_config', patch)
+    },
+
+    startOnlineGame: () => {
+      activeRoomInstance?.send('start_game')
+    },
+
+    sendChatMessage: (text, emote) => {
+      activeRoomInstance?.send('chat', { text, emote })
+    },
+
+    clearOnlineError: () => set({ onlineError: null }),
 
   setAnimationSpeed: (speed) => set({ animationSpeed: speed }),
   setGraphicsQuality: (quality) => set({ graphicsQuality: quality }),
@@ -813,7 +1192,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         },
       }
     }),
-}))
+  }
+})
 
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   ;(window as unknown as { __POLYVILLE_STORE__?: typeof useGameStore }).__POLYVILLE_STORE__ =

@@ -4,9 +4,11 @@ import {
   ArrowLeftRight,
   Bot,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Dices,
   FastForward,
   Flame,
@@ -16,11 +18,13 @@ import {
   RotateCcw,
   ScrollText,
   Settings,
+  User,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react'
-import { JAIL_BAIL_COST, getTileById } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import { getTileById } from '../engine'
+import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
 
 function DieBadge({ value }: { value: number }) {
@@ -187,7 +191,12 @@ function ChargeRollButton({
 }
 
 export function TopControls() {
+  const [copiedRoom, setCopiedRoom] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
+  const freeParkingJackpot = useGameStore((s) => s.game.config.freeParkingJackpot)
+  const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
+  const playMode = useGameStore((s) => s.playMode)
+  const onlineRoomId = useGameStore((s) => s.onlineRoomId)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const setAnimationSpeed = useGameStore((s) => s.setAnimationSpeed)
   const cameraMode = useGameStore((s) => s.cameraMode)
@@ -197,6 +206,7 @@ export function TopControls() {
   const toggleSound = useGameStore((s) => s.toggleSound)
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
+  const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
 
   const cameraLabel =
     cameraMode === 'iso'
@@ -205,14 +215,46 @@ export function TopControls() {
         ? 'KAMERA AKSI'
         : 'KAMERA BEBAS'
 
+  const handleCopyCode = () => {
+    if (!onlineRoomId) return
+    void navigator.clipboard?.writeText(onlineRoomId)
+    setCopiedRoom(true)
+    setTimeout(() => setCopiedRoom(false), 1600)
+  }
+
   return (
     <div className="pointer-events-none fixed top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 sm:top-4 sm:right-4">
+      {playMode === 'online' && onlineRoomId && (
+        <GamePillButton
+          tone="emerald"
+          title="Salin kode room untuk mengajak teman"
+          onClick={handleCopyCode}
+        >
+          <Wifi className="h-3.5 w-3.5 text-emerald-300" />
+          <span>ROOM: {onlineRoomId}</span>
+          {copiedRoom ? (
+            <Check className="h-3.5 w-3.5 text-emerald-200" />
+          ) : (
+            <Copy className="h-3 w-3 opacity-75" />
+          )}
+        </GamePillButton>
+      )}
+
       <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-amber-300">
         <span>PUTARAN</span>
         <GameBadge tone="gold" className="rounded-lg px-1.5 py-0.5 text-xs">
           #{turnNumber}
         </GameBadge>
       </GamePanel>
+
+      {freeParkingJackpot && (
+        <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-emerald-300">
+          <span title="Akumulasi Jackpot di Petak Transit Bebas">🅿️ POT</span>
+          <GameBadge tone="emerald" className="rounded-lg px-1.5 py-0.5 text-xs">
+            ${freeParkingPot.toLocaleString()}
+          </GameBadge>
+        </GamePanel>
+      )}
 
       <GamePillButton
         tone="amber"
@@ -266,12 +308,18 @@ export function TopControls() {
 
       <GamePillButton
         tone="rose"
-        title="Kembali ke lobi"
-        onClick={returnToLobby}
+        title={playMode === 'online' ? 'Keluar dari room online' : 'Kembali ke lobi'}
+        onClick={() => {
+          if (playMode === 'online') {
+            void leaveOnlineRoom()
+          } else {
+            returnToLobby()
+          }
+        }}
         className="px-2.5 text-rose-200"
       >
         <Home className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">LOBI</span>
+        <span className="hidden sm:inline">{playMode === 'online' ? 'KELUAR' : 'LOBI'}</span>
       </GamePillButton>
     </div>
   )
@@ -280,13 +328,15 @@ export function TopControls() {
 export function ActionDeck() {
   const [logExpanded, setLogExpanded] = useState(false)
   const game = useGameStore((s) => s.game)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const displayDice = useGameStore((s) => s.displayDice)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
-  const isHumanTurn = currentPlayer && !currentPlayer.isBot && !currentPlayer.bankrupt
+  const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
   const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
 
@@ -357,8 +407,16 @@ export function ActionDeck() {
         <div className="pointer-events-auto">
           {game.phase === 'game_over' ? null : !isHumanTurn ? (
             <GamePanel className="flex items-center gap-2 rounded-2xl border-sky-400/50 px-5 py-3 font-display text-sm font-bold text-sky-200">
-              <Bot className="h-5 w-5 animate-bounce text-sky-400" />
-              <span>{currentPlayer?.name} sedang bermain...</span>
+              {currentPlayer?.isBot ? (
+                <Bot className="h-5 w-5 animate-bounce text-sky-400" />
+              ) : (
+                <User className="h-5 w-5 animate-pulse text-emerald-300" />
+              )}
+              <span>
+                {currentPlayer?.isBot
+                  ? `${currentPlayer.name} sedang bermain...`
+                  : `Menunggu giliran ${currentPlayer?.name ?? 'pemain'}...`}
+              </span>
             </GamePanel>
           ) : game.phase === 'awaiting_roll' ? (
             <div className="flex flex-wrap items-end justify-end gap-2">
@@ -390,13 +448,13 @@ export function ActionDeck() {
                 <GameButton
                   size="lg"
                   variant="blue"
-                  disabled={isAnimating || currentPlayer.cash < JAIL_BAIL_COST}
+                  disabled={isAnimating || currentPlayer.cash < game.config.jailBailCost}
                   onClick={() =>
                     dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })
                   }
                 >
                   <LockOpen className="h-5 w-5" />
-                  BAYAR DENDA ${JAIL_BAIL_COST}
+                  BAYAR DENDA ${game.config.jailBailCost}
                 </GameButton>
               )}
               <ChargeRollButton
@@ -441,7 +499,11 @@ export function ActionDeck() {
             </div>
           ) : (
             <GamePanel className="rounded-2xl border-amber-300/60 px-4 py-2.5 font-display text-sm font-bold text-amber-200">
-              Pilih Beli atau Lewati...
+              {game.phase === 'awaiting_free_parking'
+                ? 'Pilih aksi Transit Bebas...'
+                : game.phase === 'awaiting_auction'
+                  ? 'Lelang sedang berlangsung...'
+                  : 'Pilih Beli atau Lewati...'}
             </GamePanel>
           )}
         </div>

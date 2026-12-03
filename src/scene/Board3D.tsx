@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
@@ -710,7 +710,7 @@ interface TileMeshProps {
   onHoverChange: (tileId: number | null) => void
 }
 
-function TileMesh({
+const TileMesh = memo(function TileMesh({
   tile,
   ownerColor,
   houseLevel = 0,
@@ -1014,9 +1014,9 @@ function TileMesh({
       </group>
     </group>
   )
-}
+})
 
-export function Board3D() {
+export const Board3D = memo(function Board3D() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
@@ -1152,4 +1152,4 @@ export function Board3D() {
       })}
     </group>
   )
-}
+})

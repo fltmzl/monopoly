@@ -76,10 +76,14 @@ export const TILE_TRANSFORMS: TileTransform[] = Array.from({ length: 40 }, (_, i
 })
 
 const SLOT_OFFSETS: [number, number][] = [
-  [-0.24, -0.22],
-  [0.24, -0.22],
-  [-0.24, 0.24],
-  [0.24, 0.24],
+  [-0.3, -0.26],
+  [0.0, -0.28],
+  [0.3, -0.26],
+  [-0.32, 0.0],
+  [0.32, 0.0],
+  [-0.3, 0.26],
+  [0.0, 0.28],
+  [0.3, 0.26],
 ]
 
 export function getTokenWorldTarget(tileId: number, slotIndex: number): [number, number] {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   GO_SALARY,
+  PLAYER_COLORS,
   STARTING_CASH,
   calculateTileRent,
   createInitialGameState,
@@ -359,5 +360,97 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(g1.state.houses[1]).toBe(1)
     expect(g1.state.houses[3]).toBe(1)
     expect(g1.state.players[0].cash).toBe(STARTING_CASH - 100)
+  })
+
+  it('respects custom GameConfig rules (startingCash, doubleGoBonus, jailBail, no-auction, freeParkingJackpot)', () => {
+    const initial = createInitialGameState(PLAYERS, {
+      shuffleDecks: false,
+      config: {
+        startingCash: 2500,
+        goSalary: 300,
+        jailBailCost: 100,
+        auctionEnabled: false,
+        doubleGoBonus: true,
+        freeParkingJackpot: true,
+      },
+    })
+    expect(initial.players[0].cash).toBe(2500)
+    expect(initial.players[1].cash).toBe(2500)
+
+    // 1. Landing directly on GO awards 2x goSalary (600)
+    const beforeGo = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 36 } : p)),
+    }
+    const onGo = gameReducer(beforeGo, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    expect(onGo.state.players[0].position).toBe(0)
+    expect(onGo.state.players[0].cash).toBe(2500 + 600)
+
+    // 2. Skip property with auctionEnabled: false skips straight to end_turn without auction
+    const onProp = gameReducer(initial, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
+    const skipped = gameReducer(onProp.state, { type: 'SKIP_PROPERTY', playerId: 'p1', tileId: 3 })
+    expect(skipped.state.phase).toBe('awaiting_end_turn')
+    expect(skipped.state.auction).toBeNull()
+
+    // 3. Tax feeds Free Parking Pot and landing on Free Parking (#20) opens 2 choices
+    const taxRoll = gameReducer(initial, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    expect(taxRoll.state.freeParkingPot).toBe(200)
+    const beforeParking = {
+      ...taxRoll.state,
+      phase: 'awaiting_roll' as const,
+      currentPlayerIndex: 1,
+      players: taxRoll.state.players.map((p, i) => (i === 1 ? { ...p, position: 16 } : p)),
+    }
+    const landedParking = gameReducer(beforeParking, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(landedParking.state.phase).toBe('awaiting_free_parking')
+
+    // Option A: Take accumulated pot
+    const tookPot = gameReducer(landedParking.state, {
+      type: 'FREE_PARKING_TAKE_POT',
+      playerId: 'p2',
+    })
+    expect(tookPot.state.freeParkingPot).toBe(0)
+    expect(tookPot.state.players[1].cash).toBe(2500 + 200)
+    expect(tookPot.state.phase).toBe('awaiting_end_turn')
+
+    // Option B: Teleport from Free Parking to unowned tile #3 (passes GO -> collects $300 + prompts buy)
+    const teleported = gameReducer(landedParking.state, {
+      type: 'FREE_PARKING_TELEPORT',
+      playerId: 'p2',
+      targetTileId: 3,
+    })
+    expect(teleported.state.players[1].position).toBe(3)
+    expect(teleported.state.players[1].cash).toBe(2500 + 300)
+    expect(teleported.state.phase).toBe('awaiting_decision')
+    expect(teleported.state.pendingPropertyTileId).toBe(3)
+
+    // 4. Custom jailBailCost (100)
+    const inJail = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 10, inJail: true } : p)),
+    }
+    const bailed = gameReducer(inJail, { type: 'PAY_JAIL_BAIL', playerId: 'p1' })
+    expect(bailed.state.players[0].cash).toBe(2500 - 100)
+    expect(bailed.state.players[0].inJail).toBe(false)
+  })
+
+  it('supports up to 8 players and forces distinct colors across all players', () => {
+    expect(PLAYER_COLORS.length).toBeGreaterThanOrEqual(12)
+    const eightPlayersSameColor: PlayerSetupConfig[] = Array.from({ length: 8 }, (_, idx) => ({
+      id: `p${idx + 1}`,
+      name: `Player ${idx + 1}`,
+      isBot: idx > 0,
+      color: '#ef4444', // Intentionally duplicated
+      token: 'crown',
+    }))
+
+    const state = createInitialGameState(eightPlayersSameColor)
+    expect(state.players).toHaveLength(8)
+    const uniqueColors = new Set(state.players.map((p) => p.color.toLowerCase()))
+    expect(uniqueColors.size).toBe(8)
   })
 })

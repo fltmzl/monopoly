@@ -8,25 +8,25 @@ import {
   ownsFullColorGroup,
 } from '../../engine'
 import type { Tile } from '../../engine'
-import { useGameStore } from '../../store/gameStore'
+import { isPlayerControlledLocally, useGameStore } from '../../store/gameStore'
 import { GameButton } from './GameButton'
 
 /**
- * Renders Build (single or whole color group) / Sell House & Mortgage controls when the active human player owns the tile.
+ * Renders Build (single or whole color group) / Sell House & Mortgage controls when the active locally-controlled player owns the tile.
  */
 export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const game = useGameStore((s) => s.game)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const canManage = Boolean(
     !isAnimating &&
-      currentPlayer &&
-      !currentPlayer.isBot &&
-      !currentPlayer.bankrupt &&
+      isPlayerControlledLocally(playMode, localPlayerId, currentPlayer) &&
       (game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn') &&
-      game.owners[tile.id] === currentPlayer.id,
+      game.owners[tile.id] === currentPlayer?.id,
   )
 
   if (!canManage || !currentPlayer) return null

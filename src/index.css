@@ -34,6 +34,45 @@
   }
 }
 
+/* Custom arcade dark-navy & amber scrollbar for all scrollable panels */
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  margin-block: 10px;
+  border-radius: 9999px;
+  background: rgba(9, 15, 29, 0.55);
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  border: 1.5px solid rgba(15, 23, 42, 0.8);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.65) 0%, rgba(217, 119, 6, 0.65) 100%);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(253, 224, 71, 0.9) 0%, rgba(245, 158, 11, 0.9) 100%);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(245, 158, 11, 0.65) rgba(9, 15, 29, 0.5);
+  }
+}
+
 /* Tactile arcade game text shadow & chunky button feel (CoC / Let's Get Rich style) */
 .game-text-shadow {
   text-shadow:

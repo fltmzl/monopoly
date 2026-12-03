@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { RoundedBox } from '@react-three/drei'
 import { getBoardAOShadowTexture, getFeltMatTexture, getWoodTableTexture } from './boardTextures'
 
@@ -108,7 +108,7 @@ function MiniGlobe({ position }: { position: [number, number, number] }) {
   )
 }
 
-export function TableEnvironment3D() {
+export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
   const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
@@ -144,4 +144,4 @@ export function TableEnvironment3D() {
       <BanknoteStack position={[5.2, -0.18, 7.6]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
     </group>
   )
-}
+})
