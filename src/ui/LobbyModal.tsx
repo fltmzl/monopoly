@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bot,
   Check,
@@ -6,11 +6,15 @@ import {
   Crown,
   Dices,
   DoorOpen,
+  Download,
   Loader2,
   Play,
   RefreshCw,
+  Save,
   Sparkles,
+  Trash2,
   Trophy,
+  Upload,
   User,
   Users,
   Wifi,
@@ -23,7 +27,11 @@ import {
   type GameConfig,
   type PlayerSetupConfig,
 } from '../engine'
-import { clearSavedReconnectInfo, getSavedReconnectInfo } from '../multiplayer/client'
+import {
+  clearSavedReconnectInfo,
+  fetchSavedSessionPayload,
+  getSavedReconnectInfo,
+} from '../multiplayer/client'
 import {
   DEFAULT_PLAYER_PRESETS,
   PLAYER_COLORS,
@@ -98,6 +106,12 @@ export function LobbyModal() {
   const onlineSeats = useGameStore((s) => s.onlineSeats)
   const onlineMaxPlayers = useGameStore((s) => s.onlineMaxPlayers)
   const onlineGameConfig = useGameStore((s) => s.onlineGameConfig)
+  const onlineIsResumedRoom = useGameStore((s) => s.onlineIsResumedRoom)
+  const onlineSavedSeatBindings = useGameStore((s) => s.onlineSavedSeatBindings)
+  const onlinePendingClaimants = useGameStore((s) => s.onlinePendingClaimants)
+  const savedSessions = useGameStore((s) => s.savedSessions)
+  const savedSessionsLoading = useGameStore((s) => s.savedSessionsLoading)
+  const gameTurnNumber = useGameStore((s) => s.game.turnNumber)
 
   const createAndJoinOnlineRoom = useGameStore((s) => s.createAndJoinOnlineRoom)
   const joinOnlineRoomByCode = useGameStore((s) => s.joinOnlineRoomByCode)
@@ -109,6 +123,16 @@ export function LobbyModal() {
   const setOnlineGameConfig = useGameStore((s) => s.setOnlineGameConfig)
   const startOnlineGame = useGameStore((s) => s.startOnlineGame)
   const clearOnlineError = useGameStore((s) => s.clearOnlineError)
+  const refreshSavedSessions = useGameStore((s) => s.refreshSavedSessions)
+  const importSavedSession = useGameStore((s) => s.importSavedSession)
+  const deleteSavedSessionById = useGameStore((s) => s.deleteSavedSessionById)
+  const createResumedOnlineRoom = useGameStore((s) => s.createResumedOnlineRoom)
+  const claimSavedSeat = useGameStore((s) => s.claimSavedSeat)
+  const releaseSavedSeat = useGameStore((s) => s.releaseSavedSeat)
+  const resumeOnlineMatch = useGameStore((s) => s.resumeOnlineMatch)
+
+  const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const [downloadingSaveId, setDownloadingSaveId] = useState<string | null>(null)
 
   const [tab, setTab] = useState<LobbyTab>(() => (getSavedReconnectInfo() ? 'online' : 'local'))
   const [playerCount, setPlayerCount] = useState<number>(4)
@@ -158,6 +182,45 @@ export function LobbyModal() {
       setTab('online')
     }
   }, [onlineConnecting, onlineError])
+
+  useEffect(() => {
+    if (screen === 'lobby' && tab === 'online' && !onlineRoomId) {
+      void refreshSavedSessions()
+    }
+  }, [screen, tab, onlineRoomId, refreshSavedSessions])
+
+  const handleDownloadSave = async (saveId: string) => {
+    setDownloadingSaveId(saveId)
+    try {
+      const payload = await fetchSavedSessionPayload(saveId)
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `polyville-${saveId}.json`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      // ignore; user sees empty if unreachable
+    } finally {
+      setDownloadingSaveId(null)
+    }
+  }
+
+  const handleUploadSaveFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await file.text()
+      const json = JSON.parse(text) as unknown
+      await importSavedSession(json)
+    } catch {
+      // handled cleanly by store onlineError if invalid JSON
+    }
+  }
 
   useEffect(() => {
     if (!onlineRoomId || !localPlayerId) return
@@ -568,6 +631,150 @@ export function LobbyModal() {
                 </GameButton>
               </div>
             </form>
+
+            {/* Saved Sessions Card (Pause & Resume Tomorrow) */}
+            <div className="space-y-2.5 rounded-2xl border border-amber-400/35 bg-slate-900/80 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-amber-300">
+                    <Save className="h-4 w-4" />
+                    <span>Sesi Tersimpan (Lanjut Lain Hari)</span>
+                  </div>
+                  <div className="text-[10px] font-semibold text-slate-400">
+                    Otomatis tersimpan tiap aksi, saat Host tekan Simpan &amp; Jeda, atau ketika semua pemain keluar.
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={uploadInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={(e) => void handleUploadSaveFile(e)}
+                    className="hidden"
+                  />
+                  <GamePillButton
+                    tone="sky"
+                    title="Upload file JSON backup sesi"
+                    onClick={() => uploadInputRef.current?.click()}
+                    className="rounded-xl px-2.5 py-1 text-[11px]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload JSON
+                  </GamePillButton>
+                  <GamePillButton
+                    tone="slate"
+                    title="Segarkan daftar sesi tersimpan"
+                    onClick={() => void refreshSavedSessions()}
+                    className="rounded-xl px-2 py-1 text-[11px]"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${savedSessionsLoading ? 'animate-spin' : ''}`} />
+                  </GamePillButton>
+                </div>
+              </div>
+
+              {savedSessionsLoading && savedSessions.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-xs font-bold text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Memuat sesi tersimpan...
+                </div>
+              ) : savedSessions.length === 0 ? (
+                <div className="rounded-xl border border-white/10 bg-slate-950/50 px-3 py-2.5 text-center text-[11px] font-semibold text-slate-400">
+                  Belum ada sesi online tersimpan di server.
+                </div>
+              ) : (
+                <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                  {savedSessions.map((save) => (
+                    <div
+                      key={save.saveId}
+                      className="rounded-xl border border-white/15 bg-slate-950/75 p-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-extrabold text-amber-300">
+                              #{save.roomCodeOrigin}
+                            </span>
+                            <GameBadge tone="sky">Putaran #{save.turnNumber}</GameBadge>
+                            <GameBadge
+                              tone={
+                                save.pauseReason === 'manual_host'
+                                  ? 'emerald'
+                                  : save.pauseReason === 'all_disconnected'
+                                    ? 'amber'
+                                    : 'dark'
+                              }
+                            >
+                              {save.pauseReason === 'manual_host'
+                                ? 'Dijeda Host'
+                                : save.pauseReason === 'all_disconnected'
+                                  ? 'Auto-Jeda'
+                                  : 'Auto-Save'}
+                            </GameBadge>
+                          </div>
+                          <div className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                            Terakhir: {new Date(save.updatedAt).toLocaleString('id-ID')}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <GameButton
+                            variant="gold"
+                            size="sm"
+                            disabled={onlineConnecting}
+                            onClick={() =>
+                              void createResumedOnlineRoom(save.saveId, {
+                                name: onlineName.trim() || 'Host',
+                                color: onlineColor,
+                                token: onlineToken,
+                              })
+                            }
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            LANJUTKAN
+                          </GameButton>
+                          <button
+                            type="button"
+                            title="Download backup JSON"
+                            disabled={downloadingSaveId === save.saveId}
+                            onClick={() => void handleDownloadSave(save.saveId)}
+                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-sky-300 transition hover:bg-slate-700 disabled:opacity-50"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Hapus sesi tersimpan"
+                            onClick={() => void deleteSavedSessionById(save.saveId)}
+                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-rose-300 transition hover:bg-rose-950"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {save.players.map((p) => (
+                          <span
+                            key={p.playerId}
+                            className={`inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${
+                              p.bankrupt ? 'text-slate-500 line-through' : 'text-slate-200'
+                            }`}
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: p.color }}
+                            />
+                            {p.name}
+                            <span className="text-amber-300">${p.cash}</span>
+                            <span className="text-sky-300">🏠{p.propertyCount}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -608,39 +815,68 @@ export function LobbyModal() {
               </div>
             )}
 
-            {/* Host Seat Count Control */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-2">
-              <span className="font-display text-xs font-bold text-white">
-                Maksimal Pemain ({filledSeatCount}/{onlineMaxPlayers} Terisi)
-              </span>
-              {isHost ? (
-                <div className="flex flex-wrap gap-1">
-                  {PLAYER_COUNTS.map((count) => (
-                    <GamePillButton
-                      key={count}
-                      tone="amber"
-                      active={onlineMaxPlayers === count}
-                      onClick={() => setOnlineMaxPlayers(count)}
-                      className="rounded-xl px-2 py-0.5 text-xs"
-                    >
-                      {count}P
-                    </GamePillButton>
-                  ))}
+            {/* Host Seat Count Control OR Resumed Info Banner */}
+            {onlineIsResumedRoom ? (
+              <div className="space-y-2 rounded-2xl border border-amber-400/40 bg-amber-950/25 px-4 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-display text-xs font-extrabold text-amber-300">
+                    LANJUTAN SESI • Putaran #{gameTurnNumber}
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    {visibleSeats.filter((s) => s.sessionId !== null).length}/{onlineMaxPlayers} Terhubung
+                  </span>
                 </div>
-              ) : (
-                <GameBadge tone="sky">{onlineMaxPlayers}P</GameBadge>
-              )}
-            </div>
+                {!localPlayerId && (
+                  <p className="text-[11px] font-bold text-amber-200">
+                    Browser/perangkat kamu belum terikat otomatis. Klik <strong>Ambil Kursi</strong> pada karaktermu di bawah!
+                  </p>
+                )}
+                {onlinePendingClaimants.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-sky-200">
+                    <span>Belum pilih kursi:</span>
+                    {onlinePendingClaimants.map((c) => (
+                      <GameBadge key={c.sessionId} tone="sky">
+                        {c.name}
+                      </GameBadge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-2">
+                <span className="font-display text-xs font-bold text-white">
+                  Maksimal Pemain ({filledSeatCount}/{onlineMaxPlayers} Terisi)
+                </span>
+                {isHost ? (
+                  <div className="flex flex-wrap gap-1">
+                    {PLAYER_COUNTS.map((count) => (
+                      <GamePillButton
+                        key={count}
+                        tone="amber"
+                        active={onlineMaxPlayers === count}
+                        onClick={() => setOnlineMaxPlayers(count)}
+                        className="rounded-xl px-2 py-0.5 text-xs"
+                      >
+                        {count}P
+                      </GamePillButton>
+                    ))}
+                  </div>
+                ) : (
+                  <GameBadge tone="sky">{onlineMaxPlayers}P</GameBadge>
+                )}
+              </div>
+            )}
 
             {/* Live Room Seats */}
             <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
               {visibleSeats.map((seat) => {
                 const isMe = seat.playerId === localPlayerId
                 const isSeatHost = Boolean(seat.sessionId && seat.sessionId === onlineHostSessionId)
+                const savedInfo = onlineSavedSeatBindings.find((b) => b.playerId === seat.playerId)
                 const usedByOthers = visibleSeats
                   .filter((s) => s.filled && s.playerId !== seat.playerId)
                   .map((s) => s.color)
-                const isMyPickerOpen = isMe && openColorPicker === 'online-seat'
+                const isMyPickerOpen = !onlineIsResumedRoom && isMe && openColorPicker === 'online-seat'
 
                 return (
                   <div
@@ -655,23 +891,29 @@ export function LobbyModal() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={!isMe}
-                          title={isMe ? 'Pilih warna pion kamu' : seat.name}
+                          disabled={!isMe || onlineIsResumedRoom}
+                          title={
+                            isMe && !onlineIsResumedRoom
+                              ? 'Pilih warna pion kamu'
+                              : seat.name
+                          }
                           onClick={() => {
-                            if (!isMe) return
+                            if (!isMe || onlineIsResumedRoom) return
                             setOpenColorPicker((curr) =>
                               curr === 'online-seat' ? null : 'online-seat',
                             )
                           }}
                           className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 border-white/50 text-white shadow ${
-                            isMe ? 'cursor-pointer transition hover:scale-105' : 'opacity-90'
+                            isMe && !onlineIsResumedRoom
+                              ? 'cursor-pointer transition hover:scale-105'
+                              : 'opacity-90'
                           }`}
                           style={{ backgroundColor: seat.color }}
                         >
                           <TokenIcon shape={seat.token} className="h-4 w-4" />
                         </button>
 
-                      {isMe ? (
+                      {isMe && !onlineIsResumedRoom ? (
                         <input
                           type="text"
                           maxLength={14}
@@ -689,74 +931,125 @@ export function LobbyModal() {
                       ) : (
                         <div>
                           <div className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
-                            <span>{seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1} Kosong`}</span>
+                            <span>
+                              {onlineIsResumedRoom
+                                ? seat.name
+                                : seat.filled
+                                  ? seat.name
+                                  : `Kursi ${seat.seatIndex + 1} Kosong`}
+                            </span>
                             {isSeatHost && (
                               <Crown className="h-3.5 w-3.5 text-amber-300" aria-label="Host" />
                             )}
+                            {onlineIsResumedRoom && savedInfo && (
+                              <span className="text-[11px] font-extrabold text-amber-300">
+                                • ${savedInfo.cash.toLocaleString()} • 🏠{savedInfo.propertyCount}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] font-bold text-slate-400">
-                            {seat.isBot
-                              ? 'Bot AI Server'
-                              : seat.filled
+                            {onlineIsResumedRoom
+                              ? seat.sessionId
                                 ? seat.connected
-                                  ? 'Pemain Online'
+                                  ? 'Terkunci & siap lanjut'
                                   : 'Terputus (menunggu reconnect...)'
-                                : 'Menunggu teman bergabung...'}
+                                : savedInfo?.wasBot
+                                  ? 'Bot AI sesi sebelumnya (bisa diambil alih)'
+                                  : 'Belum masuk (akan dijalankan Bot sementara jika lanjut)'
+                              : seat.isBot
+                                ? 'Bot AI Server'
+                                : seat.filled
+                                  ? seat.connected
+                                    ? 'Pemain Online'
+                                    : 'Terputus (menunggu reconnect...)'
+                                  : 'Menunggu teman bergabung...'}
                           </div>
                         </div>
                       )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      {isMe && (
+                      {onlineIsResumedRoom ? (
                         <>
-                          <select
-                            value={seat.token}
-                            onChange={(e) => {
-                              const tok = e.target.value as PlayerSetupConfig['token']
-                              setOnlineToken(tok)
-                              updateOnlineProfile({ token: tok })
-                            }}
-                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2 py-1 text-xs font-bold text-slate-100 outline-none"
-                          >
-                            {TOKEN_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                          <GameBadge tone="emerald">
-                            {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
-                          </GameBadge>
-                        </>
-                      )}
-
-                      {!isMe && seat.isBot && (
-                        <>
-                          <GameBadge tone="sky">
-                            <Bot className="h-3 w-3" />
-                            BOT
-                          </GameBadge>
-                          {isHost && seat.seatIndex > 0 && (
+                          {isMe && (
+                            <GameBadge tone="emerald">
+                              {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
+                            </GameBadge>
+                          )}
+                          {!seat.sessionId && (
+                            <GamePillButton
+                              tone="amber"
+                              onClick={() => claimSavedSeat(seat.playerId)}
+                              className="rounded-xl px-2.5 py-1 text-[11px]"
+                            >
+                              <User className="h-3.5 w-3.5" />
+                              Ambil Kursi
+                            </GamePillButton>
+                          )}
+                          {seat.sessionId && isHost && !isMe && (
                             <GamePillButton
                               tone="rose"
-                              onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
+                              onClick={() => releaseSavedSeat(seat.playerId)}
+                              title="Lepas pemain dari kursi ini jika salah pilih"
                               className="rounded-xl px-2 py-1 text-[10px]"
                             >
-                              Kosongkan
+                              Lepas Kursi
                             </GamePillButton>
                           )}
                         </>
-                      )}
+                      ) : (
+                        <>
+                          {isMe && (
+                            <>
+                              <select
+                                value={seat.token}
+                                onChange={(e) => {
+                                  const tok = e.target.value as PlayerSetupConfig['token']
+                                  setOnlineToken(tok)
+                                  updateOnlineProfile({ token: tok })
+                                }}
+                                className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2 py-1 text-xs font-bold text-slate-100 outline-none"
+                              >
+                                {TOKEN_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <GameBadge tone="emerald">
+                                {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
+                              </GameBadge>
+                            </>
+                          )}
 
-                      {!isMe && !seat.isBot && !seat.filled && isHost && seat.seatIndex > 0 && (
-                        <GamePillButton
-                          tone="sky"
-                          onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
-                          className="rounded-xl px-2.5 py-1 text-[11px]"
-                        >
-                          <Bot className="h-3.5 w-3.5" />+ Bot
-                        </GamePillButton>
+                          {!isMe && seat.isBot && (
+                            <>
+                              <GameBadge tone="sky">
+                                <Bot className="h-3 w-3" />
+                                BOT
+                              </GameBadge>
+                              {isHost && seat.seatIndex > 0 && (
+                                <GamePillButton
+                                  tone="rose"
+                                  onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
+                                  className="rounded-xl px-2 py-1 text-[10px]"
+                                >
+                                  Kosongkan
+                                </GamePillButton>
+                              )}
+                            </>
+                          )}
+
+                          {!isMe && !seat.isBot && !seat.filled && isHost && seat.seatIndex > 0 && (
+                            <GamePillButton
+                              tone="sky"
+                              onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
+                              className="rounded-xl px-2.5 py-1 text-[11px]"
+                            >
+                              <Bot className="h-3.5 w-3.5" />+ Bot
+                            </GamePillButton>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -777,10 +1070,10 @@ export function LobbyModal() {
             })}
             </div>
 
-            {/* Match Rules Config (editable by Host, visible to all) */}
+            {/* Match Rules Config (editable by Host in new room, readOnly in resumed room) */}
             <MatchConfigPanel
               config={onlineGameConfig}
-              readOnly={!isHost}
+              readOnly={!isHost || onlineIsResumedRoom}
               onChange={(patch) => setOnlineGameConfig(patch)}
             />
 
@@ -800,22 +1093,32 @@ export function LobbyModal() {
                 <GameButton
                   variant="gold"
                   size="md"
-                  disabled={filledSeatCount < 2}
+                  disabled={
+                    onlineIsResumedRoom
+                      ? visibleSeats.every((s) => s.sessionId === null)
+                      : filledSeatCount < 2
+                  }
                   onClick={() => {
-                    if (onlineName.trim()) {
-                      updateOnlineProfile({ name: onlineName.trim() })
+                    if (onlineIsResumedRoom) {
+                      resumeOnlineMatch()
+                    } else {
+                      if (onlineName.trim()) {
+                        updateOnlineProfile({ name: onlineName.trim() })
+                      }
+                      startOnlineGame()
                     }
-                    startOnlineGame()
                   }}
                   className="flex-1"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  MULAI PERTANDINGAN!
+                  {onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}
                 </GameButton>
               ) : (
                 <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-sky-400/35 bg-slate-900/80 px-4 py-2.5 text-xs font-extrabold text-sky-200">
                   <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                  Menunggu Host memulai permainan...
+                  {onlineIsResumedRoom
+                    ? 'Menunggu Host melanjutkan permainan...'
+                    : 'Menunggu Host memulai permainan...'}
                 </div>
               )}
             </div>

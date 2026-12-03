@@ -4,7 +4,10 @@ import { soundFX } from '../audio/soundEffects'
 import {
   clearSavedReconnectInfo,
   createOnlineRoom,
+  deleteSavedSession,
+  fetchSavedSessions,
   getSavedReconnectInfo,
+  importSavedSessionFile,
   joinOnlineRoom,
   reconnectOnlineRoom,
   saveReconnectInfo,
@@ -13,10 +16,14 @@ import {
 import type {
   ChatMessage,
   ClientJoinOptions,
+  PendingClaimant,
+  PublicSavedSeatBinding,
   RoomActionResultPayload,
   RoomSeat,
+  RoomSessionPausedPayload,
   RoomSnapshot,
   RoomWelcomePayload,
+  SavedSessionSummary,
 } from '../multiplayer/protocol'
 import {
   ensureRapierReady,
@@ -33,6 +40,7 @@ import {
   decideBotAction,
   gameReducer,
   getTileById,
+  normalizeGameConfig,
 } from '../engine'
 import type {
   ColorGroup,
@@ -79,6 +87,12 @@ export interface CashPopup {
 export interface PlayerEmote {
   id: number
   text: string
+  caption?: string
+}
+
+export interface LiveChatToast {
+  id: number
+  msg: ChatMessage
 }
 
 export { PLAYER_COLORS }
@@ -258,6 +272,38 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const orderDone = events.find((e) => e.type === 'ORDER_DETERMINED')
+  if (orderDone) {
+    const firstPlayer = state.players.find((p) => p.id === orderDone.winnerId)
+    return {
+      title: `${firstPlayer?.name ?? 'Pemain'} JALAN PERTAMA!`,
+      subtitle: `Skor dadu tertinggi: ${orderDone.highestTotal}`,
+      tone: 'gold',
+    }
+  }
+
+  const tie = events.find((e) => e.type === 'ORDER_TIEBREAKER')
+  if (tie) {
+    const names = tie.contenderIds
+      .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
+      .join(', ')
+    return {
+      title: `SERI DI ANGKA ${tie.highestTotal}!`,
+      subtitle: `Lempar ulang ronde #${tie.round}: ${names}`,
+      tone: 'blue',
+    }
+  }
+
+  const orderRollEv = events.find((e) => e.type === 'ORDER_ROLL_RECORDED')
+  if (orderRollEv) {
+    const roller = state.players.find((p) => p.id === orderRollEv.playerId)
+    return {
+      title: `${roller?.name ?? 'Pemain'}: ${orderRollEv.total}`,
+      subtitle: `Undi urutan (${orderRollEv.dice[0]} + ${orderRollEv.dice[1]})`,
+      tone: 'blue',
+    }
+  }
+
   const dice = events.find((e) => e.type === 'DICE_ROLLED')
   if (dice && dice.isDouble) {
     return {
@@ -369,6 +415,15 @@ interface GameStoreState {
   onlineMaxPlayers: number
   onlineGameConfig: GameConfig
   chatMessages: ChatMessage[]
+  liveChatToasts: LiveChatToast[]
+  onlineSaveId: string | null
+  onlineIsResumedRoom: boolean
+  onlinePausedByHost: boolean
+  onlineSavedSeatBindings: PublicSavedSeatBinding[]
+  onlinePendingClaimants: PendingClaimant[]
+  savedSessions: SavedSessionSummary[]
+  savedSessionsLoading: boolean
+  sessionPausedNotice: RoomSessionPausedPayload | null
 
   startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
@@ -399,10 +454,24 @@ interface GameStoreState {
   setOnlineGameConfig: (patch: Partial<GameConfig>) => void
   startOnlineGame: () => void
   sendChatMessage: (text: string, emote?: string) => void
+  dismissChatToast: (id: number) => void
   clearOnlineError: () => void
+  refreshSavedSessions: () => Promise<void>
+  importSavedSession: (rawJson: unknown) => Promise<SavedSessionSummary | null>
+  deleteSavedSessionById: (saveId: string) => Promise<void>
+  createResumedOnlineRoom: (
+    saveId: string,
+    profile?: { name?: string; color?: string; token?: TokenShape },
+  ) => Promise<void>
+  claimSavedSeat: (playerId: string) => void
+  releaseSavedSeat: (playerId: string) => void
+  resumeOnlineMatch: () => void
+  pauseAndSaveOnlineGame: () => void
+  dismissSessionPausedNotice: () => void
 
   // Development-only helpers
   devSetCash: (playerId: string, cash: number) => void
+  devSetPot: (amount: number) => void
   devTeleportToTile: (playerId: string, tileId: number, inJail?: boolean) => void
   devRollToTile: (tileId: number) => Promise<void>
   devGrantColorGroup: (playerId: string, group: ColorGroup) => void
@@ -411,6 +480,20 @@ interface GameStoreState {
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
+
+function normalizeGameState(raw: GameState, fallbackConfig?: GameConfig): GameState {
+  return {
+    ...raw,
+    config: normalizeGameConfig(raw.config ?? fallbackConfig),
+    orderRoll: raw.orderRoll ?? null,
+    players: Array.isArray(raw.players)
+      ? raw.players.map((p) => ({
+          ...p,
+          laps: typeof p.laps === 'number' ? p.laps : 0,
+        }))
+      : [],
+  }
+}
 
 let bannerCounter = 1
 let popupCounter = 1
@@ -531,6 +614,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     )
     if (events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
+    } else if (events.some((e) => e.type === 'ORDER_DETERMINED')) {
+      soundFX.playDouble()
     } else if (builtEv) {
       soundFX.playBuildHouse(builtEv.level >= 5)
     } else if (events.some((e) => e.type === 'CARD_DRAWN')) {
@@ -674,29 +759,52 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         soundFX.startBgm()
       }
 
-      set((curr) => ({
-        playMode: 'online',
-        screen: isPlayingNow ? 'playing' : 'lobby',
-        onlineRoomId: snapshot.roomId,
-        onlineHostSessionId: snapshot.hostSessionId,
-        onlineMaxPlayers: snapshot.maxPlayers,
-        onlineGameConfig: snapshot.config ?? curr.onlineGameConfig,
-        onlineSeats: snapshot.seats,
-        chatMessages: snapshot.chatMessages,
-        game: snapshot.game ?? curr.game,
-        visualPositions: snapshot.game
-          ? buildVisualPositions(snapshot.game)
-          : curr.visualPositions,
-        activeBanner:
-          prevScreen === 'lobby' && isPlayingNow && snapshot.game
+      set((curr) => {
+        const nextOnlineConfig = normalizeGameConfig(snapshot.config ?? curr.onlineGameConfig)
+        const normalizedGame = snapshot.game
+          ? normalizeGameState(snapshot.game, nextOnlineConfig)
+          : null
+        const resumedBanner =
+          prevScreen === 'lobby' && isPlayingNow && normalizedGame
             ? {
                 id: ++bannerCounter,
-                title: 'MATCH ONLINE DIMULAI!',
-                subtitle: `${snapshot.game.players[0]?.name ?? 'Pemain'} jalan duluan!`,
-                tone: 'gold',
+                title: snapshot.isResumedRoom ? 'SESI DILANJUTKAN!' : 'MATCH ONLINE DIMULAI!',
+                subtitle: `${
+                  normalizedGame.players[normalizedGame.currentPlayerIndex]?.name ?? 'Pemain'
+                } giliran sekarang!`,
+                tone: 'gold' as const,
               }
-            : curr.activeBanner,
-      }))
+            : curr.activeBanner
+        return {
+          playMode: 'online',
+          screen: isPlayingNow ? 'playing' : 'lobby',
+          onlineRoomId: snapshot.roomId,
+          onlineHostSessionId: snapshot.hostSessionId,
+          onlineMaxPlayers: snapshot.maxPlayers,
+          onlineGameConfig: nextOnlineConfig,
+          onlineSeats: snapshot.seats,
+          chatMessages: snapshot.chatMessages,
+          onlineSaveId: snapshot.saveId ?? null,
+          onlineIsResumedRoom: Boolean(snapshot.isResumedRoom),
+          onlinePausedByHost: Boolean(snapshot.pausedByHost),
+          onlineSavedSeatBindings: snapshot.savedSeatBindings ?? [],
+          onlinePendingClaimants: snapshot.pendingClaimants ?? [],
+          game: normalizedGame ?? curr.game,
+          visualPositions: normalizedGame
+            ? buildVisualPositions(normalizedGame)
+            : curr.visualPositions,
+          activeBanner: resumedBanner,
+        }
+      })
+    })
+
+    room.onMessage<RoomSessionPausedPayload>('session_paused', (payload) => {
+      clearSavedReconnectInfo()
+      set({
+        isAnimating: false,
+        onlinePausedByHost: true,
+        sessionPausedNotice: payload,
+      })
     })
 
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
@@ -704,9 +812,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       incomingQueuePromise = incomingQueuePromise.then(async () => {
         if (get().sessionToken !== token || get().playMode !== 'online') return
         const prevGame = get().game
+        const normalizedNext = normalizeGameState(payload.state, get().onlineGameConfig)
         await animateOutcome(
           prevGame,
-          payload.state,
+          normalizedNext,
           payload.events,
           token,
           payload.rollPower,
@@ -716,16 +825,31 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     })
 
     room.onMessage<ChatMessage>('chat_message', (msg) => {
+      const toastId = ++emoteCounter
       set((curr) => ({
         chatMessages: [...curr.chatMessages.slice(-49), msg],
+        liveChatToasts: [...curr.liveChatToasts.slice(-2), { id: toastId, msg }],
       }))
 
       if (msg.emote) {
+        soundFX.playTaunt()
+      } else if (msg.text) {
+        soundFX.playChatPop()
+      }
+
+      setTimeout(() => {
+        set((curr) => ({
+          liveChatToasts: curr.liveChatToasts.filter((t) => t.id !== toastId),
+        }))
+      }, 4200)
+
+      if (msg.emote || msg.text) {
         const eid = ++emoteCounter
+        const caption = msg.text ? msg.text.slice(0, 26) : undefined
         set((curr) => ({
           playerEmotes: {
             ...curr.playerEmotes,
-            [msg.playerId]: { id: eid, text: msg.emote! },
+            [msg.playerId]: { id: eid, text: msg.emote || '💬', caption },
           },
         }))
         setTimeout(() => {
@@ -735,13 +859,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             delete next[msg.playerId]
             return { playerEmotes: next }
           })
-        }, 2400)
+        }, 3500)
       }
     })
 
     room.onLeave((code) => {
       if (activeRoomInstance !== room) return
       activeRoomInstance = null
+      if (get().sessionPausedNotice) {
+        return
+      }
       if (code === 4000) {
         clearSavedReconnectInfo()
       } else {
@@ -775,7 +902,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     displayDice: [3, 4],
     animationSpeed: 1,
     graphicsQuality: 'high',
-    cameraMode: 'iso',
+    cameraMode: 'free',
     cameraResetNonce: 0,
     soundMuted: false,
     bgmMuted: false,
@@ -801,6 +928,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineMaxPlayers: 4,
     onlineGameConfig: { ...DEFAULT_GAME_CONFIG },
     chatMessages: [],
+    liveChatToasts: [],
+    onlineSaveId: null,
+    onlineIsResumedRoom: false,
+    onlinePausedByHost: false,
+    onlineSavedSeatBindings: [],
+    onlinePendingClaimants: [],
+    savedSessions: [],
+    savedSessionsLoading: false,
+    sessionPausedNotice: null,
 
     startGame: (setups, config) => {
       if (activeRoomInstance) {
@@ -821,6 +957,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         localPlayerId: null,
         onlineSeats: [],
         chatMessages: [],
+        liveChatToasts: [],
         game: nextGame,
         visualPositions: buildVisualPositions(nextGame),
         isAnimating: false,
@@ -995,6 +1132,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         localPlayerId: null,
         onlineSeats: [],
         chatMessages: [],
+        liveChatToasts: [],
+        onlineSaveId: null,
+        onlineIsResumedRoom: false,
+        onlinePausedByHost: false,
+        onlineSavedSeatBindings: [],
+        onlinePendingClaimants: [],
+        sessionPausedNotice: null,
         sessionToken: s.sessionToken + 1,
       }))
     },
@@ -1023,7 +1167,100 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeRoomInstance?.send('chat', { text, emote })
     },
 
+    dismissChatToast: (id) =>
+      set((curr) => ({
+        liveChatToasts: curr.liveChatToasts.filter((t) => t.id !== id),
+      })),
+
     clearOnlineError: () => set({ onlineError: null }),
+
+    refreshSavedSessions: async () => {
+      set({ savedSessionsLoading: true })
+      try {
+        const saves = await fetchSavedSessions()
+        set({ savedSessions: saves, savedSessionsLoading: false })
+      } catch (err) {
+        set({
+          savedSessionsLoading: false,
+          onlineError:
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat sesi tersimpan dari server.',
+        })
+      }
+    },
+
+    importSavedSession: async (rawJson) => {
+      try {
+        const summary = await importSavedSessionFile(rawJson)
+        const saves = await fetchSavedSessions()
+        set({ savedSessions: saves, onlineError: null })
+        return summary
+      } catch (err) {
+        set({
+          onlineError: err instanceof Error ? err.message : 'File sesi tidak valid.',
+        })
+        return null
+      }
+    },
+
+    deleteSavedSessionById: async (saveId) => {
+      try {
+        await deleteSavedSession(saveId)
+        set((s) => ({
+          savedSessions: s.savedSessions.filter((item) => item.saveId !== saveId),
+        }))
+      } catch (err) {
+        set({
+          onlineError: err instanceof Error ? err.message : 'Gagal menghapus sesi.',
+        })
+      }
+    },
+
+    createResumedOnlineRoom: async (saveId, profile) => {
+      if (activeRoomInstance) {
+        await activeRoomInstance.leave(true)
+        activeRoomInstance = null
+      }
+      set({ onlineConnecting: true, onlineError: null, sessionPausedNotice: null })
+      try {
+        const { room, resumeKey } = await createOnlineRoom({
+          ...profile,
+          resumeSaveId: saveId,
+        })
+        set((s) => ({
+          playMode: 'online',
+          onlineSessionId: room.sessionId,
+          onlineRoomId: room.roomId,
+          sessionToken: s.sessionToken + 1,
+        }))
+        bindRoomListeners(room, profile?.name ?? 'Host', resumeKey)
+      } catch (err) {
+        set({
+          onlineConnecting: false,
+          onlineError:
+            err instanceof Error ? err.message : 'Gagal membuka sesi tersimpan.',
+        })
+      }
+    },
+
+    claimSavedSeat: (playerId) => {
+      activeRoomInstance?.send('claim_saved_seat', { playerId })
+    },
+
+    releaseSavedSeat: (playerId) => {
+      activeRoomInstance?.send('release_saved_seat', { playerId })
+    },
+
+    resumeOnlineMatch: () => {
+      activeRoomInstance?.send('resume_match')
+    },
+
+    pauseAndSaveOnlineGame: () => {
+      activeRoomInstance?.send('pause_and_save')
+    },
+
+    dismissSessionPausedNotice: () => set({ sessionPausedNotice: null }),
 
   setAnimationSpeed: (speed) => set({ animationSpeed: speed }),
   setGraphicsQuality: (quality) => set({ graphicsQuality: quality }),
@@ -1192,6 +1429,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         },
       }
     }),
+
+  devSetPot: (amount) =>
+    set((s) => ({
+      game: {
+        ...s.game,
+        freeParkingPot: Math.max(0, Math.round(amount)),
+        config: {
+          ...s.game.config,
+          freeParkingJackpot: true,
+        },
+      },
+    })),
   }
 })
 

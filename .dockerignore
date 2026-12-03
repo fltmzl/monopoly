@@ -1,0 +1,13 @@
+node_modules
+dist
+data
+.git
+.gitignore
+.env
+.env.local
+.env.*.local
+*.log
+tsconfig.tsbuildinfo
+plan.md
+plan-image-generator.md
+scripts

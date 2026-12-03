@@ -16,6 +16,8 @@ export function PlayerHUD() {
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
   const phase = useGameStore((s) => s.game.phase)
+  const orderRoll = useGameStore((s) => s.game.orderRoll)
+  const firstRoundSafe = useGameStore((s) => s.game?.config?.firstRoundSafe ?? false)
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const cashPopups = useGameStore((s) => s.cashPopups)
@@ -146,6 +148,19 @@ export function PlayerHUD() {
                     <GameBadge tone="sky" className="rounded-lg px-1.5">
                       🏠 {ownedTiles.length}
                     </GameBadge>
+                    {phase === 'determining_order' && orderRoll?.rolls[player.id] && (
+                      <GameBadge tone="gold" className="rounded-lg px-1.5">
+                        🎲 {orderRoll.rolls[player.id].total}
+                      </GameBadge>
+                    )}
+                    {phase !== 'determining_order' &&
+                      firstRoundSafe &&
+                      (player.laps ?? 0) < 1 &&
+                      !player.bankrupt && (
+                        <GameBadge tone="sky" className="rounded-lg px-1.5 text-[10px]">
+                          Putaran 1
+                        </GameBadge>
+                      )}
                     {player.jailCards > 0 && (
                       <GameBadge tone="gold" className="rounded-lg px-1.5">
                         🔑 {player.jailCards}
@@ -209,19 +224,24 @@ export function PlayerHUD() {
               </AnimatePresence>
             </div>
 
-            {/* Comic Emote Reaction Bubble */}
+            {/* Comic Emote & Taunt Reaction Bubble */}
             <AnimatePresence>
               {emote && (
                 <motion.div
                   key={emote.id}
-                  initial={{ opacity: 0, x: -8, scale: 0.75 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={{ opacity: 0, x: 8, scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-                  className="pointer-events-none absolute top-1/2 left-full z-30 ml-2.5 -translate-y-1/2 whitespace-nowrap rounded-2xl border-2 border-slate-900 bg-white px-2.5 py-1 font-display text-xs font-extrabold text-slate-900 shadow-lg"
+                  initial={{ opacity: 0, x: -14, scale: 0.65, rotate: -6 }}
+                  animate={{ opacity: 1, x: 0, scale: 1.05, rotate: [0, -3, 3, 0] }}
+                  exit={{ opacity: 0, x: 10, scale: 0.8 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 20 }}
+                  className="pointer-events-none absolute top-1/2 left-full z-30 ml-3 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border-[3px] border-slate-900 bg-gradient-to-br from-amber-100 via-white to-sky-50 px-4 py-2 font-display text-slate-900 shadow-2xl ring-2 ring-amber-300/80"
                 >
-                  <span className="absolute top-1/2 -left-1.5 h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-slate-900 bg-white" />
-                  <span className="relative z-10">{emote.text}</span>
+                  <span className="absolute top-1/2 -left-2 h-3.5 w-3.5 -translate-y-1/2 rotate-45 border-b-[3px] border-l-[3px] border-slate-900 bg-amber-100" />
+                  <span className="relative z-10 text-3xl leading-none">{emote.text}</span>
+                  {emote.caption && (
+                    <span className="relative z-10 max-w-[220px] truncate text-sm font-black text-slate-900">
+                      {emote.caption}
+                    </span>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

@@ -16,6 +16,7 @@ import {
   KeyRound,
   LockOpen,
   RotateCcw,
+  Save,
   ScrollText,
   Settings,
   User,
@@ -23,7 +24,7 @@ import {
   VolumeX,
   Wifi,
 } from 'lucide-react'
-import { getTileById } from '../engine'
+import { DEFAULT_GAME_CONFIG, getTileById } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
 
@@ -42,6 +43,28 @@ function DieBadge({ value }: { value: number }) {
 
 const CHARGE_DURATION_MS = 1050
 
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+}
+
+function useSpacebarBlocked(disabled: boolean): boolean {
+  const settingsModalOpen = useGameStore((s) => s.settingsModalOpen)
+  const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
+  const walletPlayerId = useGameStore((s) => s.walletPlayerId)
+  const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
+  const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
+  return (
+    disabled ||
+    settingsModalOpen ||
+    tradeModalOpen ||
+    Boolean(walletPlayerId) ||
+    Boolean(drawnCardPopup) ||
+    Boolean(sessionPausedNotice)
+  )
+}
+
 function ChargeRollButton({
   label,
   disabled,
@@ -51,27 +74,64 @@ function ChargeRollButton({
   disabled: boolean
   onRoll: (power: number) => void
 }) {
+  const spaceBlocked = useSpacebarBlocked(disabled)
+
   const [isCharging, setIsCharging] = useState(false)
   const [charge, setCharge] = useState(0)
   const startTimeRef = useRef<number>(0)
   const chargeRef = useRef<number>(0)
   const chargingRef = useRef<boolean>(false)
+  const chargeSourceRef = useRef<'pointer' | 'keyboard' | null>(null)
   const rafRef = useRef<number | null>(null)
 
-  const finishCharge = useCallback(() => {
-    if (!chargingRef.current) return
-    chargingRef.current = false
-    setIsCharging(false)
+  const stopRaf = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current)
       rafRef.current = null
     }
+  }, [])
+
+  const startCharge = useCallback(
+    (source: 'pointer' | 'keyboard') => {
+      if (disabled || chargingRef.current) return
+      chargeSourceRef.current = source
+      startTimeRef.current = performance.now()
+      chargeRef.current = 0.15
+      chargingRef.current = true
+      setCharge(0.15)
+      setIsCharging(true)
+    },
+    [disabled],
+  )
+
+  const cancelCharge = useCallback(() => {
+    if (!chargingRef.current) return
+    chargingRef.current = false
+    chargeSourceRef.current = null
+    setIsCharging(false)
+    stopRaf()
+    chargeRef.current = 0
+    setCharge(0)
+  }, [stopRaf])
+
+  const finishCharge = useCallback(() => {
+    if (!chargingRef.current) return
+    chargingRef.current = false
+    chargeSourceRef.current = null
+    setIsCharging(false)
+    stopRaf()
     const elapsed = performance.now() - startTimeRef.current
     const power = elapsed < 140 ? 0.34 : Math.max(0.25, Math.min(1, chargeRef.current))
     chargeRef.current = 0
     setCharge(0)
     onRoll(power)
-  }, [onRoll])
+  }, [onRoll, stopRaf])
+
+  useEffect(() => {
+    if (spaceBlocked) {
+      cancelCharge()
+    }
+  }, [spaceBlocked, cancelCharge])
 
   useEffect(() => {
     if (!isCharging) return
@@ -87,15 +147,49 @@ function ChargeRollButton({
     }
     rafRef.current = requestAnimationFrame(tick)
 
-    const onUp = () => finishCharge()
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
+    const onPointerUp = () => {
+      if (chargeSourceRef.current === 'pointer') {
+        finishCharge()
+      }
     }
-  }, [isCharging, finishCharge])
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+    return () => {
+      stopRaf()
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+    }
+  }, [isCharging, finishCharge, stopRaf])
+
+  // Global Spacebar hold-to-charge and release-to-roll
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return
+      if (spaceBlocked || isEditableEventTarget(e.target)) return
+      e.preventDefault()
+      if (!e.repeat) {
+        startCharge('keyboard')
+      }
+    }
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return
+      if (chargeSourceRef.current !== 'keyboard') return
+      e.preventDefault()
+      finishCharge()
+    }
+
+    const onBlur = () => cancelCharge()
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [spaceBlocked, startCharge, finishCharge, cancelCharge])
 
   const pct = Math.round(charge * 100)
   const powerColor =
@@ -138,15 +232,11 @@ function ChargeRollButton({
         onPointerDown={(e) => {
           if (disabled || e.button !== 0) return
           e.preventDefault()
-          startTimeRef.current = performance.now()
-          chargeRef.current = 0.15
-          chargingRef.current = true
-          setCharge(0.15)
-          setIsCharging(true)
+          startCharge('pointer')
         }}
         onKeyDown={(e) => {
           if (disabled) return
-          if (e.key === 'Enter' || e.key === ' ') {
+          if (e.key === 'Enter') {
             e.preventDefault()
             onRoll(0.45)
           }
@@ -166,7 +256,7 @@ function ChargeRollButton({
             ? { x: { duration: 0.16, repeat: Infinity } }
             : { duration: 0.1 }
         }
-        title="Klik cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
+        title="Klik atau tekan [Spasi] cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
         className="game-btn-3d relative inline-flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-7 py-3 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45"
       >
         <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
@@ -182,7 +272,7 @@ function ChargeRollButton({
         </span>
         {!disabled && !isCharging && (
           <span className="relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75">
-            TAHAN UNTUK POWER
+            TAHAN KLIK / [SPASI] UNTUK POWER
           </span>
         )}
       </motion.button>
@@ -193,7 +283,7 @@ function ChargeRollButton({
 export function TopControls() {
   const [copiedRoom, setCopiedRoom] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
-  const freeParkingJackpot = useGameStore((s) => s.game.config.freeParkingJackpot)
+  const freeParkingJackpot = useGameStore((s) => s.game?.config?.freeParkingJackpot ?? true)
   const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
   const playMode = useGameStore((s) => s.playMode)
   const onlineRoomId = useGameStore((s) => s.onlineRoomId)
@@ -207,6 +297,12 @@ export function TopControls() {
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
+  const pauseAndSaveOnlineGame = useGameStore((s) => s.pauseAndSaveOnlineGame)
+  const onlineSessionId = useGameStore((s) => s.onlineSessionId)
+  const onlineHostSessionId = useGameStore((s) => s.onlineHostSessionId)
+  const isOnlineHost = Boolean(
+    playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
+  )
 
   const cameraLabel =
     cameraMode === 'iso'
@@ -306,6 +402,18 @@ export function TopControls() {
         <Settings className="h-3.5 w-3.5" />
       </GamePillButton>
 
+      {isOnlineHost && (
+        <GamePillButton
+          tone="amber"
+          title="Simpan progres ke server dan jeda sesi untuk dilanjutkan lain hari"
+          onClick={pauseAndSaveOnlineGame}
+          className="px-2.5"
+        >
+          <Save className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">SIMPAN &amp; JEDA</span>
+        </GamePillButton>
+      )}
+
       <GamePillButton
         tone="rose"
         title={playMode === 'online' ? 'Keluar dari room online' : 'Kembali ke lobi'}
@@ -339,6 +447,21 @@ export function ActionDeck() {
   const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
   const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
+  const endTurnSpaceBlocked = useSpacebarBlocked(
+    isAnimating || !isHumanTurn || game.phase !== 'awaiting_end_turn' || !currentPlayer,
+  )
+
+  useEffect(() => {
+    if (endTurnSpaceBlocked || !currentPlayer) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return
+      if (e.repeat || isEditableEventTarget(e.target)) return
+      e.preventDefault()
+      void dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [endTurnSpaceBlocked, currentPlayer, dispatchAction])
 
   return (
     <>
@@ -389,14 +512,77 @@ export function ActionDeck() {
 
       {/* Bottom-right chunky arcade action deck */}
       <div className="pointer-events-none fixed right-3 bottom-3 z-20 flex flex-col items-end gap-2.5 sm:right-5 sm:bottom-5">
+        {game.phase === 'determining_order' && game.orderRoll && (
+          <GamePanel className="pointer-events-auto w-64 rounded-2xl border-amber-300/50 p-3 shadow-xl sm:w-72">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
+                Adu Dadu Urutan
+              </span>
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+                Ronde #{game.orderRoll.round}
+              </span>
+            </div>
+            <div className="space-y-1">
+              {game.orderRoll.contenderIds.map((pid) => {
+                const p = game.players.find((pl) => pl.id === pid)
+                const entry = game.orderRoll?.rolls[pid]
+                const isRollingNow = p?.id === currentPlayer?.id
+                return (
+                  <div
+                    key={pid}
+                    className={`flex items-center justify-between rounded-xl px-2 py-1 text-xs ${
+                      isRollingNow
+                        ? 'border border-amber-300/50 bg-amber-400/15 font-extrabold text-white'
+                        : 'bg-slate-900/60 font-semibold text-slate-200'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/50"
+                        style={{ backgroundColor: p?.color ?? '#94a3b8' }}
+                      />
+                      <span className="truncate">{p?.name ?? pid}</span>
+                    </span>
+                    <span className="ml-2 shrink-0 font-display text-xs">
+                      {entry ? (
+                        <span className="text-amber-300">
+                          {entry.dice[0]}+{entry.dice[1]} = {entry.total}
+                        </span>
+                      ) : isRollingNow ? (
+                        <span className="text-sky-300">Giliran!</span>
+                      ) : (
+                        <span className="text-slate-400">Menunggu</span>
+                      )}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </GamePanel>
+        )}
+
         <GamePanel className="pointer-events-auto flex items-center gap-2.5 rounded-2xl px-3.5 py-2">
           <div className="text-right">
             <div className="text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
               {currentPlayer?.name}
             </div>
             <div className="font-display text-xs font-bold text-white">
-              Posisi: <span className="text-amber-300">{currentTile?.shortName ?? 'MULAI'}</span>
+              {game.phase === 'determining_order' ? (
+                <span className="text-amber-300">Undi Giliran Pertama</span>
+              ) : (
+                <>
+                  Posisi: <span className="text-amber-300">{currentTile?.shortName ?? 'MULAI'}</span>
+                </>
+              )}
             </div>
+            {game.phase !== 'determining_order' &&
+              game.config?.firstRoundSafe &&
+              currentPlayer &&
+              (currentPlayer.laps ?? 0) < 1 && (
+                <div className="text-[10px] font-bold text-sky-300">
+                  Putaran 1 Aman: Bebas beli, pajak &amp; efek
+                </div>
+              )}
           </div>
           <div className="flex items-center gap-1.5">
             <DieBadge value={displayDice[0]} />
@@ -418,6 +604,17 @@ export function ActionDeck() {
                   : `Menunggu giliran ${currentPlayer?.name ?? 'pemain'}...`}
               </span>
             </GamePanel>
+          ) : game.phase === 'determining_order' ? (
+            <ChargeRollButton
+              disabled={isAnimating}
+              label={isAnimating ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
+              onRoll={(rollPower) =>
+                void dispatchAction(
+                  { type: 'ROLL_DICE', playerId: currentPlayer.id },
+                  { rollPower },
+                )
+              }
+            />
           ) : game.phase === 'awaiting_roll' ? (
             <div className="flex flex-wrap items-end justify-end gap-2">
               {!currentPlayer.inJail && (
@@ -448,13 +645,17 @@ export function ActionDeck() {
                 <GameButton
                   size="lg"
                   variant="blue"
-                  disabled={isAnimating || currentPlayer.cash < game.config.jailBailCost}
+                  disabled={
+                    isAnimating ||
+                    currentPlayer.cash <
+                      (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
+                  }
                   onClick={() =>
                     dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })
                   }
                 >
                   <LockOpen className="h-5 w-5" />
-                  BAYAR DENDA ${game.config.jailBailCost}
+                  BAYAR DENDA ${game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost}
                 </GameButton>
               )}
               <ChargeRollButton
@@ -491,10 +692,14 @@ export function ActionDeck() {
                 size="lg"
                 variant="green"
                 disabled={isAnimating}
+                title="Akhiri giliran [Spasi]"
                 onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
               >
                 <CheckCircle2 className="h-6 w-6" />
-                AKHIRI GILIRAN
+                <span>AKHIRI GILIRAN</span>
+                <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider">
+                  SPASI
+                </span>
               </GameButton>
             </div>
           ) : (

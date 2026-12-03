@@ -109,7 +109,11 @@ export function decideBotAction(state: GameState): GameAction | null {
     return null
   }
 
-  // 3. Pre-roll Jail decisions or Roll Dice
+  // 3. Pre-roll Jail decisions or Roll Dice (including opening order roll)
+  if (state.phase === 'determining_order') {
+    return { type: 'ROLL_DICE', playerId: currentPlayer.id }
+  }
+
   if (state.phase === 'awaiting_roll') {
     if (currentPlayer.inJail) {
       if (currentPlayer.jailCards > 0) {

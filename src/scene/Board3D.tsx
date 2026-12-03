@@ -6,6 +6,7 @@ import { BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
 import type { AsianCountryCode, Tile } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { BOARD_INNER_HALF, BOARD_OUTER_HALF, TILE_TRANSFORMS } from './boardLayout'
+import { CenterPotMoney3D } from './CenterPotMoney3D'
 import {
   getBuildingFacadeTexture,
   getCardDeckTexture,
@@ -705,6 +706,7 @@ interface TileMeshProps {
   isMonopolyComplete?: boolean
   isCurrentLanding?: boolean
   isInPathTrail?: boolean
+  showBuyFirstBadge?: boolean
   isSelected: boolean
   onSelect: (tileId: number) => void
   onHoverChange: (tileId: number | null) => void
@@ -718,6 +720,7 @@ const TileMesh = memo(function TileMesh({
   isMonopolyComplete = false,
   isCurrentLanding = false,
   isInPathTrail = false,
+  showBuyFirstBadge = false,
   isSelected,
   onSelect,
   onHoverChange,
@@ -736,8 +739,15 @@ const TileMesh = memo(function TileMesh({
   const buildingX = cornerAdjSign * 0.14
   const buildingZ = cornerAdjSign !== 0 ? -d / 2 - 0.165 : -d / 2 - 0.21
   const buildingScale = cornerAdjSign !== 0 ? 0.84 : 1
+  const buyFirstBadgeZ = hasBuildings ? -d / 2 - 0.49 : -d / 2 - 0.14
   const targetFlagX = hasBuildings && cornerAdjSign !== 0 ? cornerAdjSign * 0.22 : 0
-  const targetFlagZ = hasBuildings ? -d / 2 - 0.6 : -d / 2 - 0.25
+  const targetFlagZ = showBuyFirstBadge
+    ? hasBuildings
+      ? -d / 2 - 0.8
+      : -d / 2 - 0.45
+    : hasBuildings
+      ? -d / 2 - 0.6
+      : -d / 2 - 0.25
 
   const flagTex = useMemo(
     () => (tile.isCountryHub && tile.countryCode ? getFlagTexture(tile.countryCode) : null),
@@ -790,9 +800,9 @@ const TileMesh = memo(function TileMesh({
         document.body.style.cursor = 'auto'
       }}
     >
-      {/* Country Flag positioned ABOVE the complex on courtyard edge (slides deeper when houses/hotel are built) */}
+      {/* Country Flag positioned ABOVE the complex on courtyard edge (slides deeper when houses/hotel or BUY FIRST badge are shown) */}
       {flagTex && !transform.isCorner && (
-        <group ref={flagGroupRef} position={[0, 0.044, -d / 2 - 0.25]}>
+        <group ref={flagGroupRef} position={[0, 0.044, targetFlagZ]}>
           <mesh position={[0, -0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[0.58, 0.39]} />
             <meshBasicMaterial color="#ffffff" />
@@ -801,6 +811,38 @@ const TileMesh = memo(function TileMesh({
             <planeGeometry args={[0.52, 0.34]} />
             <meshBasicMaterial map={flagTex} />
           </mesh>
+        </group>
+      )}
+
+      {/* "BUY FIRST" badge right above the country complex and directly below the country flag */}
+      {showBuyFirstBadge && !transform.isCorner && (
+        <group position={[0, 0.056, buyFirstBadgeZ]}>
+          <mesh position={[0, -0.003, 0]}>
+            <boxGeometry args={[0.74, 0.012, 0.19]} />
+            <meshStandardMaterial color="#78350f" roughness={0.4} />
+          </mesh>
+          <mesh>
+            <boxGeometry args={[0.7, 0.016, 0.16]} />
+            <meshStandardMaterial
+              color="#facc15"
+              emissive="#f59e0b"
+              emissiveIntensity={0.22}
+              roughness={0.28}
+            />
+          </mesh>
+          <Text
+            font={GAME_FONT_URL}
+            position={[0, 0.013, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            fontSize={0.095}
+            color="#0f172a"
+            outlineWidth={0.006}
+            outlineColor="#fef08a"
+            anchorX="center"
+            anchorY="middle"
+          >
+            BUY FIRST
+          </Text>
         </group>
       )}
 
@@ -1020,6 +1062,7 @@ export const Board3D = memo(function Board3D() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const visualPositions = useGameStore((s) => s.visualPositions)
@@ -1117,6 +1160,9 @@ export const Board3D = memo(function Board3D() {
       <MiniAirplane position={[-2.1, 0.36, 1.4]} rotationY={0.8} />
       <MiniAirplane position={[2.2, 0.36, -1.6]} rotationY={-2.3} />
 
+      {/* Physical Center Money Pot Pile (grows taller with stacked dollar bills & gold coins) */}
+      <CenterPotMoney3D />
+
       {/* Thick Multi-Layered Physical Card Decks */}
       <PhysicalCardDeck
         position={[-2.15, 0.245, -2.15]}
@@ -1144,6 +1190,7 @@ export const Board3D = memo(function Board3D() {
             isMonopolyComplete={monopolyTileIds.has(tile.id)}
             isCurrentLanding={currentLandingTileId === tile.id}
             isInPathTrail={pathTrailSet.has(tile.id)}
+            showBuyFirstBadge={Boolean(tile.isCountryHub && countryBuyFirst)}
             isSelected={selectedTileId === tile.id}
             onSelect={setSelectedTileId}
             onHoverChange={setHoveredTileId}

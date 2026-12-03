@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bug, Dices, Home, Lock, Navigation, Sparkles, Wallet, X } from 'lucide-react'
+import { Bug, Coins, Dices, Home, Lock, Navigation, Sparkles, Wallet, X } from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, JAIL_TILE_ID } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
@@ -41,6 +41,7 @@ export function DevPanel() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const devSetCash = useGameStore((s) => s.devSetCash)
+  const devSetPot = useGameStore((s) => s.devSetPot)
   const devTeleportToTile = useGameStore((s) => s.devTeleportToTile)
   const devRollToTile = useGameStore((s) => s.devRollToTile)
   const devGrantColorGroup = useGameStore((s) => s.devGrantColorGroup)
@@ -336,6 +337,46 @@ export function DevPanel() {
                       </button>
                     )
                   })}
+                </div>
+              </div>
+
+              {/* 6. Center Pot Simulator */}
+              <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/55 p-2.5">
+                <div className="flex items-center justify-between font-extrabold text-amber-200 uppercase">
+                  <span className="flex items-center gap-1">
+                    <Coins className="h-3.5 w-3.5 text-yellow-300" />
+                    Simulasi Pot Tengah
+                  </span>
+                  <span className="text-emerald-300">${game.freeParkingPot.toLocaleString()}</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  <GameButton
+                    variant="green"
+                    size="sm"
+                    onClick={() => devSetPot(game.freeParkingPot + 50)}
+                  >
+                    +50
+                  </GameButton>
+                  <GameButton
+                    variant="green"
+                    size="sm"
+                    onClick={() => devSetPot(game.freeParkingPot + 250)}
+                  >
+                    +250
+                  </GameButton>
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    onClick={() => devSetPot(game.freeParkingPot + 500)}
+                  >
+                    +500
+                  </GameButton>
+                  <GameButton variant="blue" size="sm" onClick={() => devSetPot(1500)}>
+                    1.5k
+                  </GameButton>
+                  <GameButton variant="slate" size="sm" onClick={() => devSetPot(0)}>
+                    $0
+                  </GameButton>
                 </div>
               </div>
             </GamePanel>

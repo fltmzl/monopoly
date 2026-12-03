@@ -16,9 +16,11 @@ const PLAYERS: PlayerSetupConfig[] = [
   { id: 'p2', name: 'Bot Alpha', isBot: true, color: '#3b82f6', token: 'rocket' },
 ]
 
+const CLASSIC_CONFIG = { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: false }
+
 describe('Monopoly Fase 1 Engine', () => {
   it('initializes players with $1500 at position 0', () => {
-    const state = createInitialGameState(PLAYERS)
+    const state = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     expect(state.players).toHaveLength(2)
     expect(state.players[0].cash).toBe(STARTING_CASH)
     expect(state.players[0].position).toBe(0)
@@ -26,7 +28,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('moves player, offers unowned property, and allows buying', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     // Roll 1 + 2 = 3 -> Baltic Ave ($60)
     const rollRes = gameReducer(initial, {
       type: 'ROLL_DICE',
@@ -50,7 +52,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('grants extra roll on doubles and resets on end turn', () => {
-    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
     // Roll 1 + 1 = 2 (Community Chest, no buy prompt -> directly awaiting_roll again)
     const doubleRoll = gameReducer(initial, {
       type: 'ROLL_DICE',
@@ -89,7 +91,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('awards $200 salary when passing GO', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const nearGo = {
       ...initial,
       players: initial.players.map((p, idx) => (idx === 0 ? { ...p, position: 38 } : p)),
@@ -107,7 +109,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('charges rent and declares bankruptcy + winner when player cannot pay', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
       owners: { 39: 'p2' }, // Boardwalk owned by Bot Alpha ($85 base rent)
@@ -130,7 +132,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('bot AI selects roll, buy, and end turn actions appropriately', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const botTurn = { ...initial, currentPlayerIndex: 1 }
 
     const rollAction = decideBotAction(botTurn)
@@ -146,7 +148,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('treats landing on Penjara (tile 10) as Hanya Lewat (not jailed)', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
       players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 6 } : p)),
@@ -164,7 +166,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('throws player into Penjara (tile 10) when landing on Masuk Penjara (tile 30) and supports bail/double escape', () => {
-    const initial = createInitialGameState(PLAYERS)
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
       players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 26 } : p)),
@@ -229,7 +231,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('enforces even-build/sell house rules and mortgage/unmortgage constraints', () => {
-    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
       owners: { 1: 'p1', 3: 'p1' }, // Complete brown complex
@@ -276,7 +278,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('runs auction on property skip and awards property to highest bidder', () => {
-    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
     const landed = gameReducer(initial, {
       type: 'ROLL_DICE',
       playerId: 'p1',
@@ -301,7 +303,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('draws cards on Chance / Community Chest and supports Use Jail Card + Trade', () => {
-    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
     // Tile 2 is Community Chest; deck order [0] = chest-bonus (+$200)
     const chestRoll = gameReducer(initial, {
       type: 'ROLL_DICE',
@@ -350,7 +352,7 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('builds houses evenly across a complete color group in one action', () => {
-    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false })
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
       owners: { 1: 'p1', 3: 'p1' },
@@ -372,6 +374,9 @@ describe('Monopoly Fase 1 Engine', () => {
         auctionEnabled: false,
         doubleGoBonus: true,
         freeParkingJackpot: true,
+        rollForOrder: false,
+        firstRoundSafe: false,
+        countryBuyFirst: false,
       },
     })
     expect(initial.players[0].cash).toBe(2500)
@@ -452,5 +457,202 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(state.players).toHaveLength(8)
     const uniqueColors = new Set(state.players.map((p) => p.color.toLowerCase()))
     expect(uniqueColors.size).toBe(8)
+  })
+
+  it('determines starting player by highest opening dice roll with tie-breaker rounds', () => {
+    const threePlayers: PlayerSetupConfig[] = [
+      ...PLAYERS,
+      { id: 'p3', name: 'Cara', isBot: true, color: '#22c55e', token: 'gem' },
+    ]
+    const initial = createInitialGameState(threePlayers, {
+      config: { rollForOrder: true, firstRoundSafe: true },
+    })
+    expect(initial.phase).toBe('determining_order')
+    expect(initial.orderRoll?.round).toBe(1)
+
+    // Round 1: p1=9 (4+5), p2=9 (3+6), p3=4 (2+2) -> p1 & p2 tie, p3 eliminated
+    const r1p1 = gameReducer(initial, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [4, 5] })
+    expect(r1p1.state.players[0].position).toBe(0)
+    expect(r1p1.state.currentPlayerIndex).toBe(1)
+
+    expect(decideBotAction(r1p1.state)).toEqual({ type: 'ROLL_DICE', playerId: 'p2' })
+    const r1p2 = gameReducer(r1p1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [3, 6] })
+    expect(r1p2.state.currentPlayerIndex).toBe(2)
+
+    const r1p3 = gameReducer(r1p2.state, { type: 'ROLL_DICE', playerId: 'p3', forcedDice: [2, 2] })
+    expect(r1p3.state.phase).toBe('determining_order')
+    expect(r1p3.state.orderRoll?.round).toBe(2)
+    expect(r1p3.state.orderRoll?.contenderIds).toEqual(['p1', 'p2'])
+    expect(r1p3.events.some((e) => e.type === 'ORDER_TIEBREAKER')).toBe(true)
+
+    // Tie-breaker Round 2: p1=5 (2+3), p2=10 (4+6) -> p2 wins and starts turn 1!
+    const r2p1 = gameReducer(r1p3.state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [2, 3] })
+    expect(r2p1.state.currentPlayerIndex).toBe(1)
+
+    const r2p2 = gameReducer(r2p1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [4, 6] })
+    expect(r2p2.state.phase).toBe('awaiting_roll')
+    expect(r2p2.state.orderRoll).toBeNull()
+    expect(r2p2.state.currentPlayerIndex).toBe(1)
+    expect(r2p2.state.turnNumber).toBe(1)
+    expect(r2p2.events.some((e) => e.type === 'ORDER_DETERMINED')).toBe(true)
+  })
+
+  it('blocks buying, rent, tax, jail, cards, and Free Parking during lap 0 when firstRoundSafe is enabled', () => {
+    const initial = createInitialGameState(PLAYERS, {
+      shuffleDecks: false,
+      config: {
+        rollForOrder: false,
+        firstRoundSafe: true,
+        freeParkingJackpot: true,
+        countryBuyFirst: false,
+      },
+    })
+    expect(initial.players[0].laps).toBe(0)
+
+    // 1. Land on unowned property (#3) on lap 0 -> no buy prompt, no auction
+    const onPropLap0 = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2],
+    })
+    expect(onPropLap0.state.players[0].position).toBe(3)
+    expect(onPropLap0.state.pendingPropertyTileId).toBeNull()
+    expect(onPropLap0.state.phase).toBe('awaiting_end_turn')
+    expect(onPropLap0.events.some((e) => e.type === 'PROPERTY_OFFERED')).toBe(false)
+
+    // 2. Land on Tax (#4 Bea Cukai) on lap 0 -> NO tax charged!
+    const onTaxLap0 = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(onTaxLap0.state.players[0].position).toBe(4)
+    expect(onTaxLap0.state.players[0].cash).toBe(STARTING_CASH)
+    expect(onTaxLap0.state.freeParkingPot).toBe(0)
+    expect(onTaxLap0.events.some((e) => e.type === 'TAX_PAID')).toBe(false)
+
+    // 3. Land on owned property (#3) on lap 0 -> NO rent charged!
+    const ownedTileSetup = {
+      ...initial,
+      owners: { 3: 'p2' },
+    }
+    const onOwnedLap0 = gameReducer(ownedTileSetup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2],
+    })
+    expect(onOwnedLap0.state.players[0].cash).toBe(STARTING_CASH)
+    expect(onOwnedLap0.state.players[1].cash).toBe(STARTING_CASH)
+    expect(onOwnedLap0.events.some((e) => e.type === 'RENT_PAID')).toBe(false)
+
+    // 4. Land on Masuk Penjara (#30) on lap 0 -> NOT sent to Jail!
+    const beforeJailLap0 = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 26 } : p)),
+    }
+    const onGoToJailLap0 = gameReducer(beforeJailLap0, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(onGoToJailLap0.state.players[0].position).toBe(30)
+    expect(onGoToJailLap0.state.players[0].inJail).toBe(false)
+    expect(onGoToJailLap0.events.some((e) => e.type === 'SENT_TO_JAIL')).toBe(false)
+
+    // 5. Land on Community Chest (#2) on lap 0 -> no card drawn
+    const backToStart = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 0 } : p)),
+    }
+    const onChestLap0 = gameReducer(backToStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1],
+    })
+    expect(onChestLap0.events.some((e) => e.type === 'CARD_DRAWN')).toBe(false)
+    expect(onChestLap0.state.players[0].cash).toBe(STARTING_CASH)
+
+    // 6. Land on Transit Bebas (#20) on lap 0 with money in Pot -> cannot claim Pot or teleport
+    const beforeParkingLap0 = {
+      ...initial,
+      freeParkingPot: 500,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 16 } : p)),
+    }
+    const onParkingLap0 = gameReducer(beforeParkingLap0, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(onParkingLap0.state.phase).toBe('awaiting_end_turn')
+    expect(onParkingLap0.state.freeParkingPot).toBe(500)
+    expect(onParkingLap0.state.players[0].cash).toBe(STARTING_CASH)
+
+    // 7. Pass GO (#38 + 5 -> #3, laps becomes 1) -> unowned property (#3) IS offered!
+    const nearGo = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 38 } : p)),
+    }
+    const passedGoAndLanded = gameReducer(nearGo, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 3],
+    })
+    expect(passedGoAndLanded.state.players[0].laps).toBe(1)
+    expect(passedGoAndLanded.state.players[0].position).toBe(3)
+    expect(passedGoAndLanded.state.phase).toBe('awaiting_decision')
+    expect(passedGoAndLanded.state.pendingPropertyTileId).toBe(3)
+    expect(passedGoAndLanded.events.some((e) => e.type === 'PROPERTY_OFFERED')).toBe(true)
+  })
+
+  it('enforces countryBuyFirst rule: hub country must be owned before complexes can be bought by anyone', () => {
+    const initial = createInitialGameState(PLAYERS, {
+      shuffleDecks: false,
+      config: { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: true },
+    })
+
+    // 1. p1 lands on #3 Teluk Ha Long while #1 Negara Vietnam is unowned -> locked!
+    const lockedLand = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2],
+    })
+    expect(lockedLand.state.players[0].position).toBe(3)
+    expect(lockedLand.state.phase).toBe('awaiting_end_turn')
+    expect(lockedLand.state.pendingPropertyTileId).toBeNull()
+    expect(lockedLand.events.some((e) => e.type === 'PROPERTY_OFFERED')).toBe(false)
+
+    // 2. Railroads (#5) are NOT locked by countryBuyFirst
+    const beforeAirport = {
+      ...initial,
+      players: initial.players.map((p, i) => (i === 0 ? { ...p, position: 1 } : p)),
+    }
+    const airportLand = gameReducer(beforeAirport, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(airportLand.state.phase).toBe('awaiting_decision')
+    expect(airportLand.state.pendingPropertyTileId).toBe(5)
+
+    // 3. After p1 owns #1 Negara Vietnam, p2 (another player) lands on #3 -> CAN buy!
+    const withCountryOwned = {
+      ...initial,
+      owners: { 1: 'p1' },
+      currentPlayerIndex: 1,
+    }
+    const unlockedForOther = gameReducer(withCountryOwned, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(unlockedForOther.state.phase).toBe('awaiting_decision')
+    expect(unlockedForOther.state.pendingPropertyTileId).toBe(3)
+
+    const boughtByOther = gameReducer(unlockedForOther.state, {
+      type: 'BUY_PROPERTY',
+      playerId: 'p2',
+      tileId: 3,
+    })
+    expect(boughtByOther.state.owners[3]).toBe('p2')
   })
 })

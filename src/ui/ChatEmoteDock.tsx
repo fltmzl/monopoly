@@ -1,20 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { MessageCircle, Send, Smile, X } from 'lucide-react'
+import { MessageCircle, Send, Sparkles, X } from 'lucide-react'
 import { useGameStore } from '../store/gameStore'
 import { GamePanel, GamePillButton } from './components'
 
-const QUICK_EMOTES = ['😎', '🤑', '🔥', '😅', '👏', '😭']
+const QUICK_REACTIONS = [
+  { emoji: '😂', label: 'Wkwk!', text: 'Wkwk kocak!' },
+  { emoji: '😈', label: 'Makan tuh!', text: 'Makan tuh sewa!' },
+  { emoji: '🤡', label: 'Kena pajak!', text: 'Ciee kena pajak!' },
+  { emoji: '😭', label: 'Bangkrut?', text: 'Mau bangkrut nih ye!' },
+  { emoji: '🤑', label: 'Cuan!', text: 'Cuan teross bos!' },
+  { emoji: '🚔', label: 'Penjara!', text: 'Met bobo di sel!' },
+  { emoji: '🙏', label: 'Ampun!', text: 'Ampun bang!' },
+  { emoji: '🔥', label: 'Panass!', text: 'Panas membara!' },
+] as const
+
+const TAUNT_COOLDOWN_MS = 700
 
 export function ChatEmoteDock() {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [unreadCount, setUnreadCount] = useState(0)
+  const [onCooldown, setOnCooldown] = useState(false)
   const lastSeenCountRef = useRef(0)
+  const lastTauntAtRef = useRef(0)
   const listEndRef = useRef<HTMLDivElement | null>(null)
 
   const chatMessages = useGameStore((s) => s.chatMessages)
+  const liveChatToasts = useGameStore((s) => s.liveChatToasts)
   const sendChatMessage = useGameStore((s) => s.sendChatMessage)
+  const dismissChatToast = useGameStore((s) => s.dismissChatToast)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
 
   useEffect(() => {
@@ -34,25 +49,102 @@ export function ChatEmoteDock() {
     setText('')
   }
 
-  const handleQuickEmote = (emote: string) => {
-    sendChatMessage('', emote)
+  const handleQuickReaction = (reaction: (typeof QUICK_REACTIONS)[number]) => {
+    const now = Date.now()
+    if (now - lastTauntAtRef.current < TAUNT_COOLDOWN_MS) return
+    lastTauntAtRef.current = now
+    setOnCooldown(true)
+    setTimeout(() => setOnCooldown(false), TAUNT_COOLDOWN_MS)
+    sendChatMessage(reaction.text, reaction.emoji)
   }
 
   return (
-    <div className="pointer-events-none fixed right-3 bottom-32 z-20 flex flex-col items-end gap-2 sm:right-5 sm:bottom-36">
+    <div className="pointer-events-none fixed top-16 right-3 z-30 flex flex-col items-end gap-2 sm:top-16 sm:right-5">
+      {/* Top Bar: Quick Taunt Strip + Chat Toggle Button (always visible & never blocked by ActionDeck) */}
+      <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/90 px-2 py-1 shadow-lg backdrop-blur-md sm:flex">
+          {QUICK_REACTIONS.slice(0, 6).map((item) => (
+            <button
+              key={item.emoji}
+              type="button"
+              disabled={onCooldown}
+              onClick={() => handleQuickReaction(item)}
+              title={`${item.emoji} ${item.text}`}
+              className="cursor-pointer rounded-full px-1 text-base transition hover:scale-125 active:scale-95 disabled:opacity-50"
+            >
+              {item.emoji}
+            </button>
+          ))}
+        </div>
+
+        <GamePillButton
+          tone="sky"
+          active={open}
+          onClick={() => setOpen((v) => !v)}
+          title="Buka Chat & Emote Taunt Online"
+          className="relative shadow-lg"
+        >
+          <MessageCircle className="h-3.5 w-3.5" />
+          <span>CHAT</span>
+          {unreadCount > 0 && (
+            <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
+        </GamePillButton>
+      </div>
+
+      {/* Live Toast Feed when chat drawer is closed so friends ALWAYS notice chat & taunts */}
+      {!open && liveChatToasts.length > 0 && (
+        <div className="pointer-events-none flex w-80 flex-col items-end gap-2 sm:w-96">
+          <AnimatePresence initial={false}>
+            {liveChatToasts.map(({ id, msg }) => (
+              <motion.button
+                key={id}
+                type="button"
+                onClick={() => {
+                  dismissChatToast(id)
+                  setOpen(true)
+                }}
+                initial={{ opacity: 0, x: 24, scale: 0.9 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: 24, scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                className="pointer-events-auto flex w-full cursor-pointer items-center gap-3 rounded-2xl border-2 border-white/30 bg-slate-950/95 px-4 py-3 text-left text-white shadow-2xl ring-2 ring-amber-300/35 backdrop-blur-md transition hover:brightness-110"
+                style={{ borderLeftWidth: '5px', borderLeftColor: msg.senderColor }}
+              >
+                <span className="shrink-0 text-3xl leading-none">{msg.emote || '💬'}</span>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="truncate text-xs font-extrabold tracking-wide uppercase"
+                    style={{ color: msg.senderColor }}
+                  >
+                    {msg.senderName}
+                  </div>
+                  <div className="truncate font-display text-sm font-black text-slate-50">
+                    {msg.text || `Mengirim reaksi ${msg.emote}`}
+                  </div>
+                </div>
+              </motion.button>
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
+
+      {/* Full Chat & Taunt Panel */}
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.95 }}
+            initial={{ opacity: 0, y: -10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="pointer-events-auto w-72 sm:w-80"
+            exit={{ opacity: 0, y: -8, scale: 0.95 }}
+            className="pointer-events-auto w-76 sm:w-84"
           >
-            <GamePanel className="overflow-hidden border-2 border-sky-400/45 p-3 text-white shadow-2xl">
+            <GamePanel className="overflow-hidden border-2 border-sky-400/50 p-3 text-white shadow-2xl">
               <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
                 <div className="flex items-center gap-1.5 font-display text-xs font-extrabold tracking-wide text-sky-300 uppercase">
                   <MessageCircle className="h-4 w-4" />
-                  <span>Chat & Emote</span>
+                  <span>Chat &amp; Taunt Online</span>
                 </div>
                 <button
                   type="button"
@@ -64,19 +156,24 @@ export function ChatEmoteDock() {
                 </button>
               </div>
 
-              {/* Quick Emote Bar */}
-              <div className="mb-2 flex items-center justify-between gap-1 rounded-xl border border-white/10 bg-slate-950/65 px-2 py-1.5">
-                <Smile className="h-4 w-4 shrink-0 text-amber-300" />
-                <div className="flex flex-1 items-center justify-around gap-1">
-                  {QUICK_EMOTES.map((emote) => (
+              {/* 1-Click Cheeky Taunt Grid */}
+              <div className="mb-2 rounded-xl border border-white/10 bg-slate-950/65 p-1.5">
+                <div className="mb-1 flex items-center gap-1 px-1 text-[10px] font-extrabold tracking-wider text-amber-300 uppercase">
+                  <Sparkles className="h-3 w-3" />
+                  <span>Reaksi &amp; Ejekan Cepat</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {QUICK_REACTIONS.map((item) => (
                     <button
-                      key={emote}
+                      key={item.emoji}
                       type="button"
-                      onClick={() => handleQuickEmote(emote)}
-                      title={`Kirim emote ${emote}`}
-                      className="cursor-pointer rounded-lg px-1.5 py-0.5 text-base transition hover:scale-125 hover:bg-white/10 active:scale-95"
+                      disabled={onCooldown}
+                      onClick={() => handleQuickReaction(item)}
+                      title={item.text}
+                      className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-slate-900/90 px-2 py-1 text-left text-[11px] font-bold text-slate-100 transition hover:border-amber-300/60 hover:bg-slate-800 active:scale-95 disabled:opacity-50"
                     >
-                      {emote}
+                      <span className="text-base leading-none">{item.emoji}</span>
+                      <span className="truncate">{item.label}</span>
                     </button>
                   ))}
                 </div>
@@ -86,7 +183,7 @@ export function ChatEmoteDock() {
               <div className="mb-2.5 flex max-h-44 min-h-24 flex-col gap-1.5 overflow-y-auto pr-1 text-xs">
                 {chatMessages.length === 0 ? (
                   <div className="my-auto py-4 text-center text-[11px] font-semibold text-slate-400">
-                    Belum ada pesan. Sapa temanmu atau kirim emote!
+                    Belum ada pesan. Sapa atau ejek temanmu!
                   </div>
                 ) : (
                   chatMessages.map((msg) => {
@@ -102,7 +199,7 @@ export function ChatEmoteDock() {
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
                           <span style={{ color: msg.senderColor }}>{msg.senderName}</span>
-                          {msg.emote && <span className="text-sm leading-none">{msg.emote}</span>}
+                          {msg.emote && <span className="text-base leading-none">{msg.emote}</span>}
                         </div>
                         {msg.text && (
                           <p className="mt-0.5 break-words text-[11px] font-semibold text-slate-100">
@@ -129,7 +226,7 @@ export function ChatEmoteDock() {
                   maxLength={140}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="Tulis pesan singkat..."
+                  placeholder="Tulis pesan atau ejekan..."
                   className="min-w-0 flex-1 rounded-xl border border-white/20 bg-slate-950/90 px-2.5 py-1.5 text-xs font-semibold text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
                 />
                 <button
@@ -145,39 +242,6 @@ export function ChatEmoteDock() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Quick Emote Strip + Chat Toggle Button */}
-      <div className="pointer-events-auto flex items-center gap-1.5">
-        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/85 px-2 py-1 shadow-lg backdrop-blur-md sm:flex">
-          {QUICK_EMOTES.slice(0, 4).map((emote) => (
-            <button
-              key={emote}
-              type="button"
-              onClick={() => handleQuickEmote(emote)}
-              title={`Emote cepat ${emote}`}
-              className="cursor-pointer rounded-full px-1 text-sm transition hover:scale-125 active:scale-95"
-            >
-              {emote}
-            </button>
-          ))}
-        </div>
-
-        <GamePillButton
-          tone="sky"
-          active={open}
-          onClick={() => setOpen((v) => !v)}
-          title="Buka Chat & Emote Online"
-          className="relative"
-        >
-          <MessageCircle className="h-3.5 w-3.5" />
-          <span>CHAT</span>
-          {unreadCount > 0 && (
-            <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
-          )}
-        </GamePillButton>
-      </div>
     </div>
   )
 }

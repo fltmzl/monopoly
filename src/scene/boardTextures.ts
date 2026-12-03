@@ -13,6 +13,7 @@ const cachedFlags: Partial<Record<AsianCountryCode, THREE.CanvasTexture>> = {}
 const cachedDecks: Record<string, THREE.CanvasTexture> = {}
 const cachedFrames: Record<string, THREE.CanvasTexture> = {}
 const cachedFacades: Record<string, THREE.CanvasTexture> = {}
+const cachedDollarBills: Record<number, THREE.CanvasTexture> = {}
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas')
@@ -755,4 +756,63 @@ function drawStar(
   ctx.fillStyle = color
   ctx.fill()
   ctx.restore()
+}
+
+const BILL_PALETTES: Record<
+  20 | 50 | 100 | 500,
+  { paper: string; ink: string; accent: string; label: string }
+> = {
+  20: { paper: '#dcfce7', ink: '#15803d', accent: '#22c55e', label: '20' },
+  50: { paper: '#fef3c7', ink: '#b45309', accent: '#f59e0b', label: '50' },
+  100: { paper: '#cffafe', ink: '#0e7490', accent: '#06b6d4', label: '100' },
+  500: { paper: '#f3e8ff', ink: '#6d28d9', accent: '#a855f7', label: '500' },
+}
+
+export function getDollarBillTexture(denom: 20 | 50 | 100 | 500): THREE.CanvasTexture {
+  if (cachedDollarBills[denom]) return cachedDollarBills[denom]
+
+  const pal = BILL_PALETTES[denom]
+  const [canvas, ctx] = createCanvas(256, 128)
+
+  ctx.fillStyle = pal.paper
+  ctx.fillRect(0, 0, 256, 128)
+
+  // Ornate inner bill border
+  ctx.strokeStyle = pal.ink
+  ctx.lineWidth = 6
+  ctx.strokeRect(10, 10, 236, 108)
+  ctx.lineWidth = 2
+  ctx.strokeStyle = pal.accent
+  ctx.strokeRect(18, 18, 220, 92)
+
+  // Center medallion
+  ctx.fillStyle = pal.accent
+  ctx.globalAlpha = 0.22
+  ctx.beginPath()
+  ctx.ellipse(128, 64, 42, 34, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.globalAlpha = 1
+
+  ctx.strokeStyle = pal.ink
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  ctx.ellipse(128, 64, 42, 34, 0, 0, Math.PI * 2)
+  ctx.stroke()
+
+  ctx.fillStyle = pal.ink
+  ctx.font = '900 34px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(`$${pal.label}`, 128, 66)
+
+  // Four corner denomination numbers
+  ctx.font = '900 18px sans-serif'
+  ctx.fillText(pal.label, 36, 32)
+  ctx.fillText(pal.label, 220, 32)
+  ctx.fillText(pal.label, 36, 98)
+  ctx.fillText(pal.label, 220, 98)
+
+  const tex = finalizeTexture(canvas)
+  cachedDollarBills[denom] = tex
+  return tex
 }

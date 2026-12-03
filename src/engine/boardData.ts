@@ -41,6 +41,9 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   auctionEnabled: true,
   doubleGoBonus: false,
   freeParkingJackpot: true,
+  firstRoundSafe: true,
+  rollForOrder: true,
+  countryBuyFirst: true,
 }
 
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
@@ -64,6 +67,18 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       typeof partial?.freeParkingJackpot === 'boolean'
         ? partial.freeParkingJackpot
         : DEFAULT_GAME_CONFIG.freeParkingJackpot,
+    firstRoundSafe:
+      typeof partial?.firstRoundSafe === 'boolean'
+        ? partial.firstRoundSafe
+        : DEFAULT_GAME_CONFIG.firstRoundSafe,
+    rollForOrder:
+      typeof partial?.rollForOrder === 'boolean'
+        ? partial.rollForOrder
+        : DEFAULT_GAME_CONFIG.rollForOrder,
+    countryBuyFirst:
+      typeof partial?.countryBuyFirst === 'boolean'
+        ? partial.countryBuyFirst
+        : DEFAULT_GAME_CONFIG.countryBuyFirst,
   }
 }
 
@@ -553,4 +568,20 @@ export function getTileById(tileId: number): Tile {
     throw new Error(`Invalid tile id: ${tileId}`)
   }
   return tile
+}
+
+export function getCountryHubForTile(tile: Tile): Tile | null {
+  if (!tile.group || tile.isCountryHub) return null
+  return BOARD_TILES.find((t) => t.group === tile.group && t.isCountryHub) ?? null
+}
+
+export function isTileLockedByCountryBuyFirst(
+  tile: Tile,
+  owners: Record<number, string>,
+  countryBuyFirst: boolean,
+): Tile | null {
+  if (!countryBuyFirst) return null
+  const hub = getCountryHubForTile(tile)
+  if (!hub || owners[hub.id]) return null
+  return hub
 }

@@ -29,6 +29,55 @@ export interface ChatMessage {
   timestamp: number
 }
 
+export type PauseReason = 'manual_host' | 'all_disconnected' | 'autosave'
+
+export interface PublicSavedSeatBinding {
+  seatIndex: number
+  playerId: string
+  name: string
+  color: string
+  token: TokenShape
+  wasBot: boolean
+  cash: number
+  propertyCount: number
+  bankrupt: boolean
+}
+
+export interface SavedSeatBinding extends PublicSavedSeatBinding {
+  resumeKey: string | null
+}
+
+export interface PendingClaimant {
+  sessionId: string
+  name: string
+  connected: boolean
+}
+
+export interface SavedSessionSummary {
+  saveId: string
+  roomCodeOrigin: string
+  turnNumber: number
+  phase: GameState['phase']
+  pauseReason: PauseReason
+  createdAt: number
+  updatedAt: number
+  players: PublicSavedSeatBinding[]
+}
+
+export interface SavedSessionPayload {
+  version: 1
+  saveId: string
+  roomCodeOrigin: string
+  createdAt: number
+  updatedAt: number
+  pauseReason: PauseReason
+  maxPlayers: number
+  gameConfig: GameConfig
+  gameState: GameState
+  seatBindings: SavedSeatBinding[]
+  chatMessages: ChatMessage[]
+}
+
 export interface RoomSnapshot {
   roomId: string
   status: 'waiting' | 'playing'
@@ -38,12 +87,23 @@ export interface RoomSnapshot {
   seats: RoomSeat[]
   game: GameState | null
   chatMessages: ChatMessage[]
+  saveId: string | null
+  isResumedRoom: boolean
+  pausedByHost: boolean
+  savedSeatBindings: PublicSavedSeatBinding[]
+  pendingClaimants: PendingClaimant[]
 }
 
 export interface RoomWelcomePayload {
   roomId: string
   sessionId: string
   playerId: string
+}
+
+export interface RoomSessionPausedPayload {
+  saveId: string
+  reason: PauseReason
+  message: string
 }
 
 export interface RoomActionResultPayload {
@@ -61,6 +121,7 @@ export interface ClientJoinOptions {
   fillWithBots?: boolean
   config?: Partial<GameConfig>
   resumeKey?: string
+  resumeSaveId?: string
 }
 
 export const DEFAULT_SEAT_COLORS = PLAYER_COLORS.slice(0, 8)

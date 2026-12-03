@@ -1,6 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, calculateTileRent, getTileById, isOwnableTile } from '../engine'
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  calculateTileRent,
+  getTileById,
+  isOwnableTile,
+  isTileLockedByCountryBuyFirst,
+} from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel, PropertyManageButtons } from './components'
 
@@ -107,6 +114,7 @@ export function TileInspector() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
   const phase = useGameStore((s) => s.game.phase)
@@ -126,6 +134,12 @@ export function TileInspector() {
   const isTileMortgaged = tile ? Boolean(mortgaged[tile.id]) : false
   const hoveredHouseLevel = hoveredTile ? (houses[hoveredTile.id] ?? 0) : 0
   const hoveredMortgaged = hoveredTile ? Boolean(mortgaged[hoveredTile.id]) : false
+  const selectedBuyFirstBlocker =
+    tile && !ownerId ? isTileLockedByCountryBuyFirst(tile, owners, countryBuyFirst) : null
+  const hoveredBuyFirstBlocker =
+    hoveredTile && !hoveredOwnerId
+      ? isTileLockedByCountryBuyFirst(hoveredTile, owners, countryBuyFirst)
+      : null
   const currentRent =
     tile && ownerId
       ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1], houses, mortgaged)
@@ -220,6 +234,16 @@ export function TileInspector() {
                     Pemilik: {hoveredOwner.name}
                   </div>
                 )}
+                {hoveredBuyFirstBlocker && (
+                  <div className="mt-0.5 text-[10px] font-extrabold text-amber-700">
+                    🔒 Buy First: Beli {hoveredBuyFirstBlocker.shortName} dulu
+                  </div>
+                )}
+                {hoveredTile.isCountryHub && countryBuyFirst && (
+                  <div className="mt-0.5 text-[10px] font-extrabold text-amber-700">
+                    ★ Negara (Buy First Wilayah)
+                  </div>
+                )}
               </div>
             </div>
           </motion.div>
@@ -303,6 +327,10 @@ export function TileInspector() {
                       • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
                     </span>
                   ) : null}
+                </span>
+              ) : selectedBuyFirstBlocker ? (
+                <span className="font-bold text-amber-300">
+                  🔒 Terkunci (Buy First): {selectedBuyFirstBlocker.name} harus terbeli lebih dulu!
                 </span>
               ) : (
                 'Belum dimiliki — tersedia untuk dibeli!'

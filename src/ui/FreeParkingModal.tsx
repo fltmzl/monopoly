@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Coins, Compass, PlaneTakeoff, Sparkles } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, calculateTileRent, isOwnableTile } from '../engine'
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  DEFAULT_GAME_CONFIG,
+  calculateTileRent,
+  isOwnableTile,
+} from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GameModal, GamePanel, GamePillButton } from './components'
 
@@ -17,6 +23,7 @@ export function FreeParkingModal() {
   const [filter, setFilter] = useState<TileFilter>('all')
   const [selectedTileId, setSelectedTileId] = useState<number>(0)
 
+  const config = game.config ?? DEFAULT_GAME_CONFIG
   const currentPlayer = game.players[game.currentPlayerIndex]
   const show = Boolean(
     !isAnimating &&
@@ -192,9 +199,9 @@ export function FreeParkingModal() {
                       subTone = 'text-rose-300'
                     }
                   } else if (tile.id === 0) {
-                    const goPay = game.config.doubleGoBonus
-                      ? game.config.goSalary * 2
-                      : game.config.goSalary
+                    const goPay = config.doubleGoBonus
+                      ? config.goSalary * 2
+                      : config.goSalary
                     subLabel = `Bonus +$${goPay}`
                     subTone = 'text-amber-300'
                   } else if (tile.type === 'go_to_jail') {
@@ -224,9 +231,9 @@ export function FreeParkingModal() {
                         <span className="text-[9px] font-bold text-slate-400">#{tile.id}</span>
                       </div>
                       <div className={`mt-1 text-[10px] font-bold ${subTone}`}>{subLabel}</div>
-                      {passesGo && tile.id !== 0 && game.config.goSalary > 0 && (
+                      {passesGo && tile.id !== 0 && config.goSalary > 0 && (
                         <div className="mt-0.5 text-[9px] font-extrabold text-amber-300">
-                          + Lewat MULAI (+${game.config.goSalary})
+                          + Lewat MULAI (+${config.goSalary})
                         </div>
                       )}
                     </button>
@@ -241,11 +248,11 @@ export function FreeParkingModal() {
                       Tujuan: {selectedTile.name} (#{selectedTile.id})
                     </div>
                     <div className="text-[10px] font-bold text-sky-300">
-                      {selectedTile.id < 20 && game.config.goSalary > 0
+                      {selectedTile.id < 20 && config.goSalary > 0
                         ? `Melewati MULAI (+$${
-                            selectedTile.id === 0 && game.config.doubleGoBonus
-                              ? game.config.goSalary * 2
-                              : game.config.goSalary
+                            selectedTile.id === 0 && config.doubleGoBonus
+                              ? config.goSalary * 2
+                              : config.goSalary
                           })`
                         : 'Terbang searah jarum jam dari Transit Bebas'}
                     </div>

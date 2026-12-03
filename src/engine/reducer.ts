@@ -6,6 +6,7 @@ import {
   MIN_PLAYERS,
   getTileById,
   isOwnableTile,
+  isTileLockedByCountryBuyFirst,
   normalizeGameConfig,
   pickUnusedColor,
 } from './boardData'
@@ -380,6 +381,10 @@ function computeGoPayout(config: GameConfig, passedGo: boolean, landedTileId: nu
   return config.goSalary
 }
 
+function isPlayerBlockedFirstRound(state: GameState, player: Player): boolean {
+  return Boolean(state.config.firstRoundSafe && player.laps < 1)
+}
+
 export function createInitialGameState(
   setups: PlayerSetupConfig[],
   options?: { shuffleDecks?: boolean; config?: Partial<GameConfig> },
@@ -402,6 +407,7 @@ export function createInitialGameState(
       token: s.token,
       cash: config.startingCash,
       position: 0,
+      laps: 0,
       inJail: false,
       jailTurns: 0,
       jailCards: 0,
@@ -409,12 +415,20 @@ export function createInitialGameState(
     }
   })
 
+  const determineOrder = config.rollForOrder
   return {
     config,
     freeParkingPot: 0,
     players,
     currentPlayerIndex: 0,
-    phase: 'awaiting_roll',
+    phase: determineOrder ? 'determining_order' : 'awaiting_roll',
+    orderRoll: determineOrder
+      ? {
+          contenderIds: players.map((p) => p.id),
+          rolls: {},
+          round: 1,
+        }
+      : null,
     turnNumber: 1,
     lastDice: null,
     doublesCount: 0,
@@ -430,7 +444,11 @@ export function createInitialGameState(
     communityChestCursor: 0,
     lastDrawnCard: null,
     winnerId: null,
-    logs: [`Permainan dimulai! Giliran ${players[0].name} melempar dadu.`],
+    logs: [
+      determineOrder
+        ? `Adu dadu penentu urutan dimulai! ${players[0].name} melempar dadu pertama.`
+        : `Permainan dimulai! Giliran ${players[0].name} melempar dadu.`,
+    ],
   }
 }
 
@@ -610,11 +628,151 @@ function handleUseJailCard(state: GameState, currentPlayer: Player): ReducerResu
   }
 }
 
+function handleDeterminingOrderRoll(
+  state: GameState,
+  currentPlayer: Player,
+  forcedDice?: [number, number],
+): ReducerResult {
+  const orderRoll = state.orderRoll
+  if (!orderRoll || !orderRoll.contenderIds.includes(currentPlayer.id)) {
+    return { state, events: [] }
+  }
+
+  const d1 = forcedDice ? forcedDice[0] : rollSingleDie()
+  const d2 = forcedDice ? forcedDice[1] : rollSingleDie()
+  const dice: [number, number] = [d1, d2]
+  const total = d1 + d2
+  const nextRolls = {
+    ...orderRoll.rolls,
+    [currentPlayer.id]: { dice, total },
+  }
+
+  const events: GameEvent[] = [
+    {
+      type: 'DICE_ROLLED',
+      playerId: currentPlayer.id,
+      dice,
+      isDouble: d1 === d2,
+      doublesCount: 0,
+    },
+    {
+      type: 'ORDER_ROLL_RECORDED',
+      playerId: currentPlayer.id,
+      dice,
+      total,
+      round: orderRoll.round,
+    },
+  ]
+
+  const unrolled = orderRoll.contenderIds.filter((id) => !nextRolls[id])
+  if (unrolled.length > 0) {
+    const curPos = orderRoll.contenderIds.indexOf(currentPlayer.id)
+    let nextContenderId = unrolled[0]
+    for (let offset = 1; offset <= orderRoll.contenderIds.length; offset += 1) {
+      const candidateId =
+        orderRoll.contenderIds[(curPos + offset) % orderRoll.contenderIds.length]
+      if (!nextRolls[candidateId]) {
+        nextContenderId = candidateId
+        break
+      }
+    }
+    const nextIdx = state.players.findIndex((p) => p.id === nextContenderId)
+    const nextPlayer = state.players[nextIdx]
+    const logs = appendLog(
+      state.logs,
+      `${currentPlayer.name} melempar ${d1} + ${d2} = ${total}. Giliran ${nextPlayer.name} mengundi!`,
+    )
+    return {
+      state: {
+        ...state,
+        orderRoll: { ...orderRoll, rolls: nextRolls },
+        currentPlayerIndex: nextIdx,
+        lastDice: dice,
+        doublesCount: 0,
+        logs,
+      },
+      events,
+    }
+  }
+
+  // Everyone in contenderIds rolled: find highest score
+  let maxTotal = -1
+  for (const id of orderRoll.contenderIds) {
+    maxTotal = Math.max(maxTotal, nextRolls[id].total)
+  }
+  const winners = orderRoll.contenderIds.filter((id) => nextRolls[id].total === maxTotal)
+
+  if (winners.length === 1) {
+    const winnerId = winners[0]
+    const winnerIdx = state.players.findIndex((p) => p.id === winnerId)
+    const winnerPlayer = state.players[winnerIdx]
+    events.push({
+      type: 'ORDER_DETERMINED',
+      winnerId,
+      highestTotal: maxTotal,
+    })
+    const logs = appendLog(
+      state.logs,
+      `${currentPlayer.name} melempar ${d1} + ${d2} = ${total}. ${winnerPlayer.name} tertinggi (${maxTotal}) dan mendapat giliran pertama!`,
+    )
+    return {
+      state: {
+        ...state,
+        phase: 'awaiting_roll',
+        orderRoll: null,
+        currentPlayerIndex: winnerIdx,
+        turnNumber: 1,
+        lastDice: dice,
+        doublesCount: 0,
+        logs,
+      },
+      events,
+    }
+  }
+
+  // Tie-breaker round among highest scorers
+  const nextRound = orderRoll.round + 1
+  const firstTieIdx = state.players.findIndex((p) => p.id === winners[0])
+  const winnerNames = winners
+    .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
+    .join(', ')
+  events.push({
+    type: 'ORDER_TIEBREAKER',
+    contenderIds: winners,
+    highestTotal: maxTotal,
+    round: nextRound,
+  })
+  const logs = appendLog(
+    state.logs,
+    `${currentPlayer.name} melempar ${d1} + ${d2} = ${total}. Seri di angka ${maxTotal} (${winnerNames})! Ronde ulang #${nextRound}.`,
+  )
+  return {
+    state: {
+      ...state,
+      phase: 'determining_order',
+      orderRoll: {
+        contenderIds: winners,
+        rolls: {},
+        round: nextRound,
+      },
+      currentPlayerIndex: firstTieIdx,
+      lastDice: dice,
+      doublesCount: 0,
+      logs,
+    },
+    events,
+  }
+}
+
 function handleRollDice(
   state: GameState,
   currentPlayer: Player,
   forcedDice?: [number, number],
 ): ReducerResult {
+  if (state.phase === 'determining_order') {
+    return handleDeterminingOrderRoll(state, currentPlayer, forcedDice)
+  }
+
   if (state.phase !== 'awaiting_roll') {
     return { state, events: [] }
   }
@@ -788,7 +946,7 @@ function handleRollDice(
   }
 
   const rawDoublesCount = isDouble ? state.doublesCount + 1 : 0
-  const hitMaxDoubles = rawDoublesCount >= 3
+  const hitMaxDoubles = !isPlayerBlockedFirstRound(state, currentPlayer) && rawDoublesCount >= 3
   const nextDoublesCount = hitMaxDoubles ? 0 : rawDoublesCount
 
   const events: GameEvent[] = [
@@ -867,6 +1025,7 @@ function resolveBoardMovement(
       ? {
           ...p,
           position: to,
+          laps: passedGo ? p.laps + 1 : p.laps,
           cash: p.cash + goPayout,
         }
       : p,
@@ -1056,6 +1215,20 @@ function resolveTileLanding(
   const landedTile = getTileById(tileId)
   const fallbackPhase: GameState['phase'] = allowDoubleRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
 
+  if (isPlayerBlockedFirstRound(state, player)) {
+    const message = `Putaran 1 aman di ${landedTile.name} — bebas pajak, sewa, & penjara; belum boleh beli atau ambil apa pun.`
+    events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+    return {
+      state: {
+        ...state,
+        phase: fallbackPhase,
+        pendingPropertyTileId: null,
+        logs: appendLog(state.logs, `${player.name}: ${message}`),
+      },
+      events,
+    }
+  }
+
   if (landedTile.type === 'go_to_jail') {
     const players = state.players.map((p) =>
       p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
@@ -1085,6 +1258,25 @@ function resolveTileLanding(
   if (isOwnableTile(landedTile)) {
     const ownerId = state.owners[landedTile.id]
     if (!ownerId) {
+      const blockingCountry = isTileLockedByCountryBuyFirst(
+        landedTile,
+        state.owners,
+        state.config.countryBuyFirst,
+      )
+      if (blockingCountry) {
+        const message = `Buy First: ${blockingCountry.name} harus terbeli dulu sebelum ${landedTile.name} bisa dibeli!`
+        events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+        return {
+          state: {
+            ...state,
+            phase: fallbackPhase,
+            pendingPropertyTileId: null,
+            logs: appendLog(state.logs, `${player.name}: ${message}`),
+          },
+          events,
+        }
+      }
+
       const price = landedTile.price ?? 0
       if (player.cash >= price) {
         events.push({
@@ -1482,6 +1674,7 @@ function resolveTileLanding(
           ? {
               ...p,
               position: targetTileId,
+              laps: passedGo ? p.laps + 1 : p.laps,
               cash: p.cash + goPayout,
             }
           : p,
@@ -1641,6 +1834,7 @@ function handleFreeParkingTeleport(
       ? {
           ...p,
           position: targetTileId,
+          laps: passedGo ? p.laps + 1 : p.laps,
           cash: p.cash + goPayout,
         }
       : p,
@@ -1696,7 +1890,12 @@ function handleBuyProperty(
 
   const tile = getTileById(tileId)
   const price = tile.price ?? 0
-  if (!isOwnableTile(tile) || state.owners[tileId] || currentPlayer.cash < price) {
+  if (
+    !isOwnableTile(tile) ||
+    state.owners[tileId] ||
+    currentPlayer.cash < price ||
+    isTileLockedByCountryBuyFirst(tile, state.owners, state.config.countryBuyFirst)
+  ) {
     return { state, events: [] }
   }
 

@@ -77,6 +77,7 @@ export interface Player {
   token: TokenShape
   cash: number
   position: number
+  laps: number
   inJail: boolean
   jailTurns: number
   jailCards: number
@@ -84,12 +85,24 @@ export interface Player {
 }
 
 export type TurnPhase =
+  | 'determining_order'
   | 'awaiting_roll'
   | 'awaiting_decision'
   | 'awaiting_auction'
   | 'awaiting_free_parking'
   | 'awaiting_end_turn'
   | 'game_over'
+
+export interface OrderRollEntry {
+  dice: [number, number]
+  total: number
+}
+
+export interface OrderRollState {
+  contenderIds: string[]
+  rolls: Record<string, OrderRollEntry>
+  round: number
+}
 
 export interface AuctionState {
   tileId: number
@@ -119,6 +132,9 @@ export interface GameConfig {
   auctionEnabled: boolean
   doubleGoBonus: boolean
   freeParkingJackpot: boolean
+  firstRoundSafe: boolean
+  rollForOrder: boolean
+  countryBuyFirst: boolean
 }
 
 export interface GameState {
@@ -127,6 +143,7 @@ export interface GameState {
   players: Player[]
   currentPlayerIndex: number
   phase: TurnPhase
+  orderRoll: OrderRollState | null
   turnNumber: number
   lastDice: [number, number] | null
   doublesCount: number
@@ -389,6 +406,24 @@ export type GameEvent =
   | {
       type: 'GAME_WON'
       winnerId: string
+    }
+  | {
+      type: 'ORDER_ROLL_RECORDED'
+      playerId: string
+      dice: [number, number]
+      total: number
+      round: number
+    }
+  | {
+      type: 'ORDER_TIEBREAKER'
+      contenderIds: string[]
+      highestTotal: number
+      round: number
+    }
+  | {
+      type: 'ORDER_DETERMINED'
+      winnerId: string
+      highestTotal: number
     }
 
 export interface ReducerResult {

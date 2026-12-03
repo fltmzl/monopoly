@@ -21,6 +21,7 @@ export function App() {
   const screen = useGameStore((s) => s.screen)
   const playMode = useGameStore((s) => s.playMode)
   const onlineError = useGameStore((s) => s.onlineError)
+  const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
   const attemptReconnectOnline = useGameStore((s) => s.attemptReconnectOnline)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const phase = useGameStore((s) => s.game.phase)
@@ -114,7 +115,36 @@ export function App() {
           <SettingsModal />
           <VictoryModal />
 
-          {playMode === 'online' && onlineError && (
+          {playMode === 'online' && sessionPausedNotice && (
+            <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+              <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-3xl border-2 border-amber-400/70 bg-slate-900 p-6 text-center text-white shadow-2xl">
+                <div className="rounded-full bg-amber-400/20 px-3 py-1 font-display text-xs font-extrabold tracking-wider text-amber-300 uppercase">
+                  Sesi Tersimpan
+                </div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Permainan Dijeda untuk Lain Hari
+                </h3>
+                <p className="text-xs leading-relaxed font-semibold text-slate-300">
+                  {sessionPausedNotice.message}
+                </p>
+                {sessionPausedNotice.saveId && (
+                  <div className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-1 font-mono text-[11px] font-bold text-amber-300">
+                    ID Sesi: {sessionPausedNotice.saveId}
+                  </div>
+                )}
+                <GameButton
+                  variant="gold"
+                  size="md"
+                  className="mt-1 w-full"
+                  onClick={() => void leaveOnlineRoom()}
+                >
+                  KEMBALI KE LOBI
+                </GameButton>
+              </div>
+            </div>
+          )}
+
+          {playMode === 'online' && onlineError && !sessionPausedNotice && (
             <div className="pointer-events-auto fixed top-16 left-1/2 z-50 flex w-[92vw] max-w-md -translate-x-1/2 flex-col items-center gap-2 rounded-2xl border-2 border-rose-400/70 bg-slate-950/95 p-4 text-center text-white shadow-2xl">
               <p className="text-xs font-bold text-rose-200">{onlineError}</p>
               <div className="flex items-center gap-2">

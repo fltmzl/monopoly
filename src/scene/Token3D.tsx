@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Player, TokenShape } from '../engine'
@@ -366,6 +367,7 @@ function HopParticles({ triggerKey, color }: { triggerKey: string; color: string
 
 export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
   const visualTileId = useGameStore((s) => s.visualPositions[player.id] ?? player.position)
+  const emote = useGameStore((s) => s.playerEmotes[player.id])
   const groupRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Mesh>(null)
   const [targetX, targetZ] = getTokenWorldTarget(visualTileId, slotIndex)
@@ -431,6 +433,23 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
       {player.inJail && !player.bankrupt && <JailCage3D />}
       <HopParticles triggerKey={`${visualTileId}`} color={player.color} />
       <TokenModel shape={player.token} color={player.color} />
+      {emote && (
+        <Html
+          position={[0, 1.32, 0]}
+          center
+          zIndexRange={[25, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <div className="flex items-center gap-2 whitespace-nowrap rounded-2xl border-[3px] border-slate-900 bg-gradient-to-br from-amber-100 via-white to-sky-50 px-3.5 py-2 text-slate-950 shadow-2xl ring-2 ring-amber-300/80">
+            <span className="text-3xl leading-none">{emote.text}</span>
+            {emote.caption && (
+              <span className="max-w-[190px] truncate font-display text-sm font-black">
+                {emote.caption}
+              </span>
+            )}
+          </div>
+        </Html>
+      )}
     </group>
   )
 }

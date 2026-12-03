@@ -1,7 +1,12 @@
 import { Client, type Room } from '@colyseus/sdk'
-import type { ClientJoinOptions } from './protocol'
+import type {
+  ClientJoinOptions,
+  SavedSessionPayload,
+  SavedSessionSummary,
+} from './protocol'
 
 const RECONNECT_STORAGE_KEY = 'polyville_reconnect_v1'
+const IDENTITY_STORAGE_KEY = 'polyville_identity_key_v1'
 const RECONNECT_MAX_AGE_MS = 60 * 60 * 1000 // 60 minutes
 
 export interface SavedReconnectInfo {
@@ -19,13 +24,70 @@ export function generateResumeKey(): string {
   return `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
 }
 
+export function getOrCreatePersistentResumeKey(): string {
+  if (typeof window === 'undefined') return generateResumeKey()
+  try {
+    const existing = window.localStorage.getItem(IDENTITY_STORAGE_KEY)
+    if (existing && existing.length >= 8) return existing
+    const fresh = generateResumeKey()
+    window.localStorage.setItem(IDENTITY_STORAGE_KEY, fresh)
+    return fresh
+  } catch {
+    return generateResumeKey()
+  }
+}
+
 export function getColyseusEndpoint(): string {
   const envUrl = import.meta.env?.VITE_WS_URL as string | undefined
   if (envUrl) return envUrl
-  if (typeof window === 'undefined') return 'ws://localhost:2567'
+  const rawPort = Number(import.meta.env?.VITE_SERVER_PORT)
+  const serverPort = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 2567
+  if (typeof window === 'undefined') return `ws://localhost:${serverPort}`
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const host = window.location.hostname || 'localhost'
-  return `${proto}//${host}:2567`
+  return `${proto}//${host}:${serverPort}`
+}
+
+export function getServerHttpUrl(): string {
+  const ws = getColyseusEndpoint().replace(/\/+$/, '')
+  if (ws.startsWith('wss://')) return `https://${ws.slice('wss://'.length)}`
+  if (ws.startsWith('ws://')) return `http://${ws.slice('ws://'.length)}`
+  return ws
+}
+
+export async function fetchSavedSessions(): Promise<SavedSessionSummary[]> {
+  const res = await fetch(`${getServerHttpUrl()}/saves`)
+  if (!res.ok) throw new Error('Gagal memuat daftar sesi tersimpan.')
+  const data = (await res.json()) as { saves?: SavedSessionSummary[] }
+  return Array.isArray(data.saves) ? data.saves : []
+}
+
+export async function fetchSavedSessionPayload(saveId: string): Promise<SavedSessionPayload> {
+  const res = await fetch(`${getServerHttpUrl()}/saves/${encodeURIComponent(saveId)}`)
+  if (!res.ok) throw new Error('File sesi tersimpan tidak ditemukan.')
+  return (await res.json()) as SavedSessionPayload
+}
+
+export async function importSavedSessionFile(rawPayload: unknown): Promise<SavedSessionSummary> {
+  const res = await fetch(`${getServerHttpUrl()}/saves/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(rawPayload),
+  })
+  const data = (await res.json()) as { save?: SavedSessionSummary; error?: string }
+  if (!res.ok || !data.save) {
+    throw new Error(data.error ?? 'Gagal mengunggah file sesi.')
+  }
+  return data.save
+}
+
+export async function deleteSavedSession(saveId: string): Promise<void> {
+  const res = await fetch(`${getServerHttpUrl()}/saves/${encodeURIComponent(saveId)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok) {
+    throw new Error('Gagal menghapus sesi tersimpan.')
+  }
 }
 
 let cachedClient: Client | null = null
@@ -92,7 +154,7 @@ export async function createOnlineRoom(options: ClientJoinOptions): Promise<{
   resumeKey: string
 }> {
   const client = getColyseusClient()
-  const resumeKey = options.resumeKey ?? generateResumeKey()
+  const resumeKey = options.resumeKey ?? getOrCreatePersistentResumeKey()
   const room = await client.create('monopoly', { ...options, resumeKey })
   saveReconnectInfo(room, options.name ?? 'Host', resumeKey)
   return { room, resumeKey }
@@ -107,7 +169,7 @@ export async function joinOnlineRoom(
 }> {
   const client = getColyseusClient()
   const cleanCode = roomCode.trim().toUpperCase()
-  const resumeKey = options.resumeKey ?? generateResumeKey()
+  const resumeKey = options.resumeKey ?? getOrCreatePersistentResumeKey()
   const room = await client.joinById(cleanCode, { ...options, resumeKey })
   saveReconnectInfo(room, options.name ?? 'Pemain', resumeKey)
   return { room, resumeKey }

@@ -140,6 +140,9 @@ export function MatchConfigPanel({
             {summary}
             {config.doubleGoBonus ? ' • 2x MULAI' : ''}
             {config.freeParkingJackpot ? ' • Jackpot Parkir' : ''}
+            {config.rollForOrder ? ' • Undi Urutan' : ''}
+            {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
+            {config.countryBuyFirst ? ' • Buy First Negara' : ''}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>
         </div>
@@ -205,6 +208,30 @@ export function MatchConfigPanel({
             checked={config.freeParkingJackpot}
             disabled={readOnly}
             onChange={(freeParkingJackpot) => onChange({ freeParkingJackpot })}
+          />
+
+          <ToggleRuleRow
+            label="Adu Dadu Penentu Urutan"
+            description="Sebelum mulai berjalan, semua pemain lempar dadu; angka tertinggi jalan duluan"
+            checked={config.rollForOrder}
+            disabled={readOnly}
+            onChange={(rollForOrder) => onChange({ rollForOrder })}
+          />
+
+          <ToggleRuleRow
+            label="Putaran 1 Aman (Bebas Aksi & Efek)"
+            description="Sebelum melewati MULAI pertama kali, tidak bisa beli/ambil apa pun dan kebal pajak, sewa, serta penjara"
+            checked={config.firstRoundSafe}
+            disabled={readOnly}
+            onChange={(firstRoundSafe) => onChange({ firstRoundSafe })}
+          />
+
+          <ToggleRuleRow
+            label="Buy First Negara"
+            description="Petak Negara harus terbeli terlebih dahulu sebelum kompleks wisata di grup warna yang sama bisa dibeli"
+            checked={config.countryBuyFirst}
+            disabled={readOnly}
+            onChange={(countryBuyFirst) => onChange({ countryBuyFirst })}
           />
 
           {!readOnly && (

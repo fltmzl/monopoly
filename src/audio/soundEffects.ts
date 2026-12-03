@@ -1,4 +1,5 @@
 import { Howl, Howler } from 'howler'
+import bgMusicUrl from './bg-music.mp3'
 
 const SAMPLE_RATE = 22050
 
@@ -87,35 +88,6 @@ function encodeWavDataUri(totalSeconds: number, steps: NoteStep[]): string {
   return `data:audio/wav;base64,${btoa(binary)}`
 }
 
-function buildBgmDataUri(): string {
-  // Light, cheerful Asian-pentatonic board game loop (8 seconds, 120 BPM)
-  const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
-  const melodyIdx = [0, 2, 3, 4, 3, 2, 1, 2, 0, 3, 4, 5, 4, 3, 2, 1]
-  const bassNotes = [130.81, 146.83, 164.81, 196.0]
-  const steps: NoteStep[] = []
-
-  for (let i = 0; i < 16; i += 1) {
-    steps.push({
-      freq: pentatonic[melodyIdx[i]],
-      start: i * 0.5,
-      duration: 0.42,
-      wave: 'sine',
-      volume: 0.12,
-    })
-    if (i % 2 === 0) {
-      steps.push({
-        freq: bassNotes[(i / 2) % bassNotes.length],
-        start: i * 0.5,
-        duration: 0.9,
-        wave: 'triangle',
-        volume: 0.1,
-      })
-    }
-  }
-
-  return encodeWavDataUri(8.0, steps)
-}
-
 type SfxKey =
   | 'diceRoll'
   | 'diceImpact'
@@ -129,12 +101,15 @@ type SfxKey =
   | 'buildHotel'
   | 'auctionBid'
   | 'uiDeny'
+  | 'chatPop'
+  | 'taunt'
 
 class SoundManager {
   private muted = false
   private bgmMuted = false
   private bgmStarted = false
   private initialized = false
+  private lastSocialSfxAt = 0
   private sfx: Partial<Record<SfxKey, Howl>> = {}
   private hopSfx: Howl[] = []
   private bgm: Howl | null = null
@@ -206,6 +181,15 @@ class SoundManager {
       uiDeny: makeHowl(0.24, [
         { freq: 240, endFreq: 170, start: 0, duration: 0.18, wave: 'triangle', volume: 0.24 },
       ]),
+      chatPop: makeHowl(0.18, [
+        { freq: 620, endFreq: 960, start: 0, duration: 0.07, wave: 'sine', volume: 0.22 },
+        { freq: 880, endFreq: 1180, start: 0.06, duration: 0.1, wave: 'sine', volume: 0.2 },
+      ]),
+      taunt: makeHowl(0.28, [
+        { freq: 520, endFreq: 780, start: 0, duration: 0.08, wave: 'triangle', volume: 0.24 },
+        { freq: 720, endFreq: 450, start: 0.08, duration: 0.09, wave: 'triangle', volume: 0.22 },
+        { freq: 560, endFreq: 690, start: 0.17, duration: 0.09, wave: 'triangle', volume: 0.22 },
+      ]),
     }
 
     this.hopSfx = Array.from({ length: 11 }, (_, idx) => {
@@ -216,10 +200,10 @@ class SoundManager {
     })
 
     this.bgm = new Howl({
-      src: [buildBgmDataUri()],
-      format: ['wav'],
+      src: [bgMusicUrl],
+      html5: true,
       loop: true,
-      volume: 0.16,
+      volume: 0.28,
     })
   }
 
@@ -315,6 +299,20 @@ class SoundManager {
 
   playUiDeny() {
     this.playKey('uiDeny')
+  }
+
+  playChatPop() {
+    const now = Date.now()
+    if (now - this.lastSocialSfxAt < 1200) return
+    this.lastSocialSfxAt = now
+    this.playKey('chatPop')
+  }
+
+  playTaunt() {
+    const now = Date.now()
+    if (now - this.lastSocialSfxAt < 1200) return
+    this.lastSocialSfxAt = now
+    this.playKey('taunt')
   }
 }
 
