@@ -30,218 +30,172 @@ function finalizeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   return tex
 }
 
+const COURTYARD_COLLAGE_SLOTS: {
+  image: string
+  gx: number
+  gy: number
+  accent: string
+}[] = [
+  { image: '/landmarks/tile-03-halong.jpg', gx: 0, gy: 0, accent: '#a15324' }, // Vietnam
+  { image: '/landmarks/tile-08-watarun.jpg', gx: 1, gy: 0, accent: '#0ea5e9' }, // Thailand
+  { image: '/landmarks/tile-13-petronas.jpg', gx: 2, gy: 0, accent: '#ec4899' }, // Malaysia
+  { image: '/landmarks/tile-18-borobudur.jpg', gx: 0, gy: 1, accent: '#f97316' }, // Indonesia
+  { image: '/landmarks/tile-23-greatwall.jpg', gx: 2, gy: 1, accent: '#ef4444' }, // Tiongkok
+  { image: '/landmarks/tile-27-nseoul.jpg', gx: 0, gy: 2, accent: '#facc15' }, // Korea Selatan
+  { image: '/landmarks/tile-32-fuji.jpg', gx: 1, gy: 2, accent: '#22c55e' }, // Jepang
+  { image: '/landmarks/tile-39-marinabay.jpg', gx: 2, gy: 2, accent: '#2563eb' }, // Singapura
+]
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+) {
+  const iw = img.naturalWidth || img.width
+  const ih = img.naturalHeight || img.height
+  if (!iw || !ih) return
+  const srcAspect = iw / ih
+  const dstAspect = dw / dh
+  let sx = 0
+  let sy = 0
+  let sw = iw
+  let sh = ih
+  if (srcAspect > dstAspect) {
+    sw = ih * dstAspect
+    sx = (iw - sw) / 2
+  } else {
+    sh = iw / dstAspect
+    sy = (ih - sh) / 2
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
+}
+
 export function getWorldMapTexture(): THREE.CanvasTexture {
   if (cachedWorldMap) return cachedWorldMap
 
   const [canvas, ctx] = createCanvas(1024, 1024)
+  const loadedImages = new Map<string, HTMLImageElement>()
 
-  // Deep ocean gradient
-  const oceanGrad = ctx.createRadialGradient(512, 512, 80, 512, 512, 680)
-  oceanGrad.addColorStop(0, '#0f4c6e')
-  oceanGrad.addColorStop(0.6, '#0a334d')
-  oceanGrad.addColorStop(1, '#072235')
-  ctx.fillStyle = oceanGrad
-  ctx.fillRect(0, 0, 1024, 1024)
+  const renderCourtyard = () => {
+    // Deep midnight slate base
+    ctx.fillStyle = '#07111f'
+    ctx.fillRect(0, 0, 1024, 1024)
 
-  // Subtle nautical latitude/longitude grid
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.08)'
-  ctx.lineWidth = 2
-  for (let i = 128; i < 1024; i += 128) {
-    ctx.beginPath()
-    ctx.moveTo(i, 0)
-    ctx.lineTo(i, 1024)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, i)
-    ctx.lineTo(1024, i)
-    ctx.stroke()
-  }
+    // 8-Country Landmark Collage around a 3x3 mosaic (center cell reserved for emblem)
+    const pad = 26
+    const gap = 14
+    const cellSize = (1024 - pad * 2 - gap * 2) / 3
 
-  // Stylized colorful Asian landmasses & islands
-  const drawIsland = (
-    points: [number, number][],
-    fill: string,
-    glow: string,
-    accent?: string,
-  ) => {
-    ctx.save()
-    ctx.shadowColor = glow
-    ctx.shadowBlur = 18
-    ctx.fillStyle = fill
-    ctx.beginPath()
-    ctx.moveTo(points[0][0], points[0][1])
-    for (let i = 1; i < points.length; i += 1) {
-      ctx.lineTo(points[i][0], points[i][1])
-    }
-    ctx.closePath()
-    ctx.fill()
-    ctx.lineWidth = 4
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)'
-    ctx.stroke()
-    if (accent) {
-      ctx.fillStyle = accent
+    for (const slot of COURTYARD_COLLAGE_SLOTS) {
+      const x = pad + slot.gx * (cellSize + gap)
+      const y = pad + slot.gy * (cellSize + gap)
+      const img = loadedImages.get(slot.image)
+
+      ctx.save()
       ctx.beginPath()
-      ctx.arc(points[0][0] + 45, points[0][1] + 45, 22, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.roundRect(x, y, cellSize, cellSize, 26)
+      ctx.clip()
+
+      if (img && img.complete && img.naturalWidth > 0) {
+        drawCoverImage(ctx, img, x, y, cellSize, cellSize)
+      } else {
+        const fallback = ctx.createLinearGradient(x, y, x + cellSize, y + cellSize)
+        fallback.addColorStop(0, '#0f233c')
+        fallback.addColorStop(1, '#081426')
+        ctx.fillStyle = fallback
+        ctx.fillRect(x, y, cellSize, cellSize)
+      }
+
+      // Soft dark atmospheric wash per panel so colors stay calm & cohesive
+      ctx.fillStyle = 'rgba(7, 14, 28, 0.44)'
+      ctx.fillRect(x, y, cellSize, cellSize)
+      ctx.restore()
+
+      // Subtle country-tinted bevel frame
+      ctx.save()
+      ctx.strokeStyle = slot.accent
+      ctx.globalAlpha = 0.35
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.roundRect(x + 2, y + 2, cellSize - 4, cellSize - 4, 24)
+      ctx.stroke()
+      ctx.restore()
     }
+
+    // Center dark medallion base behind logo
+    const centerGrad = ctx.createRadialGradient(512, 512, 40, 512, 512, 310)
+    centerGrad.addColorStop(0, 'rgba(8, 17, 33, 0.96)')
+    centerGrad.addColorStop(0.65, 'rgba(8, 17, 33, 0.88)')
+    centerGrad.addColorStop(1, 'rgba(8, 17, 33, 0)')
+    ctx.fillStyle = centerGrad
+    ctx.beginPath()
+    ctx.arc(512, 512, 310, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Global outer + inner dark vignette so the courtyard never overwhelms the eyes or 3D pawns
+    const vignette = ctx.createRadialGradient(512, 512, 220, 512, 512, 720)
+    vignette.addColorStop(0, 'rgba(6, 12, 24, 0.18)')
+    vignette.addColorStop(0.58, 'rgba(6, 12, 24, 0.42)')
+    vignette.addColorStop(1, 'rgba(4, 9, 18, 0.84)')
+    ctx.fillStyle = vignette
+    ctx.fillRect(0, 0, 1024, 1024)
+
+    // Subtle golden compass ring around the central emblem
+    ctx.save()
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)'
+    ctx.lineWidth = 2.5
+    ctx.setLineDash([10, 8])
+    ctx.beginPath()
+    ctx.arc(512, 512, 225, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+
+    // Diagonal Adventure Logo in Center
+    ctx.save()
+    ctx.translate(512, 512)
+    ctx.rotate(-Math.PI / 4)
+
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.92)'
+    ctx.font = '900 32px "Lilita One", "Arial Rounded MT Bold", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('JELAJAH ASIA', 0, -54)
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+    ctx.shadowBlur = 18
+    ctx.shadowOffsetY = 8
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '900 104px "Lilita One", "Arial Rounded MT Bold", sans-serif'
+    ctx.fillText('POLYVILLE', 0, 34)
+
+    // Red & gold accent ribbon under logo
+    ctx.shadowBlur = 0
+    ctx.fillStyle = '#ef4444'
+    ctx.fillRect(-165, 50, 330, 11)
+    ctx.fillStyle = '#facc15'
+    ctx.fillRect(-165, 61, 330, 5)
     ctx.restore()
   }
 
-  // Mainland East/South-East Asia stylized silhouette
-  drawIsland(
-    [
-      [160, 180],
-      [420, 120],
-      [620, 180],
-      [650, 340],
-      [540, 440],
-      [440, 460],
-      [390, 560],
-      [310, 520],
-      [220, 410],
-      [120, 320],
-    ],
-    '#22c55e',
-    'rgba(34, 197, 94, 0.35)',
-    '#f59e0b',
-  )
+  renderCourtyard()
+  const tex = finalizeTexture(canvas)
+  cachedWorldMap = tex
 
-  // Warm desert / western plateau patch
-  drawIsland(
-    [
-      [130, 210],
-      [290, 180],
-      [310, 320],
-      [170, 350],
-    ],
-    '#f59e0b',
-    'rgba(245, 158, 11, 0.3)',
-  )
+  // Load each country's iconic artwork and refresh courtyard collage once ready
+  for (const slot of COURTYARD_COLLAGE_SLOTS) {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      loadedImages.set(slot.image, img)
+      renderCourtyard()
+      tex.needsUpdate = true
+    }
+    img.src = slot.image
+  }
 
-  // Korean peninsula & Japan archipelago
-  drawIsland(
-    [
-      [680, 210],
-      [740, 190],
-      [755, 290],
-      [690, 305],
-    ],
-    '#eab308',
-    'rgba(234, 179, 8, 0.3)',
-  )
-  drawIsland(
-    [
-      [810, 160],
-      [885, 195],
-      [860, 340],
-      [785, 360],
-      [775, 260],
-    ],
-    '#fb7185',
-    'rgba(251, 113, 133, 0.35)',
-  )
-
-  // Indonesia / Nusantara & Philippines islands
-  drawIsland(
-    [
-      [330, 670],
-      [520, 650],
-      [560, 740],
-      [410, 790],
-      [300, 740],
-    ],
-    '#f97316',
-    'rgba(249, 115, 22, 0.35)',
-  )
-  drawIsland(
-    [
-      [590, 690],
-      [760, 660],
-      [820, 750],
-      [690, 810],
-      [580, 770],
-    ],
-    '#34d399',
-    'rgba(52, 211, 153, 0.35)',
-  )
-  drawIsland(
-    [
-      [700, 490],
-      [760, 480],
-      [775, 580],
-      [705, 595],
-    ],
-    '#38bdf8',
-    'rgba(56, 189, 248, 0.35)',
-  )
-
-  // Dashed flight paths across Asia
-  ctx.save()
-  ctx.setLineDash([12, 10])
-  ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)'
-  ctx.lineWidth = 4
-  ctx.beginPath()
-  ctx.moveTo(420, 720)
-  ctx.quadraticCurveTo(500, 520, 620, 360)
-  ctx.quadraticCurveTo(730, 290, 830, 250)
-  ctx.stroke()
-
-  ctx.strokeStyle = 'rgba(244, 114, 182, 0.6)'
-  ctx.beginPath()
-  ctx.moveTo(240, 300)
-  ctx.quadraticCurveTo(460, 250, 720, 250)
-  ctx.stroke()
-  ctx.restore()
-
-  // Compass rose bottom-left
-  ctx.save()
-  ctx.translate(155, 860)
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)'
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.arc(0, 0, 52, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.fillStyle = '#facc15'
-  ctx.beginPath()
-  ctx.moveTo(0, -45)
-  ctx.lineTo(11, 0)
-  ctx.lineTo(0, 12)
-  ctx.lineTo(-11, 0)
-  ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = '#e2e8f0'
-  ctx.font = 'bold 20px sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('U', 0, -58)
-  ctx.restore()
-
-  // Diagonal Adventure Logo in Center
-  ctx.save()
-  ctx.translate(512, 512)
-  ctx.rotate(-Math.PI / 4)
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
-  ctx.font = '900 34px "Lilita One", "Arial Rounded MT Bold", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('JELAJAH ASIA', 0, -56)
-
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
-  ctx.shadowBlur = 16
-  ctx.shadowOffsetY = 8
-  ctx.fillStyle = '#ffffff'
-  ctx.font = '900 108px "Lilita One", "Arial Rounded MT Bold", sans-serif'
-  ctx.fillText('POLYVILLE', 0, 35)
-
-  // Red travel hat / ribbon accent on logo
-  ctx.shadowBlur = 0
-  ctx.fillStyle = '#ef4444'
-  ctx.fillRect(-165, 52, 330, 12)
-  ctx.fillStyle = '#facc15'
-  ctx.fillRect(-165, 64, 330, 6)
-  ctx.restore()
-
-  cachedWorldMap = finalizeTexture(canvas)
-  return cachedWorldMap
+  return tex
 }
 
 export function getCardDeckTexture(kind: 'undian' | 'paspor'): THREE.CanvasTexture {

@@ -1,6 +1,6 @@
 # Plan Image Generator (Task Lanjutan Setelah Kuota Reset)
 
-Dokumen ini mencatat seluruh aset gambar yang perlu di-generate menggunakan tool **`image-generator`** (terakhir limit HTTP 429 pada `2026-12-03 06:15 WIB`, estimasi reset ~5 jam kemudian; seluruh Task 1 dan 2 gambar awal Task 2 sudah selesai).
+Dokumen ini mencatat seluruh aset gambar yang di-generate menggunakan tool **`image-generator`** (**100% SELESAI pada `2026-12-03 14:12 WIB`** — seluruh 40 petak papan termasuk 4 bandara unik kini memakai ilustrasi 3D game-art `.jpg`).
 
 **Standar Gaya Visual (wajib konsisten dengan 13 gambar pertama):**
 > *Vibrant stylized cartoon 3D mobile board-game illustration like Clash of Clans / Let's Get Rich, cheerful saturated colors, clean edges, 16:9 landscape aspect ratio (1:1 untuk sudut), NO text, NO words, NO letters, NO watermarks.*
@@ -60,31 +60,34 @@ Seluruh 9 gambar di bawah sudah selesai di-generate AI dan disalin ke `public/la
 
 ---
 
-## Task 2 — Petak Khusus, Bandara & Utilitas (Saat Ini Pakai SVG Vektor)
+## Task 2 — Petak Khusus, Bandara & Utilitas (Selesai 100%!)
 
-Opsional/sekalian untuk mengganti seluruh `.svg` di `public/landmarks/` agar 100% petak papan memakai ilustrasi 3D game-art yang seragam (jangan lupa update ekstensi `.svg` → `.jpg` di `src/engine/boardData.ts` setelahnya):
+Seluruh petak khusus, 4 Bandara unik (`Soetta`, `Changi`, `Incheon`, `Haneda`), dan utilitas sudah di-generate ke `.jpg` dan diperbarui di `src/engine/boardData.ts`:
 
 - [x] **Tile #0 — BERANGKAT (MULAI)** (`public/landmarks/tile-00-start.jpg`, 1:1)
   - *Prompt:* Cheerful stylized cartoon passenger airplane taking off over a golden arrow and bright travel luggage on a warm sunset sky, 1:1 square, no text.
 - [x] **Tile #2, #17, #33 — Paspor Traveling** (`public/landmarks/tile-02-paspor.jpg`, 16:9)
   - *Prompt:* Cute bright yellow travel suitcase covered in colorful stickers next to an open navy passport and golden plane ticket on vibrant crimson backdrop, 16:9, no text.
-- [ ] **Tile #4 — Bea Cukai** (`public/landmarks/tile-04-beacukai.jpg`, 16:9)
+- [x] **Tile #4 — Bea Cukai** (`public/landmarks/tile-04-beacukai.jpg`, 16:9)
   - *Prompt:* Playful stacks of shiny gold coins next to a cute travel briefcase and luggage tag on rich royal purple backdrop, 16:9, no text.
-- [ ] **Tile #5, #15, #25, #35 — Bandara Asia** (`public/landmarks/tile-05-bandara.jpg` — atau buat 4 versi unik: `cgk`, `changi`, `incheon`, `haneda`, 16:9)
-  - *Prompt:* Vibrant cartoon international airport terminal with sleek glass roof, orange-and-white jetliner taking off over sunny runway, and control tower, 16:9, no text.
-- [ ] **Tile #7, #22, #36 — Kartu Undian** (`public/landmarks/tile-07-undian.jpg`, 16:9)
+- [x] **Tile #5, #15, #25, #35 — Bandara Asia (4 Versi Unik!)**
+  - `public/landmarks/tile-05-soetta.jpg` — Bandara Soekarno-Hatta (16:9)
+  - `public/landmarks/tile-15-changi.jpg` — Bandara Changi (16:9)
+  - `public/landmarks/tile-25-incheon.jpg` — Bandara Incheon (16:9)
+  - `public/landmarks/tile-35-haneda.jpg` — Bandara Haneda (16:9)
+- [x] **Tile #7, #22, #36 — Kartu Undian** (`public/landmarks/tile-07-undian.jpg`, 16:9)
   - *Prompt:* Pair of glossy white dice with red and blue pips floating in front of a lucky golden treasure wheel and sparkling stars on emerald green backdrop, 16:9, no text.
-- [ ] **Tile #10 — Penjara (Hanya Lewat)** (`public/landmarks/tile-10-imigrasi.jpg`, 1:1)
+- [x] **Tile #10 — Penjara (Hanya Lewat)** (`public/landmarks/tile-10-imigrasi.jpg`, 1:1)
   - *Prompt:* Friendly stylized cartoon jail cell window with iron bars, golden padlock, and warm outer walkway bench on dark slate backdrop, 1:1 square, no text.
-- [ ] **Tile #12 — Listrik Tenaga Surya** (`public/landmarks/tile-12-listrik.jpg`, 16:9)
+- [x] **Tile #12 — Listrik Tenaga Surya** (`public/landmarks/tile-12-listrik.jpg`, 16:9)
   - *Prompt:* Clean stylized cartoon solar power plant panels gleaming under a bright sun with a playful glowing golden lightning bolt, 16:9, no text.
-- [ ] **Tile #20 — Transit Bebas** (`public/landmarks/tile-20-transit.jpg`, 1:1)
+- [x] **Tile #20 — Transit Bebas** (`public/landmarks/tile-20-transit.jpg`, 1:1)
   - *Prompt:* Cozy tropical airport lounge beach chair under a colorful red-and-yellow umbrella next to a relaxing yellow suitcase on sunny sky, 1:1 square, no text.
-- [ ] **Tile #28 — Air Bersih Asia** (`public/landmarks/tile-28-air.jpg`, 16:9)
+- [x] **Tile #28 — Air Bersih Asia** (`public/landmarks/tile-28-air.jpg`, 16:9)
   - *Prompt:* Sparkling stylized cartoon water treatment fountain with giant glossy turquoise water droplets and clean ocean waves, 16:9, no text.
-- [ ] **Tile #30 — Masuk Penjara** (`public/landmarks/tile-30-ditahan.jpg`, 1:1)
+- [x] **Tile #30 — Masuk Penjara** (`public/landmarks/tile-30-ditahan.jpg`, 1:1)
   - *Prompt:* Playful cartoon red-and-blue police siren beacon flashing over warning barrier stripes on vibrant crimson backdrop, 1:1 square, no text.
-- [ ] **Tile #38 — Pajak Wisata** (`public/landmarks/tile-38-pajak.jpg`, 16:9)
+- [x] **Tile #38 — Pajak Wisata** (`public/landmarks/tile-38-pajak.jpg`, 16:9)
   - *Prompt:* Shiny golden tourist ticket and overflowing bag of gold coins on vibrant violet backdrop, 16:9, no text.
 
 ---
