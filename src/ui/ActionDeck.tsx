@@ -28,19 +28,6 @@ import { DEFAULT_GAME_CONFIG, getTileById } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
 
-function DieBadge({ value }: { value: number }) {
-  const isRed = value === 1 || value === 4
-  return (
-    <div
-      className={`flex h-10 w-10 items-center justify-center rounded-xl border-2 border-slate-300 border-b-4 bg-gradient-to-b from-white to-slate-100 font-display text-lg font-extrabold shadow-md ${
-        isRed ? 'text-red-500' : 'text-blue-600'
-      }`}
-    >
-      {value}
-    </div>
-  )
-}
-
 const CHARGE_DURATION_MS = 1050
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
@@ -55,13 +42,15 @@ function useSpacebarBlocked(disabled: boolean): boolean {
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
+  const hasPendingTrade = useGameStore((s) => Boolean(s.game.pendingTrade))
   return (
     disabled ||
     settingsModalOpen ||
     tradeModalOpen ||
     Boolean(walletPlayerId) ||
     Boolean(drawnCardPopup) ||
-    Boolean(sessionPausedNotice)
+    Boolean(sessionPausedNotice) ||
+    hasPendingTrade
   )
 }
 
@@ -439,7 +428,6 @@ export function ActionDeck() {
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
-  const displayDice = useGameStore((s) => s.displayDice)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
 
@@ -583,10 +571,6 @@ export function ActionDeck() {
                   Putaran 1 Aman: Bebas beli, pajak &amp; efek
                 </div>
               )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <DieBadge value={displayDice[0]} />
-            <DieBadge value={displayDice[1]} />
           </div>
         </GamePanel>
 

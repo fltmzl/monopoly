@@ -241,6 +241,28 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const tradeProposed = events.find((e) => e.type === 'TRADE_PROPOSED')
+  if (tradeProposed) {
+    const p1 = state.players.find((p) => p.id === tradeProposed.trade.fromPlayerId)
+    const p2 = state.players.find((p) => p.id === tradeProposed.trade.toPlayerId)
+    return {
+      title: 'TAWARAN TRADE!',
+      subtitle: `${p1?.name ?? 'Pemain'} menawarkan trade ke ${p2?.name ?? 'Pemain'}.`,
+      tone: 'blue',
+    }
+  }
+
+  const tradeCountered = events.find((e) => e.type === 'TRADE_COUNTERED')
+  if (tradeCountered) {
+    const p1 = state.players.find((p) => p.id === tradeCountered.trade.fromPlayerId)
+    const p2 = state.players.find((p) => p.id === tradeCountered.trade.toPlayerId)
+    return {
+      title: 'TAWAR BALIK TRADE!',
+      subtitle: `${p1?.name ?? 'Pemain'} menawar balik ke ${p2?.name ?? 'Pemain'}.`,
+      tone: 'gold',
+    }
+  }
+
   const tradeDone = events.find((e) => e.type === 'TRADE_COMPLETED')
   if (tradeDone) {
     const p1 = state.players.find((p) => p.id === tradeDone.trade.fromPlayerId)
@@ -424,6 +446,7 @@ interface GameStoreState {
   savedSessions: SavedSessionSummary[]
   savedSessionsLoading: boolean
   sessionPausedNotice: RoomSessionPausedPayload | null
+  onlineTradeComposingPlayerId: string | null
 
   startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
@@ -620,7 +643,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       soundFX.playBuildHouse(builtEv.level >= 5)
     } else if (events.some((e) => e.type === 'CARD_DRAWN')) {
       soundFX.playCardDraw()
-    } else if (events.some((e) => e.type === 'AUCTION_BID')) {
+    } else if (
+      events.some(
+        (e) =>
+          e.type === 'AUCTION_BID' ||
+          e.type === 'TRADE_PROPOSED' ||
+          e.type === 'TRADE_COUNTERED',
+      )
+    ) {
       soundFX.playAuctionBid()
     } else if (events.some((e) => e.type === 'TRADE_REJECTED')) {
       soundFX.playUiDeny()
@@ -764,17 +794,35 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const normalizedGame = snapshot.game
           ? normalizeGameState(snapshot.game, nextOnlineConfig)
           : null
-        const resumedBanner =
-          prevScreen === 'lobby' && isPlayingNow && normalizedGame
-            ? {
-                id: ++bannerCounter,
-                title: snapshot.isResumedRoom ? 'SESI DILANJUTKAN!' : 'MATCH ONLINE DIMULAI!',
-                subtitle: `${
-                  normalizedGame.players[normalizedGame.currentPlayerIndex]?.name ?? 'Pemain'
-                } giliran sekarang!`,
-                tone: 'gold' as const,
-              }
-            : curr.activeBanner
+        const nextComposingId = snapshot.tradeComposingPlayerId ?? null
+        const justStartedComposing =
+          Boolean(nextComposingId) &&
+          nextComposingId !== curr.onlineTradeComposingPlayerId &&
+          nextComposingId !== curr.localPlayerId
+
+        let nextBanner = curr.activeBanner
+        if (prevScreen === 'lobby' && isPlayingNow && normalizedGame) {
+          nextBanner = {
+            id: ++bannerCounter,
+            title: snapshot.isResumedRoom ? 'SESI DILANJUTKAN!' : 'MATCH ONLINE DIMULAI!',
+            subtitle: `${
+              normalizedGame.players[normalizedGame.currentPlayerIndex]?.name ?? 'Pemain'
+            } giliran sekarang!`,
+            tone: 'gold',
+          }
+        } else if (justStartedComposing && normalizedGame) {
+          const composer = normalizedGame.players.find((p) => p.id === nextComposingId)
+          if (composer) {
+            soundFX.playChatPop()
+            nextBanner = {
+              id: ++bannerCounter,
+              title: 'MENYUSUN TRADE...',
+              subtitle: `${composer.name} sedang menyiapkan penawaran trade!`,
+              tone: 'blue',
+            }
+          }
+        }
+
         return {
           playMode: 'online',
           screen: isPlayingNow ? 'playing' : 'lobby',
@@ -789,11 +837,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlinePausedByHost: Boolean(snapshot.pausedByHost),
           onlineSavedSeatBindings: snapshot.savedSeatBindings ?? [],
           onlinePendingClaimants: snapshot.pendingClaimants ?? [],
+          onlineTradeComposingPlayerId: nextComposingId,
           game: normalizedGame ?? curr.game,
           visualPositions: normalizedGame
             ? buildVisualPositions(normalizedGame)
             : curr.visualPositions,
-          activeBanner: resumedBanner,
+          activeBanner: nextBanner,
         }
       })
     })
@@ -937,6 +986,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     savedSessions: [],
     savedSessionsLoading: false,
     sessionPausedNotice: null,
+    onlineTradeComposingPlayerId: null,
 
     startGame: (setups, config) => {
       if (activeRoomInstance) {
@@ -1139,6 +1189,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineSavedSeatBindings: [],
         onlinePendingClaimants: [],
         sessionPausedNotice: null,
+        onlineTradeComposingPlayerId: null,
         sessionToken: s.sessionToken + 1,
       }))
     },
@@ -1288,7 +1339,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),
-  setTradeModalOpen: (open) => set({ tradeModalOpen: open }),
+  setTradeModalOpen: (open) => {
+    set({ tradeModalOpen: open })
+    if (get().playMode === 'online' && activeRoomInstance) {
+      activeRoomInstance.send('trade_composing', { composing: open })
+    }
+  },
   dismissDrawnCard: () => set({ drawnCardPopup: null }),
   clearBanner: () => set({ activeBanner: null }),
 

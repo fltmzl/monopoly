@@ -232,6 +232,16 @@ export type GameAction =
       requestJailCards: number
     }
   | {
+      type: 'COUNTER_TRADE'
+      playerId: string
+      offerCash: number
+      offerTileIds: number[]
+      offerJailCards: number
+      requestCash: number
+      requestTileIds: number[]
+      requestJailCards: number
+    }
+  | {
       type: 'ACCEPT_TRADE'
       playerId: string
     }
@@ -347,6 +357,10 @@ export type GameEvent =
     }
   | {
       type: 'TRADE_PROPOSED'
+      trade: TradeOffer
+    }
+  | {
+      type: 'TRADE_COUNTERED'
       trade: TradeOffer
     }
   | {

@@ -1,8 +1,58 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, Check, KeyRound, X } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, getTileById } from '../engine'
+import { ArrowLeftRight, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
+import { BOARD_TILES, COLOR_GROUP_HEX, getTileById, type Player, type Tile } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GameModal, GamePanel } from './components'
+
+function TradeAssetList({
+  cash,
+  jailCards,
+  tileIds,
+  cashSign,
+  emptyText = 'Tidak ada aset',
+}: {
+  cash: number
+  jailCards: number
+  tileIds: number[]
+  cashSign: '+' | '-'
+  emptyText?: string
+}) {
+  const hasAny = cash > 0 || jailCards > 0 || tileIds.length > 0
+  if (!hasAny) {
+    return <div className="text-[11px] font-semibold text-slate-400 italic">{emptyText}</div>
+  }
+  return (
+    <div className="space-y-1">
+      {cash > 0 && (
+        <div className="font-bold text-white">
+          {cashSign} ${cash.toLocaleString()}
+        </div>
+      )}
+      {jailCards > 0 && (
+        <div className="font-bold text-amber-200">
+          {cashSign} {jailCards} Kartu Bebas Penjara
+        </div>
+      )}
+      {tileIds.map((tid) => {
+        const tile = getTileById(tid)
+        const dotColor = tile.group
+          ? COLOR_GROUP_HEX[tile.group]
+          : tile.type === 'railroad'
+            ? '#f97316'
+            : '#06b6d4'
+        return (
+          <div key={tid} className="flex items-center gap-1.5 font-bold text-slate-100">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/40"
+              style={{ backgroundColor: dotColor }}
+            />
+            <span className="truncate">{tile.name}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 function CashInputField({
   value,
@@ -80,13 +130,130 @@ function CashInputField({
   )
 }
 
+function TradeAssetColumn({
+  title,
+  titleColor,
+  player,
+  tiles,
+  cash,
+  onCashChange,
+  jailCards,
+  onJailCardsChange,
+  selectedTileIds,
+  onToggleTile,
+  mortgaged,
+  groupHasBuildings,
+  variant,
+}: {
+  title: string
+  titleColor?: string
+  player: Player
+  tiles: Tile[]
+  cash: number
+  onCashChange: (val: number) => void
+  jailCards: number
+  onJailCardsChange: (val: number) => void
+  selectedTileIds: number[]
+  onToggleTile: (tileId: number) => void
+  mortgaged: Record<number, boolean>
+  groupHasBuildings: (tileId: number) => boolean
+  variant: 'offer' | 'request'
+}) {
+  const isOffer = variant === 'offer'
+  return (
+    <div
+      className={`space-y-2.5 rounded-2xl border bg-slate-950/60 p-3.5 ${
+        isOffer ? 'border-emerald-400/30' : 'border-sky-400/30'
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span
+          className={`font-display text-sm font-extrabold ${isOffer ? 'text-emerald-300' : ''}`}
+          style={!isOffer && titleColor ? { color: titleColor } : undefined}
+        >
+          {title}
+        </span>
+        <GameBadge tone="dark" className="text-[10px]">
+          Saldo ${player.cash}
+        </GameBadge>
+      </div>
+
+      <CashInputField
+        value={cash}
+        maxCash={player.cash}
+        accentClass={isOffer ? 'accent-emerald-400' : 'accent-sky-400'}
+        onChange={onCashChange}
+      />
+
+      {player.jailCards > 0 && (
+        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-300/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold">
+          <span className="flex items-center gap-1.5 text-amber-200">
+            <KeyRound className="h-3.5 w-3.5" />
+            Kartu Bebas Penjara ({player.jailCards})
+          </span>
+          <input
+            type="checkbox"
+            checked={jailCards > 0}
+            onChange={(e) => onJailCardsChange(e.target.checked ? 1 : 0)}
+            className="h-4 w-4 accent-amber-400"
+          />
+        </label>
+      )}
+
+      <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+        {tiles.length === 0 ? (
+          <div className="py-3 text-center text-xs text-slate-500">Tidak punya properti</div>
+        ) : (
+          tiles.map((tile) => {
+            const blocked = groupHasBuildings(tile.id)
+            const checked = selectedTileIds.includes(tile.id)
+            const dotColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#f97316'
+            return (
+              <button
+                key={tile.id}
+                type="button"
+                disabled={blocked}
+                onClick={() => onToggleTile(tile.id)}
+                className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition ${
+                  blocked
+                    ? 'cursor-not-allowed border-white/5 bg-slate-900/40 text-slate-500 opacity-50'
+                    : checked
+                      ? isOffer
+                        ? 'border-emerald-300 bg-emerald-500/25 text-white'
+                        : 'border-sky-300 bg-sky-500/25 text-white'
+                      : 'border-white/10 bg-slate-900/70 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: dotColor }}
+                  />
+                  <span className="truncate">{tile.name}</span>
+                </span>
+                <span className="ml-2 shrink-0 text-[10px] text-amber-300">
+                  {mortgaged[tile.id] ? 'Gadai' : `$${tile.price ?? 0}`}
+                </span>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function TradeModal() {
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
   const game = useGameStore((s) => s.game)
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
+  const onlineTradeComposingPlayerId = useGameStore((s) => s.onlineTradeComposingPlayerId)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
+
+  const [incomingMinimized, setIncomingMinimized] = useState(false)
+  const [counterMode, setCounterMode] = useState(false)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const pendingTrade = game.pendingTrade
@@ -97,6 +264,11 @@ export function TradeModal() {
         return isPlayerControlledLocally(playMode, localPlayerId, toP)
       })(),
   )
+
+  useEffect(() => {
+    setIncomingMinimized(false)
+    setCounterMode(false)
+  }, [pendingTrade?.id])
 
   const partnerOptions = game.players.filter(
     (p) => !p.bankrupt && p.id !== currentPlayer?.id,
@@ -143,19 +315,220 @@ export function TradeModal() {
     }
   }
 
-  // Incoming Trade Offer UI (if another player/bot sent a proposal to human)
+  // 1. Incoming Trade Offer UI for recipient (review, minimize to right dock, or counter trade)
   if (incomingHumanTrade && pendingTrade) {
     const fromPlayer = game.players.find((p) => p.id === pendingTrade.fromPlayerId)
     const toPlayer = game.players.find((p) => p.id === pendingTrade.toPlayerId)
+
+    const openCounterBuilder = () => {
+      setOfferCash(pendingTrade.requestCash)
+      setOfferTileIds(pendingTrade.requestTileIds)
+      setOfferJailCards(pendingTrade.requestJailCards)
+      setRequestCash(pendingTrade.offerCash)
+      setRequestTileIds(pendingTrade.offerTileIds)
+      setRequestJailCards(pendingTrade.offerJailCards)
+      setIncomingMinimized(false)
+      setCounterMode(true)
+    }
+
+    if (counterMode && fromPlayer && toPlayer) {
+      const recipientTiles = BOARD_TILES.filter((t) => game.owners[t.id] === toPlayer.id)
+      const proposerTiles = BOARD_TILES.filter((t) => game.owners[t.id] === fromPlayer.id)
+      const hasCounterTerms =
+        offerCash + offerTileIds.length + offerJailCards > 0 ||
+        requestCash + requestTileIds.length + requestJailCards > 0
+
+      return (
+        <GameModal open maxWidthClass="max-w-2xl" zIndexClass="z-50">
+          <GamePanel className="max-h-[85vh] overflow-y-auto border-2 border-amber-300/70 p-5 text-white">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
+                  <RefreshCw className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-extrabold text-amber-300">
+                    Tawar Balik ke {fromPlayer.name}
+                  </h2>
+                  <p className="text-[11px] font-semibold text-slate-300">
+                    Sesuaikan aset yang kamu tawarkan &amp; minta lalu kirim kembali ke {fromPlayer.name}.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCounterMode(false)}
+                className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TradeAssetColumn
+                title={`Penawaranmu (${toPlayer.name})`}
+                player={toPlayer}
+                tiles={recipientTiles}
+                cash={offerCash}
+                onCashChange={setOfferCash}
+                jailCards={offerJailCards}
+                onJailCardsChange={setOfferJailCards}
+                selectedTileIds={offerTileIds}
+                onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
+                mortgaged={game.mortgaged}
+                groupHasBuildings={groupHasBuildings}
+                variant="offer"
+              />
+              <TradeAssetColumn
+                title={`Diminta dari ${fromPlayer.name}`}
+                titleColor={fromPlayer.color}
+                player={fromPlayer}
+                tiles={proposerTiles}
+                cash={requestCash}
+                onCashChange={setRequestCash}
+                jailCards={requestJailCards}
+                onJailCardsChange={setRequestJailCards}
+                selectedTileIds={requestTileIds}
+                onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
+                mortgaged={game.mortgaged}
+                groupHasBuildings={groupHasBuildings}
+                variant="request"
+              />
+            </div>
+
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <GameButton variant="slate" size="md" onClick={() => setCounterMode(false)}>
+                KEMBALI
+              </GameButton>
+              <GameButton
+                variant="gold"
+                size="md"
+                disabled={!hasCounterTerms}
+                onClick={() => {
+                  void dispatchAction({
+                    type: 'COUNTER_TRADE',
+                    playerId: toPlayer.id,
+                    offerCash,
+                    offerTileIds,
+                    offerJailCards,
+                    requestCash,
+                    requestTileIds,
+                    requestJailCards,
+                  })
+                  setCounterMode(false)
+                }}
+              >
+                <RefreshCw className="h-4 w-4" />
+                KIRIM TAWARAN BALIK
+              </GameButton>
+            </div>
+          </GamePanel>
+        </GameModal>
+      )
+    }
+
+    if (incomingMinimized && fromPlayer && toPlayer) {
+      return (
+        <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+          <GamePanel
+            glow="gold"
+            className="border-2 border-amber-300/80 p-3.5 text-white shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <ArrowLeftRight className="h-4 w-4 shrink-0 text-amber-300" />
+                <span className="truncate font-display text-xs font-extrabold text-amber-300 uppercase">
+                  Trade: {fromPlayer.name}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIncomingMinimized(false)}
+                title="Perbesar detail tawaran trade"
+                className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/20 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-400/30"
+              >
+                <Maximize2 className="h-3 w-3" />
+                <span>BUKA</span>
+              </button>
+            </div>
+
+            <div className="mb-2 grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/35 p-2">
+                <div className="mb-1 text-[10px] font-extrabold text-emerald-300 uppercase">
+                  Terima
+                </div>
+                <TradeAssetList
+                  cash={pendingTrade.offerCash}
+                  jailCards={pendingTrade.offerJailCards}
+                  tileIds={pendingTrade.offerTileIds}
+                  cashSign="+"
+                />
+              </div>
+              <div className="rounded-xl border border-rose-400/35 bg-rose-950/35 p-2">
+                <div className="mb-1 text-[10px] font-extrabold text-rose-300 uppercase">
+                  Berikan
+                </div>
+                <TradeAssetList
+                  cash={pendingTrade.requestCash}
+                  jailCards={pendingTrade.requestJailCards}
+                  tileIds={pendingTrade.requestTileIds}
+                  cashSign="-"
+                />
+              </div>
+            </div>
+
+            <div className="mb-2.5 flex items-center gap-1 text-[10px] font-bold text-sky-200">
+              <Eye className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <span>Bebas geser papan &amp; klik petak untuk cek posisi bidak.</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <GameButton
+                variant="slate"
+                size="sm"
+                onClick={() => dispatchAction({ type: 'REJECT_TRADE', playerId: toPlayer.id })}
+              >
+                <X className="h-3.5 w-3.5" />
+                TOLAK
+              </GameButton>
+              <GameButton variant="gold" size="sm" onClick={openCounterBuilder}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                BALIK
+              </GameButton>
+              <GameButton
+                variant="green"
+                size="sm"
+                onClick={() => dispatchAction({ type: 'ACCEPT_TRADE', playerId: toPlayer.id })}
+              >
+                <Check className="h-3.5 w-3.5" />
+                TERIMA
+              </GameButton>
+            </div>
+          </GamePanel>
+        </div>
+      )
+    }
+
     return (
       <GameModal open maxWidthClass="max-w-md" zIndexClass="z-50">
         {fromPlayer && toPlayer && (
           <GamePanel className="border-2 border-amber-300/70 p-5 text-white">
-            <div className="mb-3 flex items-center gap-2">
-              <ArrowLeftRight className="h-5 w-5 text-amber-300" />
-              <h2 className="font-display text-lg font-extrabold text-amber-300">
-                Tawaran Trade Masuk
-              </h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ArrowLeftRight className="h-5 w-5 text-amber-300" />
+                <h2 className="font-display text-lg font-extrabold text-amber-300">
+                  Tawaran Trade Masuk
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIncomingMinimized(true)}
+                title="Perkecil ke sisi kanan untuk mengecek bidak & properti di papan"
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Cek Papan</span>
+              </button>
             </div>
 
             <p className="mb-3 text-xs font-bold text-slate-300">
@@ -165,40 +538,26 @@ export function TradeModal() {
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/35 p-3">
                 <div className="mb-1.5 font-extrabold text-emerald-300 uppercase">Kamu Terima</div>
-                {pendingTrade.offerCash > 0 && (
-                  <div className="font-bold text-white">+ ${pendingTrade.offerCash}</div>
-                )}
-                {pendingTrade.offerJailCards > 0 && (
-                  <div className="font-bold text-amber-200">
-                    + {pendingTrade.offerJailCards} Kartu Bebas Penjara
-                  </div>
-                )}
-                {pendingTrade.offerTileIds.map((tid) => (
-                  <div key={tid} className="truncate font-bold text-slate-200">
-                    • {getTileById(tid).name}
-                  </div>
-                ))}
+                <TradeAssetList
+                  cash={pendingTrade.offerCash}
+                  jailCards={pendingTrade.offerJailCards}
+                  tileIds={pendingTrade.offerTileIds}
+                  cashSign="+"
+                />
               </div>
 
               <div className="rounded-xl border border-rose-400/35 bg-rose-950/35 p-3">
                 <div className="mb-1.5 font-extrabold text-rose-300 uppercase">Kamu Berikan</div>
-                {pendingTrade.requestCash > 0 && (
-                  <div className="font-bold text-white">- ${pendingTrade.requestCash}</div>
-                )}
-                {pendingTrade.requestJailCards > 0 && (
-                  <div className="font-bold text-amber-200">
-                    - {pendingTrade.requestJailCards} Kartu Bebas Penjara
-                  </div>
-                )}
-                {pendingTrade.requestTileIds.map((tid) => (
-                  <div key={tid} className="truncate font-bold text-slate-200">
-                    • {getTileById(tid).name}
-                  </div>
-                ))}
+                <TradeAssetList
+                  cash={pendingTrade.requestCash}
+                  jailCards={pendingTrade.requestJailCards}
+                  tileIds={pendingTrade.requestTileIds}
+                  cashSign="-"
+                />
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="mt-4 grid grid-cols-3 gap-2">
               <GameButton
                 variant="slate"
                 size="md"
@@ -209,6 +568,10 @@ export function TradeModal() {
                 <X className="h-4 w-4" />
                 TOLAK
               </GameButton>
+              <GameButton variant="gold" size="md" onClick={openCounterBuilder}>
+                <RefreshCw className="h-4 w-4" />
+                TAWAR BALIK
+              </GameButton>
               <GameButton
                 variant="green"
                 size="md"
@@ -217,7 +580,7 @@ export function TradeModal() {
                 }
               >
                 <Check className="h-4 w-4" />
-                TERIMA TRADE
+                TERIMA
               </GameButton>
             </div>
           </GamePanel>
@@ -225,6 +588,83 @@ export function TradeModal() {
       </GameModal>
     )
   }
+
+  // 2. Observer / Proposer floating live card when a Trade Offer has been sent and awaits answer
+  if (pendingTrade) {
+    const fromPlayer = game.players.find((p) => p.id === pendingTrade.fromPlayerId)
+    const toPlayer = game.players.find((p) => p.id === pendingTrade.toPlayerId)
+    const canProposerCancel = Boolean(
+      fromPlayer && isPlayerControlledLocally(playMode, localPlayerId, fromPlayer),
+    )
+
+    if (fromPlayer && toPlayer) {
+      return (
+        <div className="pointer-events-none fixed top-20 left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2">
+          <GamePanel className="pointer-events-auto border-2 border-sky-400/60 p-3.5 text-white shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-display text-xs font-extrabold text-sky-300 uppercase">
+                <ArrowLeftRight className="h-4 w-4" />
+                <span>Tawaran Trade Berlangsung</span>
+              </div>
+              <GameBadge tone="amber">Menunggu {toPlayer.name}</GameBadge>
+            </div>
+
+            <div className="mb-2 text-xs font-bold text-slate-200">
+              <strong style={{ color: fromPlayer.color }}>{fromPlayer.name}</strong> menawarkan trade ke{' '}
+              <strong style={{ color: toPlayer.color }}>{toPlayer.name}</strong>:
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-2">
+                <div className="mb-1 text-[10px] font-extrabold text-emerald-300 uppercase">
+                  Dari {fromPlayer.name}
+                </div>
+                <TradeAssetList
+                  cash={pendingTrade.offerCash}
+                  jailCards={pendingTrade.offerJailCards}
+                  tileIds={pendingTrade.offerTileIds}
+                  cashSign="+"
+                />
+              </div>
+              <div className="rounded-xl border border-sky-400/30 bg-sky-950/30 p-2">
+                <div className="mb-1 text-[10px] font-extrabold text-sky-300 uppercase">
+                  Dari {toPlayer.name}
+                </div>
+                <TradeAssetList
+                  cash={pendingTrade.requestCash}
+                  jailCards={pendingTrade.requestJailCards}
+                  tileIds={pendingTrade.requestTileIds}
+                  cashSign="+"
+                />
+              </div>
+            </div>
+
+            {canProposerCancel && (
+              <div className="mt-2.5 flex justify-end">
+                <GameButton
+                  variant="slate"
+                  size="sm"
+                  onClick={() =>
+                    dispatchAction({ type: 'REJECT_TRADE', playerId: fromPlayer.id })
+                  }
+                >
+                  <X className="h-3.5 w-3.5" />
+                  BATALKAN TAWARAN
+                </GameButton>
+              </div>
+            )}
+          </GamePanel>
+        </div>
+      )
+    }
+  }
+
+  const composingPlayer =
+    playMode === 'online' &&
+    onlineTradeComposingPlayerId &&
+    onlineTradeComposingPlayerId !== localPlayerId
+      ? game.players.find((p) => p.id === onlineTradeComposingPlayerId)
+      : null
 
   const canOpenPropose = Boolean(
     tradeModalOpen &&
@@ -245,9 +685,23 @@ export function TradeModal() {
     requestCash + requestTileIds.length + requestJailCards > 0
 
   return (
-    <GameModal
-      open={canOpenPropose}
-      maxWidthClass="max-w-2xl"
+    <>
+      {composingPlayer && !canOpenPropose && (
+        <div className="pointer-events-none fixed top-20 left-1/2 z-30 -translate-x-1/2">
+          <GamePanel className="flex items-center gap-2 rounded-full border border-sky-400/60 px-4 py-2 text-xs font-extrabold text-white shadow-xl">
+            <span className="h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+            <ArrowLeftRight className="h-4 w-4 text-sky-300" />
+            <span>
+              <strong style={{ color: composingPlayer.color }}>{composingPlayer.name}</strong>{' '}
+              sedang menyiapkan tawaran Trade...
+            </span>
+          </GamePanel>
+        </div>
+      )}
+
+      <GameModal
+        open={canOpenPropose}
+        maxWidthClass="max-w-2xl"
       zIndexClass="z-40"
       onBackdropClick={() => setTradeModalOpen(false)}
     >
@@ -309,153 +763,35 @@ export function TradeModal() {
 
           {/* Two-column Trade Builder */}
           <div className="grid gap-3 sm:grid-cols-2">
-            {/* Left: Your Offer */}
-            <div className="space-y-2.5 rounded-2xl border border-emerald-400/30 bg-slate-950/60 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-sm font-extrabold text-emerald-300">
-                  Penawaranmu ({currentPlayer.name})
-                </span>
-                <GameBadge tone="dark" className="text-[10px]">
-                  Saldo ${currentPlayer.cash}
-                </GameBadge>
-              </div>
-
-              <CashInputField
-                value={offerCash}
-                maxCash={currentPlayer.cash}
-                accentClass="accent-emerald-400"
-                onChange={setOfferCash}
-              />
-
-              {currentPlayer.jailCards > 0 && (
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-300/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold">
-                  <span className="flex items-center gap-1.5 text-amber-200">
-                    <KeyRound className="h-3.5 w-3.5" />
-                    Kartu Bebas Penjara ({currentPlayer.jailCards})
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={offerJailCards > 0}
-                    onChange={(e) => setOfferJailCards(e.target.checked ? 1 : 0)}
-                    className="h-4 w-4 accent-amber-400"
-                  />
-                </label>
-              )}
-
-              <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
-                {myTiles.length === 0 ? (
-                  <div className="py-3 text-center text-xs text-slate-500">
-                    Tidak punya properti
-                  </div>
-                ) : (
-                  myTiles.map((tile) => {
-                    const blocked = groupHasBuildings(tile.id)
-                    const checked = offerTileIds.includes(tile.id)
-                    const dotColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#f97316'
-                    return (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        disabled={blocked}
-                        onClick={() => toggleTile(offerTileIds, setOfferTileIds, tile.id)}
-                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition ${
-                          blocked
-                            ? 'cursor-not-allowed border-white/5 bg-slate-900/40 text-slate-500 opacity-50'
-                            : checked
-                              ? 'border-emerald-300 bg-emerald-500/25 text-white'
-                              : 'border-white/10 bg-slate-900/70 text-slate-200 hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                            style={{ backgroundColor: dotColor }}
-                          />
-                          <span className="truncate">{tile.name}</span>
-                        </span>
-                        <span className="ml-2 shrink-0 text-[10px] text-amber-300">
-                          {game.mortgaged[tile.id] ? 'Gadai' : `$${tile.price ?? 0}`}
-                        </span>
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Right: Request from Partner */}
-            <div className="space-y-2.5 rounded-2xl border border-sky-400/30 bg-slate-950/60 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-sm font-extrabold" style={{ color: partner.color }}>
-                  Diminta dari {partner.name}
-                </span>
-                <GameBadge tone="dark" className="text-[10px]">
-                  Saldo ${partner.cash}
-                </GameBadge>
-              </div>
-
-              <CashInputField
-                value={requestCash}
-                maxCash={partner.cash}
-                accentClass="accent-sky-400"
-                onChange={setRequestCash}
-              />
-
-              {partner.jailCards > 0 && (
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-300/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold">
-                  <span className="flex items-center gap-1.5 text-amber-200">
-                    <KeyRound className="h-3.5 w-3.5" />
-                    Kartu Bebas Penjara ({partner.jailCards})
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={requestJailCards > 0}
-                    onChange={(e) => setRequestJailCards(e.target.checked ? 1 : 0)}
-                    className="h-4 w-4 accent-amber-400"
-                  />
-                </label>
-              )}
-
-              <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
-                {partnerTiles.length === 0 ? (
-                  <div className="py-3 text-center text-xs text-slate-500">
-                    Tidak punya properti
-                  </div>
-                ) : (
-                  partnerTiles.map((tile) => {
-                    const blocked = groupHasBuildings(tile.id)
-                    const checked = requestTileIds.includes(tile.id)
-                    const dotColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#f97316'
-                    return (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        disabled={blocked}
-                        onClick={() => toggleTile(requestTileIds, setRequestTileIds, tile.id)}
-                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition ${
-                          blocked
-                            ? 'cursor-not-allowed border-white/5 bg-slate-900/40 text-slate-500 opacity-50'
-                            : checked
-                              ? 'border-sky-300 bg-sky-500/25 text-white'
-                              : 'border-white/10 bg-slate-900/70 text-slate-200 hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                            style={{ backgroundColor: dotColor }}
-                          />
-                          <span className="truncate">{tile.name}</span>
-                        </span>
-                        <span className="ml-2 shrink-0 text-[10px] text-amber-300">
-                          {game.mortgaged[tile.id] ? 'Gadai' : `$${tile.price ?? 0}`}
-                        </span>
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-            </div>
+            <TradeAssetColumn
+              title={`Penawaranmu (${currentPlayer.name})`}
+              player={currentPlayer}
+              tiles={myTiles}
+              cash={offerCash}
+              onCashChange={setOfferCash}
+              jailCards={offerJailCards}
+              onJailCardsChange={setOfferJailCards}
+              selectedTileIds={offerTileIds}
+              onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
+              mortgaged={game.mortgaged}
+              groupHasBuildings={groupHasBuildings}
+              variant="offer"
+            />
+            <TradeAssetColumn
+              title={`Diminta dari ${partner.name}`}
+              titleColor={partner.color}
+              player={partner}
+              tiles={partnerTiles}
+              cash={requestCash}
+              onCashChange={setRequestCash}
+              jailCards={requestJailCards}
+              onJailCardsChange={setRequestJailCards}
+              selectedTileIds={requestTileIds}
+              onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
+              mortgaged={game.mortgaged}
+              groupHasBuildings={groupHasBuildings}
+              variant="request"
+            />
           </div>
 
           <div className="mt-4 flex justify-end gap-2">
@@ -487,6 +823,7 @@ export function TradeModal() {
           </div>
         </GamePanel>
       )}
-    </GameModal>
+      </GameModal>
+    </>
   )
 }

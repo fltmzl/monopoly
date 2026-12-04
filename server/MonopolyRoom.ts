@@ -69,6 +69,7 @@ export class MonopolyRoom extends Room {
   private pausedByHost = false
   private savedSeatBindings: SavedSeatBinding[] = []
   private pendingClaimants: (PendingClaimant & { resumeKey: string })[] = []
+  private tradeComposingPlayerId: string | null = null
 
   onCreate(options: ClientJoinOptions = {}) {
     this.roomId = generateRoomCode()
@@ -508,6 +509,7 @@ export class MonopolyRoom extends Room {
       }
       this.stopAllTimers()
       this.pausedByHost = true
+      this.tradeComposingPlayerId = null
       this.gameState = {
         ...this.gameState,
         logs: [
@@ -523,6 +525,20 @@ export class MonopolyRoom extends Room {
         message: 'Sesi disimpan! Permainan dijeda agar bisa dilanjutkan lain hari.',
       }
       this.broadcast('session_paused', pausedPayload)
+      this.broadcastSnapshot()
+    })
+
+    this.onMessage<{ composing?: boolean }>('trade_composing', (client, payload) => {
+      if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
+      const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+      const currentPlayer = this.gameState.players[this.gameState.currentPlayerIndex]
+      if (!seat || !currentPlayer || seat.playerId !== currentPlayer.id) return
+      if (this.gameState.phase !== 'awaiting_roll' && this.gameState.phase !== 'awaiting_end_turn') {
+        return
+      }
+      const nextComposing = payload?.composing ? seat.playerId : null
+      if (this.tradeComposingPlayerId === nextComposing) return
+      this.tradeComposingPlayerId = nextComposing
       this.broadcastSnapshot()
     })
 
@@ -742,6 +758,9 @@ export class MonopolyRoom extends Room {
     if (!seat) return
 
     seat.connected = false
+    if (this.tradeComposingPlayerId === seat.playerId) {
+      this.tradeComposingPlayerId = null
+    }
 
     const timeoutSec =
       this.status === 'playing' ? PLAYING_RECONNECT_WINDOW_SEC : WAITING_RECONNECT_WINDOW_SEC
@@ -830,6 +849,9 @@ export class MonopolyRoom extends Room {
 
     this.clearBotTakeoverTimer(seat.playerId)
     seat.connected = false
+    if (this.tradeComposingPlayerId === seat.playerId) {
+      this.tradeComposingPlayerId = null
+    }
 
     if (this.status === 'waiting') {
       seat.sessionId = null
@@ -909,6 +931,7 @@ export class MonopolyRoom extends Room {
     if (result.state === this.gameState && result.events.length === 0) return
 
     this.gameState = result.state
+    this.tradeComposingPlayerId = null
     this.persistSession('autosave')
 
     const payload: RoomActionResultPayload = {
@@ -990,6 +1013,7 @@ export class MonopolyRoom extends Room {
         name: c.name,
         connected: c.connected,
       })),
+      tradeComposingPlayerId: this.tradeComposingPlayerId,
     }
   }
 

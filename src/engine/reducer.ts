@@ -498,11 +498,15 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
   }
 
   // Trades can be responded to by recipient (or cancelled by proposer) regardless of turn owner
-  if (action.type === 'ACCEPT_TRADE' || action.type === 'REJECT_TRADE') {
+  if (
+    action.type === 'ACCEPT_TRADE' ||
+    action.type === 'REJECT_TRADE' ||
+    action.type === 'COUNTER_TRADE'
+  ) {
     if (!state.pendingTrade) return { state, events: [] }
-    return action.type === 'ACCEPT_TRADE'
-      ? handleAcceptTrade(state, action.playerId)
-      : handleRejectTrade(state, action.playerId)
+    if (action.type === 'ACCEPT_TRADE') return handleAcceptTrade(state, action.playerId)
+    if (action.type === 'REJECT_TRADE') return handleRejectTrade(state, action.playerId)
+    return handleCounterTrade(state, action)
   }
 
   // Pending trade blocks regular turn actions except cancelling/responding to trade
@@ -2332,37 +2336,41 @@ function groupHasAnyBuildings(state: GameState, tileId: number): boolean {
   return (state.houses[tileId] ?? 0) > 0
 }
 
-function handleProposeTrade(
+function buildValidatedTradeOffer(
   state: GameState,
   fromPlayer: Player,
-  action: Extract<GameAction, { type: 'PROPOSE_TRADE' }>,
-): ReducerResult {
-  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
-    return { state, events: [] }
-  }
-  const toPlayer = state.players.find((p) => p.id === action.toPlayerId)
-  if (!toPlayer || toPlayer.bankrupt || toPlayer.id === fromPlayer.id) {
-    return { state, events: [] }
+  toPlayer: Player,
+  terms: {
+    offerCash: number
+    offerTileIds: number[]
+    offerJailCards: number
+    requestCash: number
+    requestTileIds: number[]
+    requestJailCards: number
+  },
+): TradeOffer | null {
+  if (fromPlayer.bankrupt || toPlayer.bankrupt || toPlayer.id === fromPlayer.id) {
+    return null
   }
 
-  const offerCash = Math.max(0, Math.floor(action.offerCash))
-  const requestCash = Math.max(0, Math.floor(action.requestCash))
-  const offerJailCards = Math.max(0, Math.floor(action.offerJailCards))
-  const requestJailCards = Math.max(0, Math.floor(action.requestJailCards))
+  const offerCash = Math.max(0, Math.floor(terms.offerCash))
+  const requestCash = Math.max(0, Math.floor(terms.requestCash))
+  const offerJailCards = Math.max(0, Math.floor(terms.offerJailCards))
+  const requestJailCards = Math.max(0, Math.floor(terms.requestJailCards))
 
-  if (offerCash > fromPlayer.cash || requestCash > toPlayer.cash) return { state, events: [] }
+  if (offerCash > fromPlayer.cash || requestCash > toPlayer.cash) return null
   if (offerJailCards > fromPlayer.jailCards || requestJailCards > toPlayer.jailCards) {
-    return { state, events: [] }
+    return null
   }
 
-  const offerTileIds = Array.from(new Set(action.offerTileIds))
-  const requestTileIds = Array.from(new Set(action.requestTileIds))
+  const offerTileIds = Array.from(new Set(terms.offerTileIds))
+  const requestTileIds = Array.from(new Set(terms.requestTileIds))
 
   if (
     offerCash + offerTileIds.length + offerJailCards === 0 &&
     requestCash + requestTileIds.length + requestJailCards === 0
   ) {
-    return { state, events: [] }
+    return null
   }
 
   const validOfferTiles = offerTileIds.every(
@@ -2371,9 +2379,9 @@ function handleProposeTrade(
   const validRequestTiles = requestTileIds.every(
     (tid) => state.owners[tid] === toPlayer.id && !groupHasAnyBuildings(state, tid),
   )
-  if (!validOfferTiles || !validRequestTiles) return { state, events: [] }
+  if (!validOfferTiles || !validRequestTiles) return null
 
-  const trade: TradeOffer = {
+  return {
     id: `trade-${tradeCounter++}`,
     fromPlayerId: fromPlayer.id,
     toPlayerId: toPlayer.id,
@@ -2384,6 +2392,21 @@ function handleProposeTrade(
     requestTileIds,
     requestJailCards,
   }
+}
+
+function handleProposeTrade(
+  state: GameState,
+  fromPlayer: Player,
+  action: Extract<GameAction, { type: 'PROPOSE_TRADE' }>,
+): ReducerResult {
+  if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
+    return { state, events: [] }
+  }
+  const toPlayer = state.players.find((p) => p.id === action.toPlayerId)
+  if (!toPlayer) return { state, events: [] }
+
+  const trade = buildValidatedTradeOffer(state, fromPlayer, toPlayer, action)
+  if (!trade) return { state, events: [] }
 
   return {
     state: {
@@ -2392,6 +2415,33 @@ function handleProposeTrade(
       logs: appendLog(state.logs, `${fromPlayer.name} mengajukan penawaran Trade ke ${toPlayer.name}.`),
     },
     events: [{ type: 'TRADE_PROPOSED', trade }],
+  }
+}
+
+function handleCounterTrade(
+  state: GameState,
+  action: Extract<GameAction, { type: 'COUNTER_TRADE' }>,
+): ReducerResult {
+  const prev = state.pendingTrade
+  if (!prev || prev.toPlayerId !== action.playerId) return { state, events: [] }
+
+  const newFromPlayer = state.players.find((p) => p.id === action.playerId)
+  const newToPlayer = state.players.find((p) => p.id === prev.fromPlayerId)
+  if (!newFromPlayer || !newToPlayer) return { state, events: [] }
+
+  const counterTrade = buildValidatedTradeOffer(state, newFromPlayer, newToPlayer, action)
+  if (!counterTrade) return { state, events: [] }
+
+  return {
+    state: {
+      ...state,
+      pendingTrade: counterTrade,
+      logs: appendLog(
+        state.logs,
+        `${newFromPlayer.name} mengirim tawaran balik Trade ke ${newToPlayer.name}!`,
+      ),
+    },
+    events: [{ type: 'TRADE_COUNTERED', trade: counterTrade }],
   }
 }
 

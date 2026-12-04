@@ -92,6 +92,7 @@ export interface RoomSnapshot {
   pausedByHost: boolean
   savedSeatBindings: PublicSavedSeatBinding[]
   pendingClaimants: PendingClaimant[]
+  tradeComposingPlayerId: string | null
 }
 
 export interface RoomWelcomePayload {

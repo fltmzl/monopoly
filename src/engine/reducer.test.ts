@@ -655,4 +655,67 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     expect(boughtByOther.state.owners[3]).toBe('p2')
   })
+
+  it('supports counter-trade negotiation swapping proposer/recipient and settling accepted counter offer', () => {
+    const initial = createInitialGameState(PLAYERS, {
+      shuffleDecks: false,
+      config: CLASSIC_CONFIG,
+    })
+    const setup = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p2' },
+    }
+
+    // p1 proposes: give tile #1, ask tile #3 + $50
+    const proposed = gameReducer(setup, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 0,
+      offerTileIds: [1],
+      offerJailCards: 0,
+      requestCash: 50,
+      requestTileIds: [3],
+      requestJailCards: 0,
+    })
+    expect(proposed.state.pendingTrade?.fromPlayerId).toBe('p1')
+    expect(proposed.state.pendingTrade?.toPlayerId).toBe('p2')
+
+    // Non-recipient (p1) cannot counter their own offer
+    const invalidCounter = gameReducer(proposed.state, {
+      type: 'COUNTER_TRADE',
+      playerId: 'p1',
+      offerCash: 0,
+      offerTileIds: [1],
+      offerJailCards: 0,
+      requestCash: 100,
+      requestTileIds: [3],
+      requestJailCards: 0,
+    })
+    expect(invalidCounter.events).toHaveLength(0)
+
+    // p2 counters: give tile #3 + $20, ask tile #1
+    const countered = gameReducer(proposed.state, {
+      type: 'COUNTER_TRADE',
+      playerId: 'p2',
+      offerCash: 20,
+      offerTileIds: [3],
+      offerJailCards: 0,
+      requestCash: 0,
+      requestTileIds: [1],
+      requestJailCards: 0,
+    })
+    expect(countered.events.some((e) => e.type === 'TRADE_COUNTERED')).toBe(true)
+    expect(countered.state.pendingTrade?.fromPlayerId).toBe('p2')
+    expect(countered.state.pendingTrade?.toPlayerId).toBe('p1')
+    expect(countered.state.pendingTrade?.offerCash).toBe(20)
+
+    // p1 accepts counter offer
+    const accepted = gameReducer(countered.state, { type: 'ACCEPT_TRADE', playerId: 'p1' })
+    expect(accepted.state.pendingTrade).toBeNull()
+    expect(accepted.state.owners[1]).toBe('p2')
+    expect(accepted.state.owners[3]).toBe('p1')
+    expect(accepted.state.players[0].cash).toBe(STARTING_CASH + 20)
+    expect(accepted.state.players[1].cash).toBe(STARTING_CASH - 20)
+  })
 })
