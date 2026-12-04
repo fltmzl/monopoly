@@ -80,6 +80,7 @@ export interface SavedSessionPayload {
 
 export interface RoomSnapshot {
   roomId: string
+  actionSeq: number
   status: 'waiting' | 'playing'
   hostSessionId: string | null
   maxPlayers: number

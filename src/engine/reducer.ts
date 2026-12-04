@@ -538,6 +538,185 @@ export function createInitialGameState(
   }
 }
 
+function normalizeDeckOrder(
+  rawOrder: unknown,
+  deckLength: number,
+  heldIndices: Set<number>,
+): number[] {
+  const seen = new Set<number>()
+  const filtered: number[] = []
+  if (Array.isArray(rawOrder)) {
+    for (const item of rawOrder) {
+      if (
+        typeof item === 'number' &&
+        Number.isInteger(item) &&
+        item >= 0 &&
+        item < deckLength &&
+        !heldIndices.has(item) &&
+        !seen.has(item)
+      ) {
+        seen.add(item)
+        filtered.push(item)
+      }
+    }
+  }
+  if (filtered.length > 0 || heldIndices.size >= deckLength) {
+    return filtered
+  }
+  const rebuilt: number[] = []
+  for (let i = 0; i < deckLength; i += 1) {
+    if (!heldIndices.has(i)) rebuilt.push(i)
+  }
+  return rebuilt
+}
+
+export function normalizeGameState(
+  raw: GameState,
+  fallbackConfig?: Partial<GameConfig>,
+): GameState {
+  const config = normalizeGameConfig(raw.config ?? fallbackConfig)
+  const players: Player[] = Array.isArray(raw.players)
+    ? raw.players.map((p) => {
+        const heldJailCards = Array.isArray(p.heldJailCards)
+          ? p.heldJailCards.filter(
+              (c): c is HeldDeckCard =>
+                Boolean(c) &&
+                (c.deck === 'chance' || c.deck === 'community_chest') &&
+                typeof c.cardIndex === 'number' &&
+                Number.isInteger(c.cardIndex) &&
+                c.cardIndex >= 0,
+            )
+          : []
+        const heldAngelCards = Array.isArray(p.heldAngelCards)
+          ? p.heldAngelCards.filter(
+              (c): c is HeldDeckCard =>
+                Boolean(c) &&
+                (c.deck === 'chance' || c.deck === 'community_chest') &&
+                typeof c.cardIndex === 'number' &&
+                Number.isInteger(c.cardIndex) &&
+                c.cardIndex >= 0,
+            )
+          : []
+        return {
+          ...p,
+          cash: typeof p.cash === 'number' && Number.isFinite(p.cash) ? p.cash : config.startingCash,
+          position:
+            typeof p.position === 'number' && Number.isInteger(p.position)
+              ? ((p.position % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+              : 0,
+          laps: typeof p.laps === 'number' && Number.isFinite(p.laps) ? p.laps : 0,
+          inJail: Boolean(p.inJail),
+          jailTurns: typeof p.jailTurns === 'number' && Number.isFinite(p.jailTurns) ? p.jailTurns : 0,
+          jailCards:
+            typeof p.jailCards === 'number' && Number.isFinite(p.jailCards)
+              ? Math.max(0, p.jailCards)
+              : heldJailCards.length,
+          angelCards:
+            typeof p.angelCards === 'number' && Number.isFinite(p.angelCards)
+              ? Math.max(0, p.angelCards)
+              : heldAngelCards.length,
+          heldJailCards,
+          heldAngelCards,
+          bankrupt: Boolean(p.bankrupt),
+        }
+      })
+    : []
+
+  const heldChanceIndices = new Set<number>()
+  const heldChestIndices = new Set<number>()
+  for (const p of players) {
+    for (const c of [...(p.heldJailCards ?? []), ...(p.heldAngelCards ?? [])]) {
+      if (c.deck === 'chance') heldChanceIndices.add(c.cardIndex)
+      else heldChestIndices.add(c.cardIndex)
+    }
+  }
+
+  const chanceOrder = normalizeDeckOrder(raw.chanceOrder, CHANCE_CARDS.length, heldChanceIndices)
+  const communityChestOrder = normalizeDeckOrder(
+    raw.communityChestOrder,
+    COMMUNITY_CHEST_CARDS.length,
+    heldChestIndices,
+  )
+
+  const orderRoll = raw.orderRoll ?? null
+  const pendingPropertyTileId =
+    typeof raw.pendingPropertyTileId === 'number' ? raw.pendingPropertyTileId : null
+  const auction = raw.auction ?? null
+  const pendingTrade = raw.pendingTrade ?? null
+  const pendingDebt = raw.pendingDebt ?? null
+  const pendingRent = raw.pendingRent ?? null
+  const pendingCardAction = raw.pendingCardAction ?? null
+  const pendingDrawnCard = raw.pendingDrawnCard ?? null
+
+  let phase = raw.phase
+  if (
+    (phase === 'awaiting_card_reveal' && !pendingDrawnCard) ||
+    (phase === 'awaiting_decision' && pendingPropertyTileId === null) ||
+    (phase === 'awaiting_auction' && !auction) ||
+    (phase === 'awaiting_debt_settlement' && !pendingDebt) ||
+    (phase === 'awaiting_rent_decision' && !pendingRent) ||
+    (phase === 'awaiting_card_target' && !pendingCardAction)
+  ) {
+    phase = 'awaiting_end_turn'
+  } else if (phase === 'determining_order' && !orderRoll) {
+    phase = 'awaiting_roll'
+  }
+
+  const maxIdx = Math.max(0, players.length - 1)
+  const rawIdx = typeof raw.currentPlayerIndex === 'number' ? raw.currentPlayerIndex : 0
+  const currentPlayerIndex = Math.max(0, Math.min(maxIdx, Math.trunc(rawIdx)))
+
+  return {
+    ...raw,
+    config,
+    freeParkingPot:
+      typeof raw.freeParkingPot === 'number' && Number.isFinite(raw.freeParkingPot)
+        ? Math.max(0, raw.freeParkingPot)
+        : 0,
+    players,
+    currentPlayerIndex,
+    phase,
+    orderRoll,
+    turnNumber: typeof raw.turnNumber === 'number' && raw.turnNumber >= 1 ? raw.turnNumber : 1,
+    lastDice:
+      Array.isArray(raw.lastDice) && raw.lastDice.length === 2
+        ? [Number(raw.lastDice[0]) || 1, Number(raw.lastDice[1]) || 1]
+        : null,
+    doublesCount: typeof raw.doublesCount === 'number' && raw.doublesCount >= 0 ? raw.doublesCount : 0,
+    owners: raw.owners && typeof raw.owners === 'object' ? raw.owners : {},
+    houses: raw.houses && typeof raw.houses === 'object' ? raw.houses : {},
+    mortgaged: raw.mortgaged && typeof raw.mortgaged === 'object' ? raw.mortgaged : {},
+    pendingPropertyTileId,
+    auction,
+    pendingTrade,
+    pendingDebt,
+    pendingRent,
+    pendingCardAction,
+    pendingDrawnCard,
+    rentBoostByPlayer:
+      raw.rentBoostByPlayer && typeof raw.rentBoostByPlayer === 'object' ? raw.rentBoostByPlayer : {},
+    chanceOrder,
+    communityChestOrder,
+    chanceCursor:
+      typeof raw.chanceCursor === 'number' &&
+      Number.isInteger(raw.chanceCursor) &&
+      raw.chanceCursor >= 0 &&
+      raw.chanceCursor < chanceOrder.length
+        ? raw.chanceCursor
+        : 0,
+    communityChestCursor:
+      typeof raw.communityChestCursor === 'number' &&
+      Number.isInteger(raw.communityChestCursor) &&
+      raw.communityChestCursor >= 0 &&
+      raw.communityChestCursor < communityChestOrder.length
+        ? raw.communityChestCursor
+        : 0,
+    lastDrawnCard: raw.lastDrawnCard ?? null,
+    winnerId: raw.winnerId ?? null,
+    logs: Array.isArray(raw.logs) ? raw.logs.slice(0, MAX_LOGS) : [],
+  }
+}
+
 function finalizeTurnOrBankruptAdvance(
   state: GameState,
   events: GameEvent[],

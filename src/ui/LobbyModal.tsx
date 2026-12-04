@@ -100,6 +100,7 @@ export function LobbyModal() {
   const onlineConnecting = useGameStore((s) => s.onlineConnecting)
   const onlineError = useGameStore((s) => s.onlineError)
   const onlineRoomId = useGameStore((s) => s.onlineRoomId)
+  const onlineRoomStatus = useGameStore((s) => s.onlineRoomStatus)
   const onlineHostSessionId = useGameStore((s) => s.onlineHostSessionId)
   const onlineSessionId = useGameStore((s) => s.onlineSessionId)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
@@ -173,6 +174,8 @@ export function LobbyModal() {
   }
 
   const inWaitingRoom = onlineRoomId !== null
+  const isPlayingReclaim = onlineRoomStatus === 'playing' && !localPlayerId
+  const showSavedSeatMode = onlineIsResumedRoom || isPlayingReclaim
   const isHost = Boolean(onlineSessionId && onlineHostSessionId === onlineSessionId)
   const visibleSeats = onlineSeats.slice(0, onlineMaxPlayers)
   const filledSeatCount = visibleSeats.filter((s) => s.filled).length
@@ -815,20 +818,24 @@ export function LobbyModal() {
               </div>
             )}
 
-            {/* Host Seat Count Control OR Resumed Info Banner */}
-            {onlineIsResumedRoom ? (
+            {/* Host Seat Count Control OR Resumed / Mid-game Reclaim Info Banner */}
+            {showSavedSeatMode ? (
               <div className="space-y-2 rounded-2xl border border-amber-400/40 bg-amber-950/25 px-4 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-display text-xs font-extrabold text-amber-300">
-                    LANJUTAN SESI • Putaran #{gameTurnNumber}
+                    {isPlayingReclaim
+                      ? `AMBIL KURSI TERPUTUS • Putaran #${gameTurnNumber}`
+                      : `LANJUTAN SESI • Putaran #${gameTurnNumber}`}
                   </span>
                   <span className="text-[11px] font-bold text-slate-300">
-                    {visibleSeats.filter((s) => s.sessionId !== null).length}/{onlineMaxPlayers} Terhubung
+                    {visibleSeats.filter((s) => s.connected).length}/{onlineMaxPlayers} Terhubung
                   </span>
                 </div>
                 {!localPlayerId && (
                   <p className="text-[11px] font-bold text-amber-200">
-                    Browser/perangkat kamu belum terikat otomatis. Klik <strong>Ambil Kursi</strong> pada karaktermu di bawah!
+                    {isPlayingReclaim
+                      ? 'Match sedang berjalan! Klik Ambil Kursi pada karaktermu yang terputus / digantikan Bot sementara.'
+                      : 'Browser/perangkat kamu belum terikat otomatis. Klik Ambil Kursi pada karaktermu di bawah!'}
                   </p>
                 )}
                 {onlinePendingClaimants.length > 0 && (
@@ -876,7 +883,10 @@ export function LobbyModal() {
                 const usedByOthers = visibleSeats
                   .filter((s) => s.filled && s.playerId !== seat.playerId)
                   .map((s) => s.color)
-                const isMyPickerOpen = !onlineIsResumedRoom && isMe && openColorPicker === 'online-seat'
+                const isMyPickerOpen = !showSavedSeatMode && isMe && openColorPicker === 'online-seat'
+                const canClaimThisSeat = isPlayingReclaim
+                  ? !seat.connected && !(savedInfo?.wasBot ?? seat.isBot)
+                  : !seat.sessionId
 
                 return (
                   <div
@@ -891,20 +901,20 @@ export function LobbyModal() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={!isMe || onlineIsResumedRoom}
+                          disabled={!isMe || showSavedSeatMode}
                           title={
-                            isMe && !onlineIsResumedRoom
+                            isMe && !showSavedSeatMode
                               ? 'Pilih warna pion kamu'
                               : seat.name
                           }
                           onClick={() => {
-                            if (!isMe || onlineIsResumedRoom) return
+                            if (!isMe || showSavedSeatMode) return
                             setOpenColorPicker((curr) =>
                               curr === 'online-seat' ? null : 'online-seat',
                             )
                           }}
                           className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 border-white/50 text-white shadow ${
-                            isMe && !onlineIsResumedRoom
+                            isMe && !showSavedSeatMode
                               ? 'cursor-pointer transition hover:scale-105'
                               : 'opacity-90'
                           }`}
@@ -913,7 +923,7 @@ export function LobbyModal() {
                           <TokenIcon shape={seat.token} className="h-4 w-4" />
                         </button>
 
-                      {isMe && !onlineIsResumedRoom ? (
+                      {isMe && !showSavedSeatMode ? (
                         <input
                           type="text"
                           maxLength={14}
@@ -932,7 +942,7 @@ export function LobbyModal() {
                         <div>
                           <div className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
                             <span>
-                              {onlineIsResumedRoom
+                              {showSavedSeatMode
                                 ? seat.name
                                 : seat.filled
                                   ? seat.name
@@ -941,21 +951,27 @@ export function LobbyModal() {
                             {isSeatHost && (
                               <Crown className="h-3.5 w-3.5 text-amber-300" aria-label="Host" />
                             )}
-                            {onlineIsResumedRoom && savedInfo && (
+                            {showSavedSeatMode && savedInfo && (
                               <span className="text-[11px] font-extrabold text-amber-300">
                                 • ${savedInfo.cash.toLocaleString()} • 🏠{savedInfo.propertyCount}
                               </span>
                             )}
                           </div>
                           <div className="text-[10px] font-bold text-slate-400">
-                            {onlineIsResumedRoom
-                              ? seat.sessionId
+                            {showSavedSeatMode
+                              ? isPlayingReclaim
                                 ? seat.connected
-                                  ? 'Terkunci & siap lanjut'
-                                  : 'Terputus (menunggu reconnect...)'
-                                : savedInfo?.wasBot
-                                  ? 'Bot AI sesi sebelumnya (bisa diambil alih)'
-                                  : 'Belum masuk (akan dijalankan Bot sementara jika lanjut)'
+                                  ? 'Aktif Online'
+                                  : savedInfo?.wasBot
+                                    ? 'Bot AI Permanen'
+                                    : 'Terputus / Digantikan Bot sementara'
+                                : seat.sessionId
+                                  ? seat.connected
+                                    ? 'Terkunci & siap lanjut'
+                                    : 'Terputus (menunggu reconnect...)'
+                                  : savedInfo?.wasBot
+                                    ? 'Bot AI sesi sebelumnya (bisa diambil alih)'
+                                    : 'Belum masuk (akan dijalankan Bot sementara jika lanjut)'
                               : seat.isBot
                                 ? 'Bot AI Server'
                                 : seat.filled
@@ -969,14 +985,14 @@ export function LobbyModal() {
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      {onlineIsResumedRoom ? (
+                      {showSavedSeatMode ? (
                         <>
                           {isMe && (
                             <GameBadge tone="emerald">
                               {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
                             </GameBadge>
                           )}
-                          {!seat.sessionId && (
+                          {canClaimThisSeat && (
                             <GamePillButton
                               tone="amber"
                               onClick={() => claimSavedSeat(seat.playerId)}
@@ -986,7 +1002,7 @@ export function LobbyModal() {
                               Ambil Kursi
                             </GamePillButton>
                           )}
-                          {seat.sessionId && isHost && !isMe && (
+                          {!isPlayingReclaim && seat.sessionId && isHost && !isMe && (
                             <GamePillButton
                               tone="rose"
                               onClick={() => releaseSavedSeat(seat.playerId)}
@@ -1070,10 +1086,10 @@ export function LobbyModal() {
             })}
             </div>
 
-            {/* Match Rules Config (editable by Host in new room, readOnly in resumed room) */}
+            {/* Match Rules Config (editable by Host in new room, readOnly in resumed/playing room) */}
             <MatchConfigPanel
               config={onlineGameConfig}
-              readOnly={!isHost || onlineIsResumedRoom}
+              readOnly={!isHost || showSavedSeatMode}
               onChange={(patch) => setOnlineGameConfig(patch)}
             />
 
@@ -1089,7 +1105,11 @@ export function LobbyModal() {
                 KELUAR
               </GameButton>
 
-              {isHost ? (
+              {isPlayingReclaim ? (
+                <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-400/35 bg-slate-900/80 px-4 py-2.5 text-xs font-extrabold text-amber-200">
+                  Pilih salah satu kursi terputus di atas untuk masuk ke match!
+                </div>
+              ) : isHost ? (
                 <GameButton
                   variant="gold"
                   size="md"

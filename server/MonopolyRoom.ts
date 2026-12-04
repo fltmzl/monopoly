@@ -7,6 +7,7 @@ import {
   decideBotAction,
   gameReducer,
   normalizeGameConfig,
+  normalizeGameState,
   pickUnusedColor,
   type GameAction,
   type GameConfig,
@@ -49,6 +50,8 @@ const VALID_TOKENS: TokenShape[] = ['crown', 'rocket', 'car', 'hat', 'ship', 'pl
 const BOT_NAMES = ['Baron', 'Mina', 'Rex', 'Kira', 'Zane', 'Luna', 'Bimo', 'Vivi']
 
 export class MonopolyRoom extends Room {
+  private static activeRoomsBySaveId = new Map<string, MonopolyRoom>()
+
   private status: 'waiting' | 'playing' = 'waiting'
   private hostSessionId: string | null = null
   private maxSeats = 4
@@ -60,6 +63,7 @@ export class MonopolyRoom extends Room {
   private chatSeq = 0
   private botTimer: ReturnType<typeof setTimeout> | null = null
   private seatResumeKeys = new Map<string, string>()
+  private originalSavedResumeKeys = new Map<string, string | null>()
   private botTakeoverTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   // Session persistence & resume state
@@ -67,6 +71,7 @@ export class MonopolyRoom extends Room {
   private saveCreatedAt = 0
   private isResumedRoom = false
   private pausedByHost = false
+  private supersededByResumedRoom = false
   private savedSeatBindings: SavedSeatBinding[] = []
   private pendingClaimants: (PendingClaimant & { resumeKey: string })[] = []
   private tradeComposingPlayerId: string | null = null
@@ -114,22 +119,59 @@ export class MonopolyRoom extends Room {
     this.registerMessageHandlers()
   }
 
+  private registerSaveOwnership(saveId: string) {
+    const prevRoom = MonopolyRoom.activeRoomsBySaveId.get(saveId)
+    if (prevRoom && prevRoom !== this) {
+      prevRoom.markSupersededByNewRoom()
+    }
+    MonopolyRoom.activeRoomsBySaveId.set(saveId, this)
+  }
+
+  private markSupersededByNewRoom() {
+    if (this.supersededByResumedRoom) return
+    this.supersededByResumedRoom = true
+    this.pausedByHost = true
+    this.stopAllTimers()
+    const pausedPayload: RoomSessionPausedPayload = {
+      saveId: this.saveId ?? '',
+      reason: 'manual_host',
+      message: 'Sesi ini sudah dilanjutkan di room baru. Kembali ke lobi untuk bergabung.',
+    }
+    this.broadcast('session_paused', pausedPayload)
+    this.broadcastSnapshot()
+  }
+
+  private buildPausedPayload(): RoomSessionPausedPayload {
+    return {
+      saveId: this.saveId ?? '',
+      reason: 'manual_host',
+      message: 'Sesi disimpan! Permainan dijeda agar bisa dilanjutkan lain hari.',
+    }
+  }
+
   private initFromSavedSession(saved: SavedSessionPayload) {
     this.isResumedRoom = true
     this.status = 'waiting'
     this.pausedByHost = false
+    this.supersededByResumedRoom = false
     this.saveId = saved.saveId
     this.saveCreatedAt = saved.createdAt
     this.maxSeats = saved.maxPlayers
     this.gameConfig = normalizeGameConfig(saved.gameConfig)
-    this.gameState = saved.gameState
+    this.gameState = normalizeGameState(saved.gameState, this.gameConfig)
     this.chatMessages = saved.chatMessages ?? []
     this.savedSeatBindings = saved.seatBindings
+    this.registerSaveOwnership(saved.saveId)
 
+    const hasExplicitIndices = saved.seatBindings.some((b) => typeof b.seatIndex === 'number')
+    const claimedPlayerIds = new Set<string>()
     this.seats = Array.from({ length: MAX_PLAYERS }, (_, idx) => {
       const binding =
-        saved.seatBindings.find((b) => b.seatIndex === idx) ?? saved.seatBindings[idx]
-      if (binding && idx < this.maxSeats) {
+        saved.seatBindings.find((b) => b.seatIndex === idx) ??
+        (!hasExplicitIndices ? saved.seatBindings[idx] : undefined)
+      if (binding && idx < this.maxSeats && !claimedPlayerIds.has(binding.playerId)) {
+        claimedPlayerIds.add(binding.playerId)
+        this.originalSavedResumeKeys.set(binding.playerId, binding.resumeKey ?? null)
         if (binding.resumeKey) {
           this.seatResumeKeys.set(binding.playerId, binding.resumeKey)
         }
@@ -184,7 +226,9 @@ export class MonopolyRoom extends Room {
   }
 
   private persistSession(pauseReason: PauseReason) {
-    if (!this.gameState || !this.saveId) return
+    if (!this.gameState || !this.saveId || this.supersededByResumedRoom) return
+    const activeOwner = MonopolyRoom.activeRoomsBySaveId.get(this.saveId)
+    if (activeOwner && activeOwner !== this) return
     if (this.gameState.phase === 'game_over') {
       defaultSaveStore.deleteSave(this.saveId)
       return
@@ -294,6 +338,7 @@ export class MonopolyRoom extends Room {
         seat.name = `Bot ${BOT_NAMES[seat.seatIndex] ?? seat.seatIndex + 1}`
         seat.color = pickUnusedColor(this.getUsedColors(seat.playerId), seat.color)
       }
+      this.seatResumeKeys.delete(seat.playerId)
       this.broadcastSnapshot()
     })
 
@@ -335,8 +380,10 @@ export class MonopolyRoom extends Room {
 
       this.status = 'playing'
       this.pausedByHost = false
+      this.supersededByResumedRoom = false
       this.saveId = generateSaveId(this.roomId)
       this.saveCreatedAt = Date.now()
+      this.registerSaveOwnership(this.saveId)
       this.gameState = createInitialGameState(activeSetups, { config: this.gameConfig })
       this.savedSeatBindings = this.buildCurrentSeatBindings()
       this.persistSession('autosave')
@@ -346,14 +393,27 @@ export class MonopolyRoom extends Room {
     })
 
     this.onMessage<{ playerId: string }>('claim_saved_seat', (client, payload) => {
-      if (this.status !== 'waiting' || !this.isResumedRoom || !payload?.playerId) return
+      if (this.pausedByHost || !payload?.playerId) return
+      const isWaitingResume = this.status === 'waiting' && this.isResumedRoom
+      const isPlayingReclaim = this.status === 'playing'
+      if (!isWaitingResume && !isPlayingReclaim) return
+
       const targetSeat = this.seats.find(
         (s) => s.seatIndex < this.maxSeats && s.playerId === payload.playerId,
       )
-      if (!targetSeat || targetSeat.sessionId !== null) return
+      if (!targetSeat) return
+      if (isWaitingResume && targetSeat.sessionId !== null) return
+      if (isPlayingReclaim) {
+        if (targetSeat.connected) return
+        const binding = this.savedSeatBindings.find((b) => b.playerId === targetSeat.playerId)
+        const origWasHuman = binding ? !binding.wasBot : !targetSeat.isBot
+        if (!origWasHuman) return
+      }
 
       // Release previous seat if player is switching slots before game starts
-      const prevSeat = this.seats.find((s) => s.sessionId === client.sessionId)
+      const prevSeat = isWaitingResume
+        ? this.seats.find((s) => s.sessionId === client.sessionId)
+        : undefined
       let claimantName = prevSeat?.name ?? 'Pemain'
       let claimantResumeKey = prevSeat ? (this.seatResumeKeys.get(prevSeat.playerId) ?? '') : ''
 
@@ -363,6 +423,8 @@ export class MonopolyRoom extends Room {
         claimantName = claimant.name
         claimantResumeKey = claimant.resumeKey
         this.pendingClaimants.splice(pendingIdx, 1)
+      } else if (isPlayingReclaim) {
+        return
       }
 
       if (prevSeat) {
@@ -373,10 +435,6 @@ export class MonopolyRoom extends Room {
         prevSeat.filled = prevBinding?.wasBot ?? false
       }
 
-      targetSeat.sessionId = client.sessionId
-      targetSeat.isBot = false
-      targetSeat.filled = true
-      targetSeat.connected = true
       if (claimantResumeKey) {
         this.seatResumeKeys.set(targetSeat.playerId, claimantResumeKey)
       }
@@ -389,8 +447,18 @@ export class MonopolyRoom extends Room {
             }
           : b,
       )
-      if (!this.hostSessionId) {
-        this.hostSessionId = client.sessionId
+
+      this.restoreHumanSeat(targetSeat, client, { skipLog: true })
+      if (this.gameState) {
+        this.gameState = {
+          ...this.gameState,
+          logs: [
+            isPlayingReclaim
+              ? `${claimantName} mengambil alih kursi ${targetSeat.name} dari perangkat baru!`
+              : `${claimantName} memilih kursi ${targetSeat.name}.`,
+            ...this.gameState.logs,
+          ].slice(0, 40),
+        }
       }
 
       client.send('welcome', {
@@ -398,13 +466,12 @@ export class MonopolyRoom extends Room {
         sessionId: client.sessionId,
         playerId: targetSeat.playerId,
       })
+      if (isPlayingReclaim) {
+        this.persistSession('autosave')
+      }
       this.broadcastSnapshot()
-
-      if (this.gameState) {
-        this.gameState = {
-          ...this.gameState,
-          logs: [`${claimantName} memilih kursi ${targetSeat.name}.`, ...this.gameState.logs].slice(0, 40),
-        }
+      if (isPlayingReclaim) {
+        this.scheduleNextBotStep(700)
       }
     })
 
@@ -426,7 +493,22 @@ export class MonopolyRoom extends Room {
       const targetClient = this.clients.find((c) => c.sessionId === targetSessionId)
       const binding = this.savedSeatBindings.find((b) => b.playerId === seat.playerId)
       const origWasBot = binding?.wasBot ?? false
-      const oldResumeKey = this.seatResumeKeys.get(seat.playerId) ?? ''
+      const claimantResumeKey = this.seatResumeKeys.get(seat.playerId) ?? ''
+      const origSavedKey = this.originalSavedResumeKeys.get(seat.playerId) ?? null
+
+      if (origSavedKey && origSavedKey !== claimantResumeKey) {
+        this.seatResumeKeys.set(seat.playerId, origSavedKey)
+      } else {
+        this.seatResumeKeys.delete(seat.playerId)
+      }
+      this.savedSeatBindings = this.savedSeatBindings.map((b) =>
+        b.playerId === seat.playerId
+          ? {
+              ...b,
+              resumeKey: origSavedKey && origSavedKey !== claimantResumeKey ? origSavedKey : null,
+            }
+          : b,
+      )
 
       seat.sessionId = null
       seat.connected = false
@@ -437,7 +519,7 @@ export class MonopolyRoom extends Room {
         this.pendingClaimants.push({
           sessionId: targetClient.sessionId,
           name: seat.name,
-          resumeKey: oldResumeKey,
+          resumeKey: claimantResumeKey,
           connected: true,
         })
         targetClient.send('welcome', {
@@ -519,12 +601,7 @@ export class MonopolyRoom extends Room {
       }
       this.persistSession('manual_host')
 
-      const pausedPayload: RoomSessionPausedPayload = {
-        saveId: this.saveId ?? '',
-        reason: 'manual_host',
-        message: 'Sesi disimpan! Permainan dijeda agar bisa dilanjutkan lain hari.',
-      }
-      this.broadcast('session_paused', pausedPayload)
+      this.broadcast('session_paused', this.buildPausedPayload())
       this.broadcastSnapshot()
     })
 
@@ -605,6 +682,9 @@ export class MonopolyRoom extends Room {
         sessionId: client.sessionId,
         playerId: seat?.playerId ?? '',
       })
+      if (this.pausedByHost) {
+        client.send('session_paused', this.buildPausedPayload())
+      }
       client.send('room_snapshot', this.getSnapshot())
     })
   }
@@ -617,7 +697,11 @@ export class MonopolyRoom extends Room {
     }
   }
 
-  private restoreHumanSeat(seat: RoomSeat, client: Client) {
+  private restoreHumanSeat(
+    seat: RoomSeat,
+    client: Client,
+    options?: { skipLog?: boolean },
+  ) {
     this.clearBotTakeoverTimer(seat.playerId)
     const prevSession = seat.sessionId
     if (prevSession && prevSession !== client.sessionId) {
@@ -637,16 +721,57 @@ export class MonopolyRoom extends Room {
         players: this.gameState.players.map((p) =>
           p.id === seat.playerId ? { ...p, isBot: false } : p,
         ),
-        logs: [`${seat.name} tersambung kembali!`, ...this.gameState.logs].slice(0, 40),
+        logs: options?.skipLog
+          ? this.gameState.logs
+          : [`${seat.name} tersambung kembali!`, ...this.gameState.logs].slice(0, 40),
       }
     }
 
     if (!this.hostSessionId || this.hostSessionId === prevSession) {
       this.hostSessionId = client.sessionId
+    } else {
+      const currentHostConnected =
+        this.seats.some((s) => s.sessionId === this.hostSessionId && s.connected) ||
+        this.pendingClaimants.some((c) => c.sessionId === this.hostSessionId && c.connected)
+      if (!currentHostConnected) {
+        this.hostSessionId = client.sessionId
+      }
     }
   }
 
+  private addPendingClaimant(client: Client, name: string, resumeKey: string) {
+    if (resumeKey) {
+      for (let i = this.pendingClaimants.length - 1; i >= 0; i -= 1) {
+        const existing = this.pendingClaimants[i]
+        if (existing.resumeKey === resumeKey) {
+          if (existing.sessionId !== client.sessionId) {
+            const stale = this.clients.find((c) => c.sessionId === existing.sessionId)
+            stale?.leave(CloseCode.CONSENTED)
+          }
+          this.pendingClaimants.splice(i, 1)
+        }
+      }
+    }
+    const alreadyIdx = this.pendingClaimants.findIndex((c) => c.sessionId === client.sessionId)
+    if (alreadyIdx !== -1) {
+      this.pendingClaimants[alreadyIdx].connected = true
+      this.pendingClaimants[alreadyIdx].name = name
+      this.pendingClaimants[alreadyIdx].resumeKey = resumeKey
+      return
+    }
+    this.pendingClaimants.push({
+      sessionId: client.sessionId,
+      name,
+      resumeKey,
+      connected: true,
+    })
+  }
+
   onJoin(client: Client, options: ClientJoinOptions = {}) {
+    if (this.supersededByResumedRoom || (this.status === 'playing' && this.pausedByHost)) {
+      throw new Error('Sesi room ini telah disimpan & dijeda. Lanjutkan dari daftar Sesi Tersimpan.')
+    }
+
     // 1. Check resumeKey first (handles F5 refresh, active match reclaim, or auto-matching saved seat)
     let matchedSeat: RoomSeat | undefined
     if (options.resumeKey) {
@@ -654,47 +779,50 @@ export class MonopolyRoom extends Room {
         ([, key]) => key === options.resumeKey,
       )
       if (matchedEntry) {
-        matchedSeat = this.seats.find((s) => s.playerId === matchedEntry[0])
+        matchedSeat = this.seats.find(
+          (s) => s.seatIndex < this.maxSeats && s.playerId === matchedEntry[0],
+        )
       }
     }
 
     if (matchedSeat) {
-      // During resumed waiting lobby, avoid kicking an already-connected tab sharing localStorage
-      if (this.status === 'waiting' && this.isResumedRoom && matchedSeat.connected) {
-        matchedSeat = undefined
-      } else {
-        this.restoreHumanSeat(matchedSeat, client)
-        client.send('welcome', {
-          roomId: this.roomId,
-          sessionId: client.sessionId,
-          playerId: matchedSeat.playerId,
-        })
-        this.broadcastSnapshot()
-        if (this.status === 'playing') {
-          this.scheduleNextBotStep(700)
-        }
-        return
+      this.restoreHumanSeat(matchedSeat, client)
+      client.send('welcome', {
+        roomId: this.roomId,
+        sessionId: client.sessionId,
+        playerId: matchedSeat.playerId,
+      })
+      if (this.status === 'playing') {
+        this.persistSession('autosave')
       }
+      this.broadcastSnapshot()
+      if (this.status === 'playing') {
+        this.scheduleNextBotStep(700)
+      }
+      return
     }
 
-    // Reject new strangers once match has already started
-    if (this.status === 'playing') {
+    const hasReclaimableHumanSeat =
+      this.status === 'playing' &&
+      this.seats.some((s) => {
+        if (s.seatIndex >= this.maxSeats || s.connected) return false
+        const binding = this.savedSeatBindings.find((b) => b.playerId === s.playerId)
+        return binding ? !binding.wasBot : !s.isBot
+      })
+
+    // Reject new strangers once match is running with all human seats connected
+    if (this.status === 'playing' && !hasReclaimableHumanSeat) {
       throw new Error('Pertandingan sudah berjalan.')
     }
 
-    // Resumed waiting room: hold unmatched players in pendingClaimants so they choose their exact saved slot
-    if (this.isResumedRoom) {
+    // Resumed waiting room OR mid-game device-switch reclaim: hold in pendingClaimants so player picks their seat
+    if (this.isResumedRoom || hasReclaimableHumanSeat) {
       const claimantName =
         typeof options.name === 'string' && options.name.trim()
           ? options.name.trim().slice(0, 14)
           : 'Pemain'
-      this.pendingClaimants.push({
-        sessionId: client.sessionId,
-        name: claimantName,
-        resumeKey: options.resumeKey ?? '',
-        connected: true,
-      })
-      if (!this.hostSessionId) {
+      this.addPendingClaimant(client, claimantName, options.resumeKey ?? '')
+      if (!this.hostSessionId && this.isResumedRoom && this.status === 'waiting') {
         this.hostSessionId = client.sessionId
       }
       client.send('welcome', {
@@ -798,6 +926,9 @@ export class MonopolyRoom extends Room {
             return
           }
           seat.isBot = true
+          if (seat.sessionId && this.hostSessionId === seat.sessionId) {
+            this.reassignHostIfNeeded(seat.sessionId)
+          }
           if (this.gameState) {
             this.gameState = {
               ...this.gameState,
@@ -842,8 +973,11 @@ export class MonopolyRoom extends Room {
       sessionId: client.sessionId,
       playerId: seat.playerId,
     })
+    if (this.pausedByHost) {
+      client.send('session_paused', this.buildPausedPayload())
+    }
     this.broadcastSnapshot()
-    if (this.status === 'playing') {
+    if (this.status === 'playing' && !this.pausedByHost) {
       this.scheduleNextBotStep(700)
     }
   }
@@ -936,6 +1070,9 @@ export class MonopolyRoom extends Room {
 
   onDispose() {
     this.stopAllTimers()
+    if (this.saveId && MonopolyRoom.activeRoomsBySaveId.get(this.saveId) === this) {
+      MonopolyRoom.activeRoomsBySaveId.delete(this.saveId)
+    }
   }
 
   private applyAuthoritativeAction(action: GameAction, rollPower?: number) {
@@ -1021,6 +1158,7 @@ export class MonopolyRoom extends Room {
   private getSnapshot(): RoomSnapshot {
     return {
       roomId: this.roomId,
+      actionSeq: this.actionSeq,
       status: this.status,
       hostSessionId: this.hostSessionId,
       maxPlayers: this.maxSeats,

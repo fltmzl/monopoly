@@ -141,9 +141,18 @@ export function getSavedReconnectInfo(): SavedReconnectInfo | null {
   }
 }
 
-export function clearSavedReconnectInfo() {
+export function clearSavedReconnectInfo(expectedToken?: string) {
   if (typeof window === 'undefined') return
   try {
+    if (expectedToken) {
+      const raw = window.localStorage.getItem(RECONNECT_STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedReconnectInfo>
+        if (parsed.reconnectionToken && parsed.reconnectionToken !== expectedToken) {
+          return
+        }
+      }
+    }
     window.localStorage.removeItem(RECONNECT_STORAGE_KEY)
   } catch {
     // Ignore

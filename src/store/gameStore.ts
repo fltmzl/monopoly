@@ -41,6 +41,7 @@ import {
   gameReducer,
   getTileById,
   normalizeGameConfig,
+  normalizeGameState,
 } from '../engine'
 import type {
   ColorGroup,
@@ -590,6 +591,7 @@ interface GameStoreState {
   onlineConnecting: boolean
   onlineError: string | null
   onlineRoomId: string | null
+  onlineRoomStatus: 'waiting' | 'playing' | null
   onlineHostSessionId: string | null
   onlineSessionId: string | null
   localPlayerId: string | null
@@ -665,34 +667,38 @@ interface GameStoreState {
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
 
-function normalizeGameState(raw: GameState, fallbackConfig?: GameConfig): GameState {
-  return {
-    ...raw,
-    config: normalizeGameConfig(raw.config ?? fallbackConfig),
-    orderRoll: raw.orderRoll ?? null,
-    pendingDebt: raw.pendingDebt ?? null,
-    pendingRent: raw.pendingRent ?? null,
-    pendingCardAction: raw.pendingCardAction ?? null,
-    pendingDrawnCard: raw.pendingDrawnCard ?? null,
-    rentBoostByPlayer: raw.rentBoostByPlayer ?? {},
-    players: Array.isArray(raw.players)
-      ? raw.players.map((p) => ({
-          ...p,
-          laps: typeof p.laps === 'number' ? p.laps : 0,
-          angelCards: typeof p.angelCards === 'number' ? p.angelCards : 0,
-          heldJailCards: Array.isArray(p.heldJailCards) ? p.heldJailCards : [],
-          heldAngelCards: Array.isArray(p.heldAngelCards) ? p.heldAngelCards : [],
-        }))
-      : [],
-  }
-}
-
 let bannerCounter = 1
 let popupCounter = 1
 let emoteCounter = 1
 
 let activeRoomInstance: Room | null = null
 let incomingQueuePromise: Promise<void> = Promise.resolve()
+let lastSyncedActionSeq = 0
+let stateSyncRevision = 0
+
+function syncDrawnCardPopupFromState(
+  state: GameState | null,
+): { card: GameCard; playerId: string } | null {
+  if (!state || state.phase !== 'awaiting_card_reveal' || !state.pendingDrawnCard) {
+    return null
+  }
+  return {
+    card: state.pendingDrawnCard.card,
+    playerId: state.pendingDrawnCard.playerId,
+  }
+}
+
+async function leaveActiveRoomSafely() {
+  const room = activeRoomInstance
+  activeRoomInstance = null
+  if (room) {
+    try {
+      await room.leave(true)
+    } catch {
+      // Ignore disconnect errors when switching or closing rooms
+    }
+  }
+}
 
 export const useGameStore = create<GameStoreState>((set, get) => {
   async function animateOutcome(
@@ -703,6 +709,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     explicitRollPower?: number,
     explicitRollSeed?: number,
   ) {
+    const startSyncRevision = stateSyncRevision
+    const isStale = () => get().sessionToken !== activeToken || stateSyncRevision !== startSyncRevision
+    const abortIfStale = (): boolean => {
+      if (!isStale()) return false
+      if (get().sessionToken === activeToken && get().isAnimating) {
+        set({ isAnimating: false, isRollingDice: false })
+      }
+      return true
+    }
+
     const hasRoll = events.some((e) => e.type === 'DICE_ROLLED')
     const moveEvents = events.filter((e) => e.type === 'TOKEN_MOVED')
     const jailedEvent = events.find((e) => e.type === 'SENT_TO_JAIL')
@@ -719,7 +735,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const targetDice: [number, number] = diceEvent ? diceEvent.dice : get().displayDice
 
       await ensureRapierReady()
-      if (get().sessionToken !== activeToken) return
+      if (abortIfStale()) return
       const sim = simulateRapierDiceRoll(targetDice, rollPower, simSeed)
 
       soundFX.playDiceRoll()
@@ -740,7 +756,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (sim) {
         for (const imp of sim.impactTimesMs.slice(0, 8)) {
           setTimeout(() => {
-            if (get().sessionToken === activeToken && get().isRollingDice) {
+            if (!isStale() && get().isRollingDice) {
               soundFX.playDiceImpact(imp.intensity)
             }
           }, Math.round(imp.timeMs / speed))
@@ -748,7 +764,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       await sleep(rollMs)
-      if (get().sessionToken !== activeToken) return
+      if (abortIfStale()) return
 
       set({ isRollingDice: false })
       if (diceEvent?.isDouble) {
@@ -769,7 +785,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const stepDelay = Math.round(baseStepMs / get().animationSpeed)
         const dir = moveEvent.steps >= 0 ? 1 : -1
         for (let step = 1; step <= count; step += 1) {
-          if (get().sessionToken !== activeToken) return
+          if (abortIfStale()) return
           const intermediatePos =
             (((moveEvent.from + step * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
           soundFX.playHop(step - 1)
@@ -786,7 +802,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       if (jailedEvent) {
         await sleep(Math.round(320 / get().animationSpeed))
-        if (get().sessionToken !== activeToken) return
+        if (abortIfStale()) return
         soundFX.playCoinLoss()
         set((prev) => ({
           visualPositions: {
@@ -797,7 +813,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         await sleep(Math.round(260 / get().animationSpeed))
       }
 
-      if (get().sessionToken !== activeToken) return
+      if (abortIfStale()) return
     }
 
     const rentPaidEv = events.find(
@@ -959,6 +975,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         nextGame.phase === 'awaiting_debt_settlement') &&
       isPlayerControlledLocally(get().playMode, get().localPlayerId, nextCurrentPlayer)
 
+    if (abortIfStale()) return
+
     set((curr) => ({
       game: nextGame,
       visualPositions: buildVisualPositions(nextGame),
@@ -1016,9 +1034,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
   }
 
-  function bindRoomListeners(room: Room, playerName: string, resumeKey?: string) {
+  function bindRoomListeners(
+    room: Room,
+    playerName: string,
+    resumeKey?: string,
+    roomSessionToken?: number,
+  ) {
     activeRoomInstance = room
+    lastSyncedActionSeq = 0
+    stateSyncRevision += 1
     saveReconnectInfo(room, playerName, resumeKey)
+    const activeToken = roomSessionToken ?? get().sessionToken
 
     room.onMessage<RoomWelcomePayload>('welcome', (payload) => {
       set({
@@ -1031,11 +1057,49 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     })
 
     room.onMessage<RoomSnapshot>('room_snapshot', (snapshot) => {
-      const prevScreen = get().screen
-      const isPlayingNow = snapshot.status === 'playing' && snapshot.game !== null
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      const currBefore = get()
+      const prevScreen = currBefore.screen
 
-      if (isPlayingNow && snapshot.game && !get().bgmMuted) {
+      const matchedSeat = snapshot.seats.find((s) => s.sessionId === currBefore.onlineSessionId)
+      const isPending = snapshot.pendingClaimants.some(
+        (c) => c.sessionId === currBefore.onlineSessionId,
+      )
+      const effectivePlayerId = matchedSeat
+        ? matchedSeat.playerId
+        : isPending
+          ? ''
+          : currBefore.localPlayerId
+      const hasSeatedPlayer = Boolean(effectivePlayerId)
+      const isPlayingNow = snapshot.status === 'playing' && snapshot.game !== null && hasSeatedPlayer
+
+      if (isPlayingNow && snapshot.game && !currBefore.bgmMuted) {
         soundFX.startBgm()
+      }
+
+      const incomingSeq = typeof snapshot.actionSeq === 'number' ? snapshot.actionSeq : 0
+      const pauseNotice = snapshot.pausedByHost
+        ? currBefore.sessionPausedNotice ?? {
+            saveId: snapshot.saveId ?? '',
+            reason: 'manual_host' as const,
+            message: 'Sesi disimpan! Permainan dijeda agar bisa dilanjutkan lain hari.',
+          }
+        : null
+
+      if (snapshot.pausedByHost) {
+        clearSavedReconnectInfo(room.reconnectionToken)
+      }
+
+      const applyGameImmediately =
+        !currBefore.isAnimating ||
+        prevScreen === 'lobby' ||
+        Boolean(snapshot.pausedByHost) ||
+        incomingSeq > lastSyncedActionSeq ||
+        !isPlayingNow
+
+      if (applyGameImmediately) {
+        lastSyncedActionSeq = Math.max(lastSyncedActionSeq, incomingSeq)
+        stateSyncRevision += 1
       }
 
       set((curr) => {
@@ -1047,7 +1111,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const justStartedComposing =
           Boolean(nextComposingId) &&
           nextComposingId !== curr.onlineTradeComposingPlayerId &&
-          nextComposingId !== curr.localPlayerId
+          nextComposingId !== effectivePlayerId
 
         let nextBanner = curr.activeBanner
         if (prevScreen === 'lobby' && isPlayingNow && normalizedGame) {
@@ -1072,11 +1136,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           }
         }
 
-        return {
-          playMode: 'online',
-          screen: isPlayingNow ? 'playing' : 'lobby',
+        const baseMeta = {
+          playMode: 'online' as const,
+          screen: (isPlayingNow ? 'playing' : 'lobby') as ScreenMode,
+          onlineConnecting: false,
           onlineRoomId: snapshot.roomId,
+          onlineRoomStatus: snapshot.status,
           onlineHostSessionId: snapshot.hostSessionId,
+          localPlayerId: effectivePlayerId,
           onlineMaxPlayers: snapshot.maxPlayers,
           onlineGameConfig: nextOnlineConfig,
           onlineSeats: snapshot.seats,
@@ -1087,38 +1154,82 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineSavedSeatBindings: snapshot.savedSeatBindings ?? [],
           onlinePendingClaimants: snapshot.pendingClaimants ?? [],
           onlineTradeComposingPlayerId: nextComposingId,
-          game: normalizedGame ?? curr.game,
-          visualPositions: normalizedGame
-            ? buildVisualPositions(normalizedGame)
-            : curr.visualPositions,
+          sessionPausedNotice: pauseNotice ?? curr.sessionPausedNotice,
           activeBanner: nextBanner,
         }
+
+        if (!applyGameImmediately || !normalizedGame) {
+          return baseMeta
+        }
+
+        return {
+          ...baseMeta,
+          isAnimating: false,
+          isRollingDice: false,
+          activeDiceSim: null,
+          pathTrailTileIds: [],
+          displayDice: normalizedGame.lastDice ?? curr.displayDice,
+          drawnCardPopup: syncDrawnCardPopupFromState(normalizedGame),
+          game: normalizedGame,
+          visualPositions: buildVisualPositions(normalizedGame),
+        }
       })
+
+      // If an action animation was still playing for the same actionSeq, apply snapshot's authoritative
+      // game JSON right after the animation completes so player/bot flags & logs stay 100% in sync.
+      if (!applyGameImmediately && snapshot.game) {
+        const snapshotConfig = normalizeGameConfig(snapshot.config ?? get().onlineGameConfig)
+        const normalizedLater = normalizeGameState(snapshot.game, snapshotConfig)
+        incomingQueuePromise = incomingQueuePromise.then(() => {
+          if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+          if (incomingSeq < lastSyncedActionSeq) return
+          lastSyncedActionSeq = Math.max(lastSyncedActionSeq, incomingSeq)
+          set((curr) => ({
+            game: normalizedLater,
+            visualPositions: buildVisualPositions(normalizedLater),
+            displayDice: normalizedLater.lastDice ?? curr.displayDice,
+            drawnCardPopup: syncDrawnCardPopupFromState(normalizedLater),
+          }))
+        })
+      }
     })
 
     room.onMessage<RoomSessionPausedPayload>('session_paused', (payload) => {
-      clearSavedReconnectInfo()
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      clearSavedReconnectInfo(room.reconnectionToken)
+      stateSyncRevision += 1
       set({
         isAnimating: false,
+        isRollingDice: false,
         onlinePausedByHost: true,
         sessionPausedNotice: payload,
       })
     })
 
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
-      const token = get().sessionToken
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
       if (get().onlineTradeComposingPlayerId !== null) {
         set({ onlineTradeComposingPlayerId: null })
       }
       incomingQueuePromise = incomingQueuePromise.then(async () => {
-        if (get().sessionToken !== token || get().playMode !== 'online') return
+        if (
+          activeRoomInstance !== room ||
+          get().sessionToken !== activeToken ||
+          get().playMode !== 'online'
+        ) {
+          return
+        }
+        if (payload.seq <= lastSyncedActionSeq) {
+          return
+        }
+        lastSyncedActionSeq = payload.seq
         const prevGame = get().game
         const normalizedNext = normalizeGameState(payload.state, get().onlineGameConfig)
         await animateOutcome(
           prevGame,
           normalizedNext,
           payload.events,
-          token,
+          activeToken,
           payload.rollPower,
           payload.seq,
         )
@@ -1200,10 +1311,39 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         return
       }
       if (code === 4000) {
-        clearSavedReconnectInfo()
+        clearSavedReconnectInfo(room.reconnectionToken)
+        stateSyncRevision += 1
+        set((s) => ({
+          screen: 'lobby',
+          playMode: 'local',
+          onlineConnecting: false,
+          onlineRoomId: null,
+          onlineRoomStatus: null,
+          onlineHostSessionId: null,
+          onlineSessionId: null,
+          localPlayerId: null,
+          onlineSeats: [],
+          onlineSaveId: null,
+          onlineIsResumedRoom: false,
+          onlinePausedByHost: false,
+          onlineSavedSeatBindings: [],
+          onlinePendingClaimants: [],
+          onlineTradeComposingPlayerId: null,
+          isAnimating: false,
+          isRollingDice: false,
+          drawnCardPopup: null,
+          activeDiceSim: null,
+          pathTrailTileIds: [],
+          onlineError:
+            'Koneksi room diputus (akun masuk di tab/perangkat lain atau sesi telah dilanjutkan).',
+          sessionToken: s.sessionToken + 1,
+        }))
       } else {
         const saved = getSavedReconnectInfo()
+        stateSyncRevision += 1
         set({
+          isAnimating: false,
+          isRollingDice: false,
           onlineError: 'Koneksi ke server terputus. Mencoba menyambung ulang...',
         })
         if (saved && get().playMode === 'online') {
@@ -1252,6 +1392,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineConnecting: false,
     onlineError: null,
     onlineRoomId: null,
+    onlineRoomStatus: null,
     onlineHostSessionId: null,
     onlineSessionId: null,
     localPlayerId: null,
@@ -1271,11 +1412,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineTradeComposingPlayerId: null,
 
     startGame: (setups, config) => {
-      if (activeRoomInstance) {
-        void activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
+      void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      lastSyncedActionSeq = 0
+      stateSyncRevision += 1
       const nextGame = createInitialGameState(setups, { config })
       if (!get().bgmMuted) {
         soundFX.startBgm()
@@ -1284,6 +1424,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         screen: 'playing',
         playMode: 'local',
         onlineRoomId: null,
+        onlineRoomStatus: null,
         onlineHostSessionId: null,
         onlineSessionId: null,
         localPlayerId: null,
@@ -1316,15 +1457,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     returnToLobby: () => {
-      if (activeRoomInstance) {
-        void activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
+      void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      lastSyncedActionSeq = 0
+      stateSyncRevision += 1
       set((state) => ({
         screen: 'lobby',
         playMode: 'local',
         onlineRoomId: null,
+        onlineRoomStatus: null,
         onlineHostSessionId: null,
         onlineSessionId: null,
         localPlayerId: null,
@@ -1352,6 +1493,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (state.isAnimating) return
 
       if (state.playMode === 'online') {
+        if (state.onlinePausedByHost) return
         if (activeRoomInstance) {
           activeRoomInstance.send('game_action', {
             action,
@@ -1375,20 +1517,29 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     createAndJoinOnlineRoom: async (options) => {
-      if (activeRoomInstance) {
-        await activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
-      set({ onlineConnecting: true, onlineError: null })
+      await leaveActiveRoomSafely()
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      set({
+        onlineConnecting: true,
+        onlineError: null,
+        isAnimating: false,
+        isRollingDice: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+      })
       try {
         const { room, resumeKey } = await createOnlineRoom(options)
-        set((s) => ({
+        const nextToken = get().sessionToken + 1
+        set({
           playMode: 'online',
           onlineSessionId: room.sessionId,
           onlineRoomId: room.roomId,
-          sessionToken: s.sessionToken + 1,
-        }))
-        bindRoomListeners(room, options.name ?? 'Host', resumeKey)
+          onlineRoomStatus: 'waiting',
+          sessionToken: nextToken,
+        })
+        bindRoomListeners(room, options.name ?? 'Host', resumeKey, nextToken)
       } catch (err) {
         set({
           onlineConnecting: false,
@@ -1401,20 +1552,28 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     joinOnlineRoomByCode: async (roomCode, options) => {
-      if (activeRoomInstance) {
-        await activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
-      set({ onlineConnecting: true, onlineError: null })
+      await leaveActiveRoomSafely()
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      set({
+        onlineConnecting: true,
+        onlineError: null,
+        isAnimating: false,
+        isRollingDice: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+      })
       try {
         const { room, resumeKey } = await joinOnlineRoom(roomCode, options)
-        set((s) => ({
+        const nextToken = get().sessionToken + 1
+        set({
           playMode: 'online',
           onlineSessionId: room.sessionId,
           onlineRoomId: room.roomId,
-          sessionToken: s.sessionToken + 1,
-        }))
-        bindRoomListeners(room, options.name ?? 'Pemain', resumeKey)
+          sessionToken: nextToken,
+        })
+        bindRoomListeners(room, options.name ?? 'Pemain', resumeKey, nextToken)
       } catch (err) {
         set({
           onlineConnecting: false,
@@ -1427,20 +1586,28 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     attemptReconnectOnline: async (tokenOrInfo) => {
-      if (activeRoomInstance) {
-        await activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
-      set({ onlineConnecting: true, onlineError: null })
+      await leaveActiveRoomSafely()
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      set({
+        onlineConnecting: true,
+        onlineError: null,
+        isAnimating: false,
+        isRollingDice: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+      })
       try {
         const { room, playerName, resumeKey } = await reconnectOnlineRoom(tokenOrInfo)
-        set((s) => ({
+        const nextToken = get().sessionToken + 1
+        set({
           playMode: 'online',
           onlineSessionId: room.sessionId,
           onlineRoomId: room.roomId,
-          sessionToken: s.sessionToken + 1,
-        }))
-        bindRoomListeners(room, playerName, resumeKey)
+          sessionToken: nextToken,
+        })
+        bindRoomListeners(room, playerName, resumeKey, nextToken)
       } catch {
         clearSavedReconnectInfo()
         set({
@@ -1451,16 +1618,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     leaveOnlineRoom: async () => {
-      if (activeRoomInstance) {
-        await activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
+      await leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      lastSyncedActionSeq = 0
+      stateSyncRevision += 1
       set((s) => ({
         screen: 'lobby',
         playMode: 'local',
         onlineConnecting: false,
         onlineRoomId: null,
+        onlineRoomStatus: null,
         onlineHostSessionId: null,
         onlineSessionId: null,
         localPlayerId: null,
@@ -1474,6 +1641,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlinePendingClaimants: [],
         sessionPausedNotice: null,
         onlineTradeComposingPlayerId: null,
+        isAnimating: false,
+        isRollingDice: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
         sessionToken: s.sessionToken + 1,
       }))
     },
@@ -1553,23 +1725,33 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     createResumedOnlineRoom: async (saveId, profile) => {
-      if (activeRoomInstance) {
-        await activeRoomInstance.leave(true)
-        activeRoomInstance = null
-      }
-      set({ onlineConnecting: true, onlineError: null, sessionPausedNotice: null })
+      await leaveActiveRoomSafely()
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      set({
+        onlineConnecting: true,
+        onlineError: null,
+        sessionPausedNotice: null,
+        isAnimating: false,
+        isRollingDice: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+      })
       try {
         const { room, resumeKey } = await createOnlineRoom({
           ...profile,
           resumeSaveId: saveId,
         })
-        set((s) => ({
+        const nextToken = get().sessionToken + 1
+        set({
           playMode: 'online',
           onlineSessionId: room.sessionId,
           onlineRoomId: room.roomId,
-          sessionToken: s.sessionToken + 1,
-        }))
-        bindRoomListeners(room, profile?.name ?? 'Host', resumeKey)
+          onlineRoomStatus: 'waiting',
+          sessionToken: nextToken,
+        })
+        bindRoomListeners(room, profile?.name ?? 'Host', resumeKey, nextToken)
       } catch (err) {
         set({
           onlineConnecting: false,

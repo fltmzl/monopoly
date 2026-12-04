@@ -8,7 +8,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { resolve } from 'node:path'
-import { MAX_PLAYERS, MIN_PLAYERS, normalizeGameConfig, type GameState } from '../src/engine'
+import {
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  normalizeGameConfig,
+  normalizeGameState,
+  type GameState,
+} from '../src/engine'
 import type {
   PublicSavedSeatBinding,
   SavedSeatBinding,
@@ -58,26 +64,6 @@ export function toSavedSessionSummary(payload: SavedSessionPayload): SavedSessio
   }
 }
 
-function normalizeLoadedGameState(rawState: GameState, fallbackConfig: SavedSessionPayload['gameConfig']): GameState {
-  return {
-    ...rawState,
-    config: normalizeGameConfig(rawState.config ?? fallbackConfig),
-    orderRoll: rawState.orderRoll ?? null,
-    pendingDebt: rawState.pendingDebt ?? null,
-    pendingRent: rawState.pendingRent ?? null,
-    pendingCardAction: rawState.pendingCardAction ?? null,
-    pendingDrawnCard: rawState.pendingDrawnCard ?? null,
-    rentBoostByPlayer: rawState.rentBoostByPlayer ?? {},
-    players: rawState.players.map((p) => ({
-      ...p,
-      laps: typeof p.laps === 'number' ? p.laps : 0,
-      angelCards: typeof p.angelCards === 'number' ? p.angelCards : 0,
-      heldJailCards: Array.isArray(p.heldJailCards) ? p.heldJailCards : [],
-      heldAngelCards: Array.isArray(p.heldAngelCards) ? p.heldAngelCards : [],
-    })),
-  }
-}
-
 export function normalizeSavedSessionPayload(
   raw: unknown,
   overrideSaveId?: string,
@@ -94,20 +80,28 @@ export function normalizeSavedSessionPayload(
 
   const saveId = sanitizeSaveId(overrideSaveId ?? obj.saveId) ?? generateSaveId(obj.roomCodeOrigin)
   const gameConfig = normalizeGameConfig(obj.gameConfig ?? obj.gameState.config)
-  const gameState = normalizeLoadedGameState(obj.gameState, gameConfig)
+  const gameState = normalizeGameState(obj.gameState, gameConfig)
   const owners = gameState.owners ?? {}
 
-  const maxPlayers = Math.max(
-    gameState.players.length,
-    Math.min(MAX_PLAYERS, Number(obj.maxPlayers) || gameState.players.length),
-  )
-
   const existingBindings = Array.isArray(obj.seatBindings) ? obj.seatBindings : []
+  const usedSeatIndices = new Set<number>()
   const seatBindings: SavedSeatBinding[] = gameState.players.map((p, idx) => {
     const prev = existingBindings.find((b) => b.playerId === p.id)
     const propCount = Object.values(owners).filter((ownerId) => ownerId === p.id).length
+    let seatIndex =
+      typeof prev?.seatIndex === 'number' &&
+      Number.isInteger(prev.seatIndex) &&
+      prev.seatIndex >= 0 &&
+      prev.seatIndex < MAX_PLAYERS &&
+      !usedSeatIndices.has(prev.seatIndex)
+        ? prev.seatIndex
+        : idx
+    while (usedSeatIndices.has(seatIndex) && seatIndex < MAX_PLAYERS) {
+      seatIndex += 1
+    }
+    usedSeatIndices.add(seatIndex)
     return {
-      seatIndex: typeof prev?.seatIndex === 'number' ? prev.seatIndex : idx,
+      seatIndex,
       playerId: p.id,
       name: p.name,
       color: p.color,
@@ -119,6 +113,13 @@ export function normalizeSavedSessionPayload(
       bankrupt: p.bankrupt,
     }
   })
+
+  const highestSeatIndex = seatBindings.reduce((acc, b) => Math.max(acc, b.seatIndex), 0)
+  const maxPlayers = Math.max(
+    gameState.players.length,
+    highestSeatIndex + 1,
+    Math.min(MAX_PLAYERS, Number(obj.maxPlayers) || gameState.players.length),
+  )
 
   const pauseReason =
     obj.pauseReason === 'manual_host' ||

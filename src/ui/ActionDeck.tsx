@@ -769,6 +769,18 @@ export function ActionDeck() {
             <GamePanel className="rounded-2xl border-rose-400/70 px-4 py-2.5 font-display text-sm font-bold text-rose-200">
               Pelunasan Tagihan ${game.pendingDebt.amount.toLocaleString()} (Jual Aset / Trade)
             </GamePanel>
+          ) : game.phase === 'awaiting_card_reveal' && game.pendingDrawnCard ? (
+            <GameButton
+              size="lg"
+              variant="gold"
+              disabled={isAnimating}
+              onClick={() =>
+                dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id })
+              }
+            >
+              <CheckCircle2 className="h-5 w-5" />
+              LANJUTKAN KARTU ({game.pendingDrawnCard.card.title})
+            </GameButton>
           ) : (
             <GamePanel className="rounded-2xl border-amber-300/60 px-4 py-2.5 font-display text-sm font-bold text-amber-200">
               {game.phase === 'awaiting_free_parking'

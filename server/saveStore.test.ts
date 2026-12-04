@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createInitialGameState, gameReducer } from '../src/engine'
+import { createInitialGameState, gameReducer, normalizeGameState } from '../src/engine'
 import { createSaveStore, normalizeSavedSessionPayload, sanitizeSaveId } from './saveStore'
 
 const TEST_PLAYERS = [
@@ -99,5 +99,63 @@ describe('Server SaveStore & Session Resume Persistence', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('normalizes sparse seatBindings and repairs inconsistent pending phases/card stacks', () => {
+    const initial = createInitialGameState(TEST_PLAYERS, {
+      config: { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: false },
+    })
+
+    const repaired = normalizeGameState({
+      ...initial,
+      phase: 'awaiting_card_reveal',
+      pendingDrawnCard: null,
+      chanceOrder: [],
+      players: initial.players.map((p, idx) =>
+        idx === 0
+          ? { ...p, heldAngelCards: [{ deck: 'chance', cardIndex: 14 }] }
+          : p,
+      ),
+    })
+
+    expect(repaired.phase).toBe('awaiting_end_turn')
+    expect(repaired.chanceOrder.length).toBeGreaterThan(0)
+    expect(repaired.chanceOrder).not.toContain(14)
+
+    const payload = normalizeSavedSessionPayload({
+      saveId: 'save-sparse-seat',
+      maxPlayers: 2,
+      gameConfig: initial.config,
+      gameState: initial,
+      seatBindings: [
+        {
+          seatIndex: 0,
+          playerId: 'p1',
+          name: 'Andi',
+          color: '#ef4444',
+          token: 'crown',
+          wasBot: false,
+          resumeKey: 'k1',
+          cash: 1500,
+          propertyCount: 0,
+          bankrupt: false,
+        },
+        {
+          seatIndex: 3,
+          playerId: 'p2',
+          name: 'Budi',
+          color: '#38bdf8',
+          token: 'rocket',
+          wasBot: false,
+          resumeKey: 'k2',
+          cash: 1500,
+          propertyCount: 0,
+          bankrupt: false,
+        },
+      ],
+    })!
+
+    expect(payload.maxPlayers).toBe(4)
+    expect(payload.seatBindings.map((b) => b.seatIndex)).toEqual([0, 3])
   })
 })
