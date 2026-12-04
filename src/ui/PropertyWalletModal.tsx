@@ -32,6 +32,8 @@ export function PropertyWalletModal() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const phase = useGameStore((s) => s.game.phase)
+  const pendingDebt = useGameStore((s) => s.game.pendingDebt)
 
   const player = players.find((p) => p.id === walletPlayerId) ?? null
   const ownedTiles = player
@@ -129,6 +131,24 @@ export function PropertyWalletModal() {
                   </div>
                 </div>
               </div>
+              {phase === 'awaiting_debt_settlement' &&
+                pendingDebt &&
+                pendingDebt.playerId === player.id && (
+                  <div
+                    className={`rounded-xl border px-3 py-1.5 text-right text-xs font-extrabold ${
+                      player.cash >= pendingDebt.amount
+                        ? 'border-emerald-400/50 bg-emerald-950/50 text-emerald-300'
+                        : 'border-rose-400/50 bg-rose-950/50 text-rose-200'
+                    }`}
+                  >
+                    <div>Tagihan: ${pendingDebt.amount.toLocaleString()}</div>
+                    <div className="text-[10px]">
+                      {player.cash >= pendingDebt.amount
+                        ? 'Dana Cukup! Tutup untuk Bayar'
+                        : `Kurang $${(pendingDebt.amount - player.cash).toLocaleString()} — Klik kartu untuk jual/gadai`}
+                    </div>
+                  </div>
+                )}
             </div>
 
             {/* Owned Cards Grid */}
@@ -149,7 +169,7 @@ export function PropertyWalletModal() {
                     const color = tile.group
                       ? COLOR_GROUP_HEX[tile.group]
                       : tile.type === 'railroad'
-                        ? '#f97316'
+                        ? '#d694ff'
                         : '#0ea5e9'
                     const fullSet = isGroupComplete(owners, player.id, tile.group)
                     const utilityCount = BOARD_TILES.filter(
@@ -195,7 +215,9 @@ export function PropertyWalletModal() {
                           <div className="relative z-10 flex items-start justify-between gap-1">
                             <span
                               className={`font-display text-xs leading-tight font-extrabold ${
-                                tile.group === 'yellow' ? 'text-slate-900' : 'text-white game-text-shadow'
+                                tile.group === 'yellow' || tile.type === 'railroad'
+                                  ? 'text-slate-900'
+                                  : 'text-white game-text-shadow'
                               }`}
                             >
                               {tile.name}

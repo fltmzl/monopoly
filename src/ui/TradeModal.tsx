@@ -38,7 +38,7 @@ function TradeAssetList({
         const dotColor = tile.group
           ? COLOR_GROUP_HEX[tile.group]
           : tile.type === 'railroad'
-            ? '#f97316'
+            ? '#d694ff'
             : '#06b6d4'
         return (
           <div key={tid} className="flex items-center gap-1.5 font-bold text-slate-100">
@@ -207,7 +207,11 @@ function TradeAssetColumn({
           tiles.map((tile) => {
             const blocked = groupHasBuildings(tile.id)
             const checked = selectedTileIds.includes(tile.id)
-            const dotColor = tile.group ? COLOR_GROUP_HEX[tile.group] : '#f97316'
+            const dotColor = tile.group
+              ? COLOR_GROUP_HEX[tile.group]
+              : tile.type === 'railroad'
+                ? '#d694ff'
+                : '#06b6d4'
             return (
               <button
                 key={tile.id}
@@ -287,7 +291,9 @@ export function TradeModal() {
   const partner = partnerOptions.find((p) => p.id === effectivePartnerId) ?? null
   const isLocalTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
   const isTradeComposePhase =
-    game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn'
+    game.phase === 'awaiting_roll' ||
+    game.phase === 'awaiting_end_turn' ||
+    game.phase === 'awaiting_debt_settlement'
 
   useEffect(() => {
     if (

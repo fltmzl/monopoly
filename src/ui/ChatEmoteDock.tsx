@@ -13,6 +13,7 @@ const QUICK_REACTIONS = [
   { emoji: '🚔', label: 'Penjara!', text: 'Met bobo di sel!' },
   { emoji: '🙏', label: 'Ampun!', text: 'Ampun bang!' },
   { emoji: '🔥', label: 'Panass!', text: 'Panas membara!' },
+  { emoji: '⚡', label: 'Cekat ceket!', text: 'Cekat ceket ndang main!' },
 ] as const
 
 const TAUNT_COOLDOWN_MS = 700

@@ -173,7 +173,7 @@ export function FreeParkingModal() {
                   const dotColor = tile.group
                     ? COLOR_GROUP_HEX[tile.group]
                     : tile.type === 'railroad'
-                      ? '#f97316'
+                      ? '#d694ff'
                       : tile.type === 'utility'
                         ? '#06b6d4'
                         : '#64748b'

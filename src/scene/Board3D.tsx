@@ -139,7 +139,7 @@ function getOuterStripColor(tile: Tile): string | null {
   if (tile.group) return COLOR_GROUP_HEX[tile.group]
   switch (tile.type) {
     case 'railroad':
-      return '#f97316'
+      return '#d694ff'
     case 'utility':
       return '#06b6d4'
     case 'tax':
@@ -168,7 +168,7 @@ function MiniAirplane({
       </mesh>
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0]} castShadow>
         <boxGeometry args={[0.62, 0.03, 0.16]} />
-        <meshStandardMaterial color="#f97316" roughness={0.35} />
+        <meshStandardMaterial color="#d694ff" roughness={0.35} />
       </mesh>
       <mesh position={[0, 0.08, -0.22]} castShadow>
         <boxGeometry args={[0.04, 0.16, 0.12]} />

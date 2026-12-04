@@ -22,19 +22,28 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
+  const isDebtSettlement = game.phase === 'awaiting_debt_settlement'
   const canManage = Boolean(
     !isAnimating &&
       isPlayerControlledLocally(playMode, localPlayerId, currentPlayer) &&
-      (game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn') &&
+      (game.phase === 'awaiting_roll' ||
+        game.phase === 'awaiting_end_turn' ||
+        isDebtSettlement) &&
       game.owners[tile.id] === currentPlayer?.id,
   )
 
   if (!canManage || !currentPlayer) return null
 
-  const buildCheck = canBuildHouse(game, currentPlayer.id, tile.id)
+  const rawBuildCheck = canBuildHouse(game, currentPlayer.id, tile.id)
+  const buildCheck = isDebtSettlement
+    ? { ...rawBuildCheck, ok: false, reason: 'Lunasi tagihan dulu sebelum membangun.' }
+    : rawBuildCheck
   const sellCheck = canSellHouse(game, currentPlayer.id, tile.id)
   const mortgageCheck = canMortgageProperty(game, currentPlayer.id, tile.id)
-  const unmortgageCheck = canUnmortgageProperty(game, currentPlayer.id, tile.id)
+  const rawUnmortgageCheck = canUnmortgageProperty(game, currentPlayer.id, tile.id)
+  const unmortgageCheck = isDebtSettlement
+    ? { ...rawUnmortgageCheck, ok: false, reason: 'Lunasi tagihan dulu sebelum menebus gadai.' }
+    : rawUnmortgageCheck
   const isMortgaged = Boolean(game.mortgaged[tile.id])
   const currentLevel = game.houses[tile.id] ?? 0
 
@@ -43,9 +52,13 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
       tile.group &&
       ownsFullColorGroup(game.owners, currentPlayer.id, tile.group),
   )
-  const groupBuild = hasFullGroup
+  const rawGroupBuild = hasFullGroup
     ? canBuildGroupHouses(game, currentPlayer.id, tile.group)
     : null
+  const groupBuild =
+    rawGroupBuild && isDebtSettlement
+      ? { ...rawGroupBuild, ok: false, reason: 'Lunasi tagihan dulu sebelum membangun.' }
+      : rawGroupBuild
 
   const showBuildSection = tile.type === 'property' && (buildCheck.ok || sellCheck.ok || currentLevel < 5)
 

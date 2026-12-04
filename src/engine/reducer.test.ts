@@ -108,7 +108,7 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(res.events.some((e) => e.type === 'PASSED_GO')).toBe(true)
   })
 
-  it('charges rent and declares bankruptcy + winner when player cannot pay', () => {
+  it('enters debt settlement when player cannot pay rent, then declares bankruptcy + winner on DECLARE_BANKRUPT', () => {
     const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
@@ -124,11 +124,24 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 3],
     })
 
-    expect(res.state.players[0].bankrupt).toBe(true)
-    expect(res.state.players[1].cash).toBe(STARTING_CASH + 40)
-    expect(res.state.phase).toBe('game_over')
-    expect(res.state.winnerId).toBe('p2')
-    expect(res.events.some((e) => e.type === 'GAME_WON')).toBe(true)
+    expect(res.state.phase).toBe('awaiting_debt_settlement')
+    expect(res.state.pendingDebt?.playerId).toBe('p1')
+    expect(res.state.pendingDebt?.amount).toBe(85)
+    expect(res.state.pendingDebt?.creditorId).toBe('p2')
+    expect(res.state.players[0].bankrupt).toBe(false)
+    expect(res.events.some((e) => e.type === 'DEBT_INCURRED')).toBe(true)
+
+    const bankruptRes = gameReducer(res.state, {
+      type: 'DECLARE_BANKRUPT',
+      playerId: 'p1',
+    })
+
+    expect(bankruptRes.state.players[0].bankrupt).toBe(true)
+    expect(bankruptRes.state.players[1].cash).toBe(STARTING_CASH + 40)
+    expect(bankruptRes.state.pendingDebt).toBeNull()
+    expect(bankruptRes.state.phase).toBe('game_over')
+    expect(bankruptRes.state.winnerId).toBe('p2')
+    expect(bankruptRes.events.some((e) => e.type === 'GAME_WON')).toBe(true)
   })
 
   it('bot AI selects roll, buy, and end turn actions appropriately', () => {
@@ -717,5 +730,101 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(accepted.state.owners[3]).toBe('p1')
     expect(accepted.state.players[0].cash).toBe(STARTING_CASH + 20)
     expect(accepted.state.players[1].cash).toBe(STARTING_CASH - 20)
+  })
+
+  it('allows selling buildings, mortgaging, and trading to pay off debt without going bankrupt', () => {
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
+    const setup = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p1', 5: 'p1', 39: 'p2' },
+      houses: { 1: 1 },
+      players: initial.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 35, cash: 40 } : p,
+      ),
+    }
+
+    // Lands on tile 39 ($85 rent) with $40 cash -> enters awaiting_debt_settlement
+    const debtRes = gameReducer(setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(debtRes.state.phase).toBe('awaiting_debt_settlement')
+    expect(debtRes.state.pendingDebt?.amount).toBe(85)
+
+    // Cannot end turn or build before paying debt
+    const blockedEndTurn = gameReducer(debtRes.state, { type: 'END_TURN', playerId: 'p1' })
+    expect(blockedEndTurn.events).toHaveLength(0)
+
+    // Sell house on tile 1 (+$25 -> $65 cash), still short ($20)
+    const soldHouse = gameReducer(debtRes.state, {
+      type: 'SELL_HOUSE',
+      playerId: 'p1',
+      tileId: 1,
+    })
+    expect(soldHouse.state.players[0].cash).toBe(65)
+
+    // Trade tile 5 (railroad) to p2 for $50 cash -> $115 cash
+    const proposed = gameReducer(soldHouse.state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 0,
+      offerTileIds: [5],
+      offerJailCards: 0,
+      requestCash: 50,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(proposed.state.pendingTrade).not.toBeNull()
+    const accepted = gameReducer(proposed.state, { type: 'ACCEPT_TRADE', playerId: 'p2' })
+    expect(accepted.state.players[0].cash).toBe(115)
+    expect(accepted.state.phase).toBe('awaiting_debt_settlement')
+
+    // Now pay debt ($85) and survive!
+    const paid = gameReducer(accepted.state, { type: 'PAY_DEBT', playerId: 'p1' })
+    expect(paid.state.phase).toBe('awaiting_end_turn')
+    expect(paid.state.pendingDebt).toBeNull()
+    expect(paid.state.players[0].bankrupt).toBe(false)
+    expect(paid.state.players[0].cash).toBe(115 - 85)
+    expect(paid.state.owners[1]).toBe('p1')
+    expect(paid.state.owners[3]).toBe('p1')
+    expect(paid.state.players[1].cash).toBe(STARTING_CASH - 50 + 85)
+  })
+
+  it('bot AI liquidates unmortgaged property to pay debt or declares bankrupt when insolvent', () => {
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
+    // Bot p2 owes $100 with $30 cash, owns tile 5 (mortgage $100) -> should mortgage then pay
+    const salvageable = {
+      ...initial,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_debt_settlement' as const,
+      owners: { 5: 'p2' },
+      players: initial.players.map((p) => (p.id === 'p2' ? { ...p, cash: 30 } : p)),
+      pendingDebt: {
+        playerId: 'p2',
+        amount: 100,
+        creditorId: 'p1',
+        reasonLabel: 'Sewa',
+        tileId: 39,
+        taxTileId: null,
+        nextPhaseAfter: 'awaiting_end_turn' as const,
+      },
+    }
+
+    const firstBotAction = decideBotAction(salvageable)
+    expect(firstBotAction).toEqual({ type: 'MORTGAGE_PROPERTY', playerId: 'p2', tileId: 5 })
+
+    const afterMortgage = gameReducer(salvageable, firstBotAction!)
+    const secondBotAction = decideBotAction(afterMortgage.state)
+    expect(secondBotAction).toEqual({ type: 'PAY_DEBT', playerId: 'p2' })
+
+    // Bot p2 owes $500 with $30 cash and no properties -> should declare bankrupt
+    const hopeless = {
+      ...salvageable,
+      owners: {},
+      pendingDebt: { ...salvageable.pendingDebt, amount: 500 },
+    }
+    expect(decideBotAction(hopeless)).toEqual({ type: 'DECLARE_BANKRUPT', playerId: 'p2' })
   })
 })

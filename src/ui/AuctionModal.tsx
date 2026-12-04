@@ -27,7 +27,7 @@ export function AuctionModal() {
   const accentColor = tile?.group
     ? COLOR_GROUP_HEX[tile.group]
     : tile?.type === 'railroad'
-      ? '#f97316'
+      ? '#d694ff'
       : '#0ea5e9'
 
   const isHumanBidder = isPlayerControlledLocally(playMode, localPlayerId, currentBidder)

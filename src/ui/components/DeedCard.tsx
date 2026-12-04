@@ -72,7 +72,7 @@ export function DeedCard({
   const complexColor = tile.group
     ? COLOR_GROUP_HEX[tile.group]
     : tile.type === 'railroad'
-      ? '#f97316'
+      ? '#d694ff'
       : '#0ea5e9'
 
   const price = tile.price ?? 0
@@ -110,7 +110,7 @@ export function DeedCard({
   ]
   const houseCost = tile.houseCost ?? 100
   const mortgage = tile.mortgageValue ?? Math.floor(price / 2)
-  const useDarkTextOnFront = tile.group === 'yellow'
+  const useDarkTextOnFront = tile.group === 'yellow' || tile.type === 'railroad'
 
   return (
     <div className="w-full space-y-3">

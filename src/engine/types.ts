@@ -90,8 +90,20 @@ export type TurnPhase =
   | 'awaiting_decision'
   | 'awaiting_auction'
   | 'awaiting_free_parking'
+  | 'awaiting_debt_settlement'
   | 'awaiting_end_turn'
   | 'game_over'
+
+export interface PendingDebt {
+  playerId: string
+  amount: number
+  creditorId: string | null
+  reasonLabel: string
+  tileId: number | null
+  taxTileId: number | null
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+  jailReleaseDiceTotal?: number
+}
 
 export interface OrderRollEntry {
   dice: [number, number]
@@ -153,6 +165,7 @@ export interface GameState {
   pendingPropertyTileId: number | null
   auction: AuctionState | null
   pendingTrade: TradeOffer | null
+  pendingDebt: PendingDebt | null
   chanceOrder: number[]
   communityChestOrder: number[]
   chanceCursor: number
@@ -257,6 +270,14 @@ export type GameAction =
       type: 'FREE_PARKING_TELEPORT'
       playerId: string
       targetTileId: number
+    }
+  | {
+      type: 'PAY_DEBT'
+      playerId: string
+    }
+  | {
+      type: 'DECLARE_BANKRUPT'
+      playerId: string
     }
   | {
       type: 'END_TURN'
@@ -383,6 +404,13 @@ export type GameEvent =
       playerId: string
       tileId: number
       amount: number
+    }
+  | {
+      type: 'DEBT_INCURRED'
+      playerId: string
+      amount: number
+      creditorId: string | null
+      reasonLabel: string
     }
   | {
       type: 'PLAYER_BANKRUPT'

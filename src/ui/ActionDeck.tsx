@@ -599,7 +599,34 @@ export function ActionDeck() {
           </GamePanel>
         )}
 
-        <GamePanel className="pointer-events-auto flex items-center gap-2.5 rounded-2xl px-3.5 py-2">
+        <GamePanel
+          className={`pointer-events-auto flex items-center gap-3 rounded-2xl px-3.5 py-2 ${
+            currentPlayer &&
+            !currentPlayer.bankrupt &&
+            ((game.phase === 'awaiting_debt_settlement' &&
+              game.pendingDebt?.playerId === currentPlayer.id) ||
+              currentPlayer.cash <= 150)
+              ? 'border-rose-400/75'
+              : ''
+          }`}
+        >
+          {currentPlayer && (
+            <div
+              className={`rounded-xl border px-2.5 py-1 font-display text-base font-black tracking-tight shadow-inner sm:text-lg ${
+                currentPlayer.bankrupt
+                  ? 'border-white/10 bg-slate-900/70 text-slate-400'
+                  : (game.phase === 'awaiting_debt_settlement' &&
+                        game.pendingDebt?.playerId === currentPlayer.id) ||
+                      currentPlayer.cash <= 150
+                    ? 'border-rose-300/80 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]'
+                    : currentPlayer.cash <= 300
+                      ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                      : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
+              }`}
+            >
+              ${currentPlayer.cash.toLocaleString()}
+            </div>
+          )}
           <div className="text-right">
             <div className="text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
               {currentPlayer?.name}
@@ -635,7 +662,9 @@ export function ActionDeck() {
               <span>
                 {currentPlayer?.isBot
                   ? `${currentPlayer.name} sedang bermain...`
-                  : `Menunggu giliran ${currentPlayer?.name ?? 'pemain'}...`}
+                  : game.phase === 'awaiting_debt_settlement' && game.pendingDebt
+                    ? `${currentPlayer?.name ?? 'Pemain'} sedang melunasi tagihan $${game.pendingDebt.amount.toLocaleString()}...`
+                    : `Menunggu giliran ${currentPlayer?.name ?? 'pemain'}...`}
               </span>
             </GamePanel>
           ) : game.phase === 'determining_order' ? (
@@ -736,6 +765,10 @@ export function ActionDeck() {
                 </span>
               </GameButton>
             </div>
+          ) : game.phase === 'awaiting_debt_settlement' && game.pendingDebt ? (
+            <GamePanel className="rounded-2xl border-rose-400/70 px-4 py-2.5 font-display text-sm font-bold text-rose-200">
+              Pelunasan Tagihan ${game.pendingDebt.amount.toLocaleString()} (Jual Aset / Trade)
+            </GamePanel>
           ) : (
             <GamePanel className="rounded-2xl border-amber-300/60 px-4 py-2.5 font-display text-sm font-bold text-amber-200">
               {game.phase === 'awaiting_free_parking'

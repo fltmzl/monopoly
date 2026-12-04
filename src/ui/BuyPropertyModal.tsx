@@ -165,7 +165,7 @@ export function TileInspector() {
                   backgroundColor: hoveredTile.group
                     ? COLOR_GROUP_HEX[hoveredTile.group]
                     : hoveredTile.type === 'railroad'
-                      ? '#f97316'
+                      ? '#d694ff'
                       : '#0ea5e9',
                 }}
               >

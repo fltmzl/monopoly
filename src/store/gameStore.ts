@@ -152,6 +152,16 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const debtIncurred = events.find((e) => e.type === 'DEBT_INCURRED')
+  if (debtIncurred) {
+    const debtor = state.players.find((p) => p.id === debtIncurred.playerId)
+    return {
+      title: `TAGIHAN $${debtIncurred.amount}!`,
+      subtitle: `${debtor?.name ?? 'Pemain'} harus melunasi ${debtIncurred.reasonLabel}`,
+      tone: 'red',
+    }
+  }
+
   const rent = events.find((e) => e.type === 'RENT_PAID')
   if (rent) {
     const fromP = state.players.find((p) => p.id === rent.fromPlayerId)
@@ -500,6 +510,7 @@ interface GameStoreState {
   devGrantColorGroup: (playerId: string, group: ColorGroup) => void
   devSetPropertyLevel: (tileId: number, level: number, ownerId?: string) => void
   devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
+  devSimulateDebt: (mode: 'survivable' | 'insolvent') => void
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
@@ -509,6 +520,7 @@ function normalizeGameState(raw: GameState, fallbackConfig?: GameConfig): GameSt
     ...raw,
     config: normalizeGameConfig(raw.config ?? fallbackConfig),
     orderRoll: raw.orderRoll ?? null,
+    pendingDebt: raw.pendingDebt ?? null,
     players: Array.isArray(raw.players)
       ? raw.players.map((p) => ({
           ...p,
@@ -664,7 +676,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           e.type === 'RENT_PAID' ||
           e.type === 'TAX_PAID' ||
           e.type === 'JAIL_BAIL_PAID' ||
-          e.type === 'PROPERTY_UNMORTGAGED',
+          e.type === 'PROPERTY_UNMORTGAGED' ||
+          e.type === 'DEBT_INCURRED',
       )
     ) {
       soundFX.playCoinLoss()
@@ -725,7 +738,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const nextCurrentPlayer = nextGame.players[nextGame.currentPlayerIndex]
     const canKeepTradeModalOpen =
       !nextGame.pendingTrade &&
-      (nextGame.phase === 'awaiting_roll' || nextGame.phase === 'awaiting_end_turn') &&
+      (nextGame.phase === 'awaiting_roll' ||
+        nextGame.phase === 'awaiting_end_turn' ||
+        nextGame.phase === 'awaiting_debt_settlement') &&
       isPlayerControlledLocally(get().playMode, get().localPlayerId, nextCurrentPlayer)
 
     set((curr) => ({
@@ -1384,7 +1399,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const currentPlayer = state.game.players[state.game.currentPlayerIndex]
     const canCompose =
       !state.game.pendingTrade &&
-      (state.game.phase === 'awaiting_roll' || state.game.phase === 'awaiting_end_turn') &&
+      (state.game.phase === 'awaiting_roll' ||
+        state.game.phase === 'awaiting_end_turn' ||
+        state.game.phase === 'awaiting_debt_settlement') &&
       isPlayerControlledLocally(state.playMode, state.localPlayerId, currentPlayer)
 
     const nextOpen = open && canCompose
@@ -1545,6 +1562,95 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         },
       },
     })),
+
+  devSimulateDebt: (mode) =>
+    set((s) => {
+      const currentPlayer = s.game.players[s.game.currentPlayerIndex]
+      const creditor = s.game.players.find(
+        (p) => !p.bankrupt && p.id !== currentPlayer?.id,
+      )
+      if (!currentPlayer || currentPlayer.bankrupt || !creditor) return s
+
+      const isSurvivable = mode === 'survivable'
+      const debtAmount = isSurvivable ? 180 : 320
+      const startingCash = isSurvivable ? 40 : 30
+
+      const nextOwners: Record<number, string> = {
+        ...s.game.owners,
+        5: currentPlayer.id,
+        39: creditor.id,
+      }
+      const nextHouses = { ...s.game.houses }
+      const nextMortgaged = { ...s.game.mortgaged }
+      delete nextMortgaged[5]
+      delete nextMortgaged[39]
+      delete nextHouses[39]
+
+      if (isSurvivable) {
+        nextOwners[1] = currentPlayer.id
+        nextOwners[3] = currentPlayer.id
+        nextHouses[1] = 2
+        nextHouses[3] = 2
+        delete nextMortgaged[1]
+        delete nextMortgaged[3]
+      }
+
+      const nextPlayers = s.game.players.map((p) => {
+        if (p.id === currentPlayer.id) {
+          return {
+            ...p,
+            cash: startingCash,
+            position: 39,
+            laps: Math.max(1, p.laps),
+            inJail: false,
+            jailTurns: 0,
+          }
+        }
+        if (p.id === creditor.id) {
+          return {
+            ...p,
+            cash: Math.max(p.cash, 600),
+          }
+        }
+        return p
+      })
+
+      const reasonLabel = 'Sewa Marina Bay Sands (Simulasi Dev)'
+      return {
+        tradeModalOpen: false,
+        walletPlayerId: null,
+        selectedTileId: null,
+        drawnCardPopup: null,
+        game: {
+          ...s.game,
+          players: nextPlayers,
+          owners: nextOwners,
+          houses: nextHouses,
+          mortgaged: nextMortgaged,
+          phase: 'awaiting_debt_settlement',
+          pendingPropertyTileId: null,
+          auction: null,
+          pendingTrade: null,
+          pendingDebt: {
+            playerId: currentPlayer.id,
+            amount: debtAmount,
+            creditorId: creditor.id,
+            reasonLabel,
+            tileId: 39,
+            taxTileId: null,
+            nextPhaseAfter: 'awaiting_end_turn',
+          },
+          logs: [
+            `[DEV] Simulasi tagihan $${debtAmount} ke ${creditor.name} untuk ${currentPlayer.name}.`,
+            ...s.game.logs,
+          ].slice(0, 40),
+        },
+        visualPositions: {
+          ...s.visualPositions,
+          [currentPlayer.id]: 39,
+        },
+      }
+    }),
   }
 })
 

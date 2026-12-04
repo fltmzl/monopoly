@@ -7,6 +7,7 @@ import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
 import { CardDrawModal } from './ui/CardDrawModal'
 import { ChatEmoteDock } from './ui/ChatEmoteDock'
+import { DebtModal } from './ui/DebtModal'
 import { DevPanel } from './ui/DevPanel'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
@@ -110,6 +111,7 @@ export function App() {
           <AuctionModal />
           <FreeParkingModal />
           <TradeModal />
+          <DebtModal />
           <CardDrawModal />
           <PropertyWalletModal />
           <SettingsModal />

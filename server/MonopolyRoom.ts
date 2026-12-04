@@ -543,7 +543,11 @@ export class MonopolyRoom extends Room {
       if (this.pausedByHost) return
       const currentPlayer = this.gameState.players[this.gameState.currentPlayerIndex]
       if (!currentPlayer || seat.playerId !== currentPlayer.id) return
-      if (this.gameState.phase !== 'awaiting_roll' && this.gameState.phase !== 'awaiting_end_turn') {
+      if (
+        this.gameState.phase !== 'awaiting_roll' &&
+        this.gameState.phase !== 'awaiting_end_turn' &&
+        this.gameState.phase !== 'awaiting_debt_settlement'
+      ) {
         return
       }
       if (this.tradeComposingPlayerId === seat.playerId) return
@@ -961,7 +965,11 @@ export class MonopolyRoom extends Room {
       .filter((e) => e.type === 'TOKEN_MOVED')
       .reduce((acc, e) => acc + Math.abs(e.steps), 0)
     const waitMs =
-      action.type === 'ROLL_DICE' ? 1400 + moveSteps * 170 : 650
+      action.type === 'ROLL_DICE'
+        ? 1400 + moveSteps * 170
+        : moveSteps > 0
+          ? 900 + moveSteps * 170
+          : 650
     this.scheduleNextBotStep(waitMs)
   }
 

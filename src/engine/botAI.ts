@@ -1,8 +1,10 @@
 import { BOARD_TILES, getTileById, isOwnableTile } from './boardData'
 import {
   AUCTION_MIN_STEP,
+  calculateMaxLiquidationCash,
   canBuildHouse,
   canMortgageProperty,
+  canSellHouse,
   canUnmortgageProperty,
   ownsFullColorGroup,
 } from './reducer'
@@ -188,6 +190,53 @@ export function decideBotAction(state: GameState): GameAction | null {
       return { type: 'FREE_PARKING_TAKE_POT', playerId: currentPlayer.id }
     }
     return { type: 'FREE_PARKING_TELEPORT', playerId: currentPlayer.id, targetTileId: 0 }
+  }
+
+  // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt
+  if (state.phase === 'awaiting_debt_settlement' && state.pendingDebt?.playerId === currentPlayer.id) {
+    if (currentPlayer.cash >= state.pendingDebt.amount) {
+      return { type: 'PAY_DEBT', playerId: currentPlayer.id }
+    }
+
+    const maxRaiseable = calculateMaxLiquidationCash(state, currentPlayer.id)
+    if (maxRaiseable >= state.pendingDebt.amount) {
+      // Prefer mortgaging isolated / non-complete properties first
+      for (const tile of BOARD_TILES) {
+        if (state.owners[tile.id] === currentPlayer.id) {
+          const isComplete = tile.group
+            ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
+            : false
+          if (!isComplete) {
+            const check = canMortgageProperty(state, currentPlayer.id, tile.id)
+            if (check.ok) {
+              return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+            }
+          }
+        }
+      }
+
+      // Next sell buildings from lowest-tier properties first
+      for (const tile of BOARD_TILES) {
+        if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
+          const check = canSellHouse(state, currentPlayer.id, tile.id)
+          if (check.ok) {
+            return { type: 'SELL_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
+          }
+        }
+      }
+
+      // Finally mortgage any remaining properties
+      for (const tile of BOARD_TILES) {
+        if (state.owners[tile.id] === currentPlayer.id) {
+          const check = canMortgageProperty(state, currentPlayer.id, tile.id)
+          if (check.ok) {
+            return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+          }
+        }
+      }
+    }
+
+    return { type: 'DECLARE_BANKRUPT', playerId: currentPlayer.id }
   }
 
   // 5. End-turn management: Unmortgage -> Build Houses/Hotels -> Emergency Mortgage -> End Turn

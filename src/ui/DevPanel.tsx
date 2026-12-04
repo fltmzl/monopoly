@@ -1,6 +1,17 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bug, Coins, Dices, Home, Lock, Navigation, Sparkles, Wallet, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bug,
+  Coins,
+  Dices,
+  Home,
+  Lock,
+  Navigation,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { BOARD_TILES, COLOR_GROUP_HEX, JAIL_TILE_ID } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
@@ -47,6 +58,7 @@ export function DevPanel() {
   const devGrantColorGroup = useGameStore((s) => s.devGrantColorGroup)
   const devSetPropertyLevel = useGameStore((s) => s.devSetPropertyLevel)
   const devSetGroupLevel = useGameStore((s) => s.devSetGroupLevel)
+  const devSimulateDebt = useGameStore((s) => s.devSimulateDebt)
 
   const selectedBuildingTile = PROPERTY_TILES.find((t) => t.id === buildingTileId) ?? PROPERTY_TILES[0]
   const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
@@ -376,6 +388,43 @@ export function DevPanel() {
                   </GameButton>
                   <GameButton variant="slate" size="sm" onClick={() => devSetPot(0)}>
                     $0
+                  </GameButton>
+                </div>
+              </div>
+
+              {/* 7. Debt / Near-Bankrupt Simulator */}
+              <div className="space-y-2 rounded-xl border border-rose-400/35 bg-rose-950/35 p-2.5">
+                <div className="flex items-center justify-between font-extrabold text-rose-200 uppercase">
+                  <span className="flex items-center gap-1">
+                    <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                    Simulasi Hutang / Bangkrut
+                  </span>
+                </div>
+                <p className="text-[10px] leading-snug text-rose-100/80">
+                  Buat kondisi kas kurang + punya aset agar bisa tes jual rumah, gadai, trade, atau bangkrut.
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    disabled={isAnimating}
+                    onClick={() => {
+                      devSimulateDebt('survivable')
+                      setOpen(false)
+                    }}
+                  >
+                    Bisa Jual Aset ($180)
+                  </GameButton>
+                  <GameButton
+                    variant="red"
+                    size="sm"
+                    disabled={isAnimating}
+                    onClick={() => {
+                      devSimulateDebt('insolvent')
+                      setOpen(false)
+                    }}
+                  >
+                    Trade / Bangkrut ($320)
                   </GameButton>
                 </div>
               </div>

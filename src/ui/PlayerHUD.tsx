@@ -16,6 +16,7 @@ export function PlayerHUD() {
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
   const phase = useGameStore((s) => s.game.phase)
+  const pendingDebt = useGameStore((s) => s.game.pendingDebt)
   const orderRoll = useGameStore((s) => s.game.orderRoll)
   const firstRoundSafe = useGameStore((s) => s.game?.config?.firstRoundSafe ?? false)
   const playMode = useGameStore((s) => s.playMode)
@@ -37,6 +38,10 @@ export function PlayerHUD() {
         const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
         const popups = cashPopups.filter((p) => p.playerId === player.id)
         const emote = playerEmotes[player.id]
+        const isInDebt =
+          phase === 'awaiting_debt_settlement' && pendingDebt?.playerId === player.id
+        const isCriticalCash = !player.bankrupt && (isInDebt || player.cash <= 150)
+        const isLowCash = !player.bankrupt && !isCriticalCash && player.cash <= 300
 
         return (
           <div key={player.id} className="relative">
@@ -133,17 +138,39 @@ export function PlayerHUD() {
                     )}
                   </div>
 
-                  <div className="mt-0.5 flex items-center gap-1.5">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <motion.div
                       key={player.cash}
                       initial={{ scale: 1.18 }}
                       animate={{ scale: 1 }}
                       transition={{ type: 'spring', stiffness: 360, damping: 20 }}
                     >
-                      <GameBadge tone="dark" className="rounded-lg text-xs">
-                        <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400 ring-1 ring-amber-200" />
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-xl border font-display font-black tracking-tight shadow-sm transition-colors ${
+                          compact
+                            ? 'px-2 py-0.5 text-xs sm:text-sm'
+                            : 'px-2.5 py-0.5 text-sm sm:text-base'
+                        } ${
+                          player.bankrupt
+                            ? 'border-white/10 bg-slate-900/70 text-slate-400'
+                            : isCriticalCash
+                              ? 'border-rose-300/80 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.6)]'
+                              : isLowCash
+                                ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                                : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-2.5 w-2.5 rounded-full ring-1 ${
+                            isCriticalCash
+                              ? 'animate-ping bg-rose-200 ring-white'
+                              : isLowCash
+                                ? 'bg-amber-300 ring-amber-100'
+                                : 'bg-amber-400 ring-amber-200'
+                          }`}
+                        />
                         ${player.cash.toLocaleString()}
-                      </GameBadge>
+                      </span>
                     </motion.div>
                     <GameBadge tone="sky" className="rounded-lg px-1.5">
                       🏠 {ownedTiles.length}
@@ -175,7 +202,7 @@ export function PlayerHUD() {
                         const dotColor = tile.group
                           ? COLOR_GROUP_HEX[tile.group]
                           : tile.type === 'railroad'
-                            ? '#f97316'
+                            ? '#d694ff'
                             : '#06b6d4'
                         const complete = isGroupComplete(owners, player.id, tile.group)
                         return (
