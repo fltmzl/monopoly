@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
+import { ArrowRight, Maximize2, Minimize2, ShieldAlert, Wallet } from 'lucide-react'
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -18,6 +19,8 @@ export function BuyPropertyModal() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
+  const [minimized, setMinimized] = useState(false)
+
   const currentPlayer = game.players[game.currentPlayerIndex]
   const show = Boolean(
     !isAnimating &&
@@ -26,11 +29,89 @@ export function BuyPropertyModal() {
       isPlayerControlledLocally(playMode, localPlayerId, currentPlayer),
   )
 
+  useEffect(() => {
+    setMinimized(false)
+  }, [game.pendingPropertyTileId, show])
+
   const tile =
     game.pendingPropertyTileId !== null ? getTileById(game.pendingPropertyTileId) : null
   const price = tile?.price ?? 0
   const remainingCash = currentPlayer ? currentPlayer.cash - price : 0
   const isLowRemaining = remainingCash < 150
+
+  if (show && minimized && tile && currentPlayer) {
+    return (
+      <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+        <GamePanel
+          glow="gold"
+          className="border-2 border-amber-300/75 p-3.5 text-white shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="h-3 w-3 shrink-0 rounded-sm border border-white/60"
+                style={{
+                  backgroundColor: tile.group
+                    ? COLOR_GROUP_HEX[tile.group]
+                    : tile.type === 'railroad'
+                      ? '#d694ff'
+                      : '#0ea5e9',
+                }}
+              />
+              <span className="truncate font-display text-xs font-extrabold text-amber-300 uppercase">
+                {tile.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              title="Perbesar kartu hak milik"
+              className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/20 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-400/30"
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span>BUKA</span>
+            </button>
+          </div>
+
+          <div className="mb-2.5 flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-xs font-bold">
+            <span className="text-slate-300">Harga: ${price.toLocaleString()}</span>
+            <span className={isLowRemaining ? 'text-amber-300' : 'text-emerald-300'}>
+              Sisa: ${remainingCash.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <GameButton
+              variant="slate"
+              size="sm"
+              onClick={() =>
+                dispatchAction({
+                  type: 'SKIP_PROPERTY',
+                  playerId: currentPlayer.id,
+                  tileId: tile.id,
+                })
+              }
+            >
+              LEWATI
+            </GameButton>
+            <GameButton
+              variant="green"
+              size="sm"
+              onClick={() =>
+                dispatchAction({
+                  type: 'BUY_PROPERTY',
+                  playerId: currentPlayer.id,
+                  tileId: tile.id,
+                })
+              }
+            >
+              BELI ${price}
+            </GameButton>
+          </div>
+        </GamePanel>
+      </div>
+    )
+  }
 
   return (
     <GameModal open={show && tile !== null} maxWidthClass="max-w-[345px] sm:max-w-[355px]" zIndexClass="z-40">
@@ -39,7 +120,7 @@ export function BuyPropertyModal() {
           key={tile.id}
           tile={tile}
           note={
-            <GamePanel className="flex items-center justify-between gap-2 rounded-2xl border-amber-300/35 px-3.5 py-2.5">
+            <GamePanel className="flex items-center justify-between gap-2 rounded-2xl border-amber-300/35 px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
                   <Wallet className="h-4 w-4" />
@@ -54,13 +135,13 @@ export function BuyPropertyModal() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 font-display text-sm font-extrabold">
-                <span className="rounded-lg bg-slate-950/70 px-2 py-0.5 text-slate-300">
+              <div className="flex items-center gap-1 font-display text-xs font-extrabold">
+                <span className="rounded-lg bg-slate-950/70 px-1.5 py-0.5 text-slate-300">
                   ${currentPlayer.cash.toLocaleString()}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5 text-amber-300" />
+                <ArrowRight className="h-3 w-3 text-amber-300" />
                 <span
-                  className={`rounded-lg px-2 py-0.5 shadow-inner ${
+                  className={`rounded-lg px-1.5 py-0.5 shadow-inner ${
                     isLowRemaining
                       ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-300/50'
                       : 'bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/50'
@@ -72,33 +153,43 @@ export function BuyPropertyModal() {
             </GamePanel>
           }
           footer={
-            <div className="grid grid-cols-2 gap-2.5">
-              <GameButton
-                variant="slate"
-                size="md"
-                onClick={() =>
-                  dispatchAction({
-                    type: 'SKIP_PROPERTY',
-                    playerId: currentPlayer.id,
-                    tileId: tile.id,
-                  })
-                }
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2.5">
+                <GameButton
+                  variant="slate"
+                  size="md"
+                  onClick={() =>
+                    dispatchAction({
+                      type: 'SKIP_PROPERTY',
+                      playerId: currentPlayer.id,
+                      tileId: tile.id,
+                    })
+                  }
+                >
+                  LEWATI
+                </GameButton>
+                <GameButton
+                  variant="green"
+                  size="md"
+                  onClick={() =>
+                    dispatchAction({
+                      type: 'BUY_PROPERTY',
+                      playerId: currentPlayer.id,
+                      tileId: tile.id,
+                    })
+                  }
+                >
+                  BELI ${price}
+                </GameButton>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-sky-300/35 bg-sky-500/15 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/25"
               >
-                LEWATI
-              </GameButton>
-              <GameButton
-                variant="green"
-                size="md"
-                onClick={() =>
-                  dispatchAction({
-                    type: 'BUY_PROPERTY',
-                    playerId: currentPlayer.id,
-                    tileId: tile.id,
-                  })
-                }
-              >
-                BELI ${price}
-              </GameButton>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Cek Kondisi Papan Dulu</span>
+              </button>
             </div>
           }
         />
@@ -114,6 +205,7 @@ export function TileInspector() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
@@ -142,7 +234,14 @@ export function TileInspector() {
       : null
   const currentRent =
     tile && ownerId
-      ? calculateTileRent(tile, owners, displayDice[0] + displayDice[1], houses, mortgaged)
+      ? calculateTileRent(
+          tile,
+          owners,
+          displayDice[0] + displayDice[1],
+          houses,
+          mortgaged,
+          rentBoostByPlayer,
+        )
       : tile?.baseRent
 
   return (
@@ -203,7 +302,14 @@ export function TileInspector() {
                           ? '4x/10x'
                           : `$${
                               hoveredOwnerId
-                                ? calculateTileRent(hoveredTile, owners, 7, houses, mortgaged)
+                                ? calculateTileRent(
+                                    hoveredTile,
+                                    owners,
+                                    7,
+                                    houses,
+                                    mortgaged,
+                                    rentBoostByPlayer,
+                                  )
                                 : hoveredTile.baseRent
                             }`}
                       </strong>

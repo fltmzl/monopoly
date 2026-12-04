@@ -29,8 +29,13 @@ function CardPaperPattern() {
 function CardPhysicalArtwork({ card }: { card: GameCard }) {
   const kind = card.effect.kind
 
-  // 1. Gold Coins Cascade (cash gain / collect from all)
-  if ((kind === 'cash' && card.effect.delta > 0) || kind === 'collect_from_all') {
+  // 1. Gold Coins Cascade (cash gain / collect from all / tax leader / free unmortgage)
+  if (
+    (kind === 'cash' && card.effect.delta > 0) ||
+    kind === 'collect_from_all' ||
+    kind === 'tax_leader' ||
+    kind === 'free_unmortgage'
+  ) {
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-sm">
         <defs>
@@ -70,6 +75,55 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
     )
   }
 
+  // 1b. Angel Card Shield & Wings
+  if (kind === 'angel_card') {
+    return (
+      <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-md">
+        <path
+          d="M110 78 C82 54, 42 42, 22 62 C36 72, 46 82, 30 92 C52 96, 78 96, 110 88 Z"
+          fill="#fef08a"
+          stroke="#eab308"
+          strokeWidth="2.5"
+        />
+        <path
+          d="M110 78 C138 54, 178 42, 198 62 C184 72, 174 82, 190 92 C168 96, 142 96, 110 88 Z"
+          fill="#fef08a"
+          stroke="#eab308"
+          strokeWidth="2.5"
+        />
+        <ellipse cx="110" cy="24" rx="28" ry="8" fill="none" stroke="#facc15" strokeWidth="5" />
+        <path
+          d="M78 48 L110 38 L142 48 V84 C142 108, 125 124, 110 132 C95 124, 78 108, 78 84 Z"
+          fill="#38bdf8"
+          stroke="#0284c7"
+          strokeWidth="3.5"
+        />
+        <text x="110" y="94" textAnchor="middle" fontSize="26" fontWeight="900" fill="#ffffff">
+          ★
+        </text>
+      </svg>
+    )
+  }
+
+  // 1c. Takeover / Swap / Upgrade / Festival Boost Comeback Icons
+  if (
+    kind === 'forced_takeover' ||
+    kind === 'swap_property' ||
+    kind === 'free_upgrade' ||
+    kind === 'rent_boost'
+  ) {
+    return (
+      <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-md">
+        <rect x="44" y="42" width="58" height="74" rx="10" fill="#bae6fd" stroke="#0284c7" strokeWidth="3" transform="rotate(-10 73 79)" />
+        <rect x="118" y="34" width="58" height="74" rx="10" fill="#fde68a" stroke="#d97706" strokeWidth="3" transform="rotate(10 147 71)" />
+        <circle cx="110" cy="78" r="24" fill={kind === 'forced_takeover' ? '#ef4444' : kind === 'free_upgrade' ? '#10b981' : '#f59e0b'} stroke="#ffffff" strokeWidth="3" />
+        <text x="110" y="86" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffffff">
+          {kind === 'forced_takeover' ? '⚡' : kind === 'free_upgrade' ? '+1' : kind === 'rent_boost' ? '2×' : '⇄'}
+        </text>
+      </svg>
+    )
+  }
+
   // 2. Bright Yellow Suitcase + Passport Sticker (Get Out of Jail Card)
   if (kind === 'get_out_of_jail_card') {
     return (
@@ -94,8 +148,13 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
     )
   }
 
-  // 3. Airplane Flight / Travel (move_to, nearest_railroad, move_steps)
-  if (kind === 'move_to' || kind === 'nearest_railroad' || kind === 'move_steps') {
+  // 3. Airplane Flight / Travel (move_to, nearest_railroad, move_steps, swap_position)
+  if (
+    kind === 'move_to' ||
+    kind === 'nearest_railroad' ||
+    kind === 'move_steps' ||
+    kind === 'swap_position'
+  ) {
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-sm">
         {/* Soft clouds */}

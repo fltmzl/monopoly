@@ -142,6 +142,61 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const angelUsed = events.find((e) => e.type === 'ANGEL_CARD_USED')
+  if (angelUsed) {
+    const p = state.players.find((pl) => pl.id === angelUsed.playerId)
+    const tile = getTileById(angelUsed.tileId)
+    return {
+      title: 'KARTU ANGEL AKTIF!',
+      subtitle: `${p?.name ?? 'Pemain'} bebas sewa $${angelUsed.savedAmount} di ${tile.shortName}!`,
+      tone: 'gold',
+    }
+  }
+
+  const takeover = events.find((e) => e.type === 'PROPERTY_TAKEN_OVER')
+  if (takeover) {
+    const toP = state.players.find((pl) => pl.id === takeover.toPlayerId)
+    const fromP = state.players.find((pl) => pl.id === takeover.fromPlayerId)
+    const tile = getTileById(takeover.tileId)
+    return {
+      title: 'AMBIL ALIH PAKSA!',
+      subtitle: `${toP?.name} merebut ${tile.shortName} dari ${fromP?.name}!`,
+      tone: 'gold',
+    }
+  }
+
+  const propSwapped = events.find((e) => e.type === 'PROPERTIES_SWAPPED')
+  if (propSwapped) {
+    const p1 = state.players.find((pl) => pl.id === propSwapped.playerId)
+    const p2 = state.players.find((pl) => pl.id === propSwapped.targetPlayerId)
+    return {
+      title: 'TUKAR PROPERTI!',
+      subtitle: `${p1?.name} & ${p2?.name} bertukar hak milik paksa!`,
+      tone: 'blue',
+    }
+  }
+
+  const posSwapped = events.find((e) => e.type === 'POSITIONS_SWAPPED')
+  if (posSwapped) {
+    const p1 = state.players.find((pl) => pl.id === posSwapped.playerId)
+    const p2 = state.players.find((pl) => pl.id === posSwapped.targetPlayerId)
+    return {
+      title: 'TUKAR POSISI!',
+      subtitle: `${p1?.name} & ${p2?.name} bertukar posisi di papan!`,
+      tone: 'blue',
+    }
+  }
+
+  const rentBoost = events.find((e) => e.type === 'RENT_BOOST_ACTIVATED')
+  if (rentBoost) {
+    const p = state.players.find((pl) => pl.id === rentBoost.playerId)
+    return {
+      title: 'FESTIVAL TURIS 2× SEWA!',
+      subtitle: `Properti ${p?.name ?? 'Pemain'} dapat tarif 2× lipat 1 putaran!`,
+      tone: 'gold',
+    }
+  }
+
   const bankrupt = events.find((e) => e.type === 'PLAYER_BANKRUPT')
   if (bankrupt) {
     const loser = state.players.find((p) => p.id === bankrupt.playerId)
@@ -521,10 +576,16 @@ function normalizeGameState(raw: GameState, fallbackConfig?: GameConfig): GameSt
     config: normalizeGameConfig(raw.config ?? fallbackConfig),
     orderRoll: raw.orderRoll ?? null,
     pendingDebt: raw.pendingDebt ?? null,
+    pendingRent: raw.pendingRent ?? null,
+    pendingCardAction: raw.pendingCardAction ?? null,
+    rentBoostByPlayer: raw.rentBoostByPlayer ?? {},
     players: Array.isArray(raw.players)
       ? raw.players.map((p) => ({
           ...p,
           laps: typeof p.laps === 'number' ? p.laps : 0,
+          angelCards: typeof p.angelCards === 'number' ? p.angelCards : 0,
+          heldJailCards: Array.isArray(p.heldJailCards) ? p.heldJailCards : [],
+          heldAngelCards: Array.isArray(p.heldAngelCards) ? p.heldAngelCards : [],
         }))
       : [],
   }
@@ -649,7 +710,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     )
     if (events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
-    } else if (events.some((e) => e.type === 'ORDER_DETERMINED')) {
+    } else if (
+      events.some(
+        (e) =>
+          e.type === 'ORDER_DETERMINED' ||
+          e.type === 'ANGEL_CARD_USED' ||
+          e.type === 'RENT_BOOST_ACTIVATED',
+      )
+    ) {
       soundFX.playDouble()
     } else if (builtEv) {
       soundFX.playBuildHouse(builtEv.level >= 5)
@@ -660,7 +728,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         (e) =>
           e.type === 'AUCTION_BID' ||
           e.type === 'TRADE_PROPOSED' ||
-          e.type === 'TRADE_COUNTERED',
+          e.type === 'TRADE_COUNTERED' ||
+          e.type === 'PROPERTY_TAKEN_OVER' ||
+          e.type === 'PROPERTIES_SWAPPED' ||
+          e.type === 'POSITIONS_SWAPPED',
       )
     ) {
       soundFX.playAuctionBid()

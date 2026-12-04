@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Coins, Compass, PlaneTakeoff, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Coins, Compass, Maximize2, Minimize2, PlaneTakeoff, Sparkles } from 'lucide-react'
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -22,6 +22,7 @@ export function FreeParkingModal() {
   const [mode, setMode] = useState<'choice' | 'teleport'>('choice')
   const [filter, setFilter] = useState<TileFilter>('all')
   const [selectedTileId, setSelectedTileId] = useState<number>(0)
+  const [minimized, setMinimized] = useState(false)
 
   const config = game.config ?? DEFAULT_GAME_CONFIG
   const currentPlayer = game.players[game.currentPlayerIndex]
@@ -30,6 +31,13 @@ export function FreeParkingModal() {
       game.phase === 'awaiting_free_parking' &&
       isPlayerControlledLocally(playMode, localPlayerId, currentPlayer),
   )
+
+  useEffect(() => {
+    if (!show) {
+      setMinimized(false)
+      setMode('choice')
+    }
+  }, [show])
 
   const candidates = useMemo(() => {
     return BOARD_TILES.filter((t) => {
@@ -44,6 +52,72 @@ export function FreeParkingModal() {
     ? selectedTileId
     : (candidates[0]?.id ?? 0)
   const selectedTile = BOARD_TILES[effectiveTargetId]
+
+  if (show && minimized && currentPlayer) {
+    return (
+      <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+        <GamePanel
+          glow="gold"
+          className="border-2 border-amber-300/75 p-3.5 text-white shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Compass className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="truncate font-display text-xs font-extrabold text-amber-300 uppercase">
+                Transit Bebas
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              title="Perbesar panel Transit Bebas"
+              className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/20 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-400/30"
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span>BUKA</span>
+            </button>
+          </div>
+
+          <div className="mb-2.5 flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-xs font-bold">
+            <span className="text-slate-300">Pot Tengah:</span>
+            <span className="font-display font-black text-emerald-300">
+              ${game.freeParkingPot.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <GameButton
+              variant="green"
+              size="sm"
+              onClick={() => {
+                setMode('choice')
+                void dispatchAction({
+                  type: 'FREE_PARKING_TAKE_POT',
+                  playerId: currentPlayer.id,
+                })
+              }}
+            >
+              <Coins className="h-3.5 w-3.5" />
+              {game.freeParkingPot > 0
+                ? `AMBIL $${game.freeParkingPot.toLocaleString()}`
+                : 'SANTAI (+$0)'}
+            </GameButton>
+            <GameButton
+              variant="blue"
+              size="sm"
+              onClick={() => {
+                setMode('teleport')
+                setMinimized(false)
+              }}
+            >
+              <PlaneTakeoff className="h-3.5 w-3.5" />
+              TELEPORT
+            </GameButton>
+          </div>
+        </GamePanel>
+      </div>
+    )
+  }
 
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
@@ -63,7 +137,18 @@ export function FreeParkingModal() {
                 </p>
               </div>
             </div>
-            <GameBadge tone="emerald">POT: ${game.freeParkingPot.toLocaleString()}</GameBadge>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                title="Kecilkan panel ke kanan agar bisa lihat papan 3D dulu"
+                className="flex cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2 py-1.5 text-[11px] font-extrabold text-sky-200 hover:bg-sky-500/30"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Cek Papan</span>
+              </button>
+              <GameBadge tone="emerald">POT: ${game.freeParkingPot.toLocaleString()}</GameBadge>
+            </div>
           </div>
 
           {mode === 'choice' ? (

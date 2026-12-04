@@ -71,6 +71,34 @@ export const CHANCE_CARDS: GameCard[] = [
     description: 'Simpan kartu ini untuk keluar gratis dari Penjara (atau tukar saat Trade)!',
     effect: { kind: 'get_out_of_jail_card' },
   },
+  {
+    id: 'chance-angel',
+    deck: 'chance',
+    title: 'Kartu Angel Pelindung',
+    description: 'Simpan kartu ini untuk menggratiskan 1× tagihan sewa mahal saat mendarat di properti lawan!',
+    effect: { kind: 'angel_card' },
+  },
+  {
+    id: 'chance-takeover',
+    deck: 'chance',
+    title: 'Ambil Alih Paksa!',
+    description: 'Rebut 1 properti non-hotel milik lawan secara gratis untuk membalikkan keadaan!',
+    effect: { kind: 'forced_takeover' },
+  },
+  {
+    id: 'chance-upgrade',
+    deck: 'chance',
+    title: 'Upgrade Kilat Gratis',
+    description: 'Bangun +1 Rumah/Hotel secara gratis pada salah satu properti milikmu!',
+    effect: { kind: 'free_upgrade' },
+  },
+  {
+    id: 'chance-festival',
+    deck: 'chance',
+    title: 'Festival Turis Asia (2× Sewa)',
+    description: 'Semua propertimu mendapat tarif sewa 2× lipat hingga giliranmu berikutnya!',
+    effect: { kind: 'rent_boost' },
+  },
 ]
 
 export const COMMUNITY_CHEST_CARDS: GameCard[] = [
@@ -143,5 +171,40 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     title: 'Surat Bebas Imigrasi',
     description: 'Kartu Bebas Penjara! Simpan untuk keluar gratis atau tawarkan saat Trade.',
     effect: { kind: 'get_out_of_jail_card' },
+  },
+  {
+    id: 'chest-angel',
+    deck: 'community_chest',
+    title: 'Kartu Angel Wisata',
+    description: 'Simpan kartu pelindung ini untuk membebaskanmu dari 1× sewa properti lawan ($0)!',
+    effect: { kind: 'angel_card' },
+  },
+  {
+    id: 'chest-swap-prop',
+    deck: 'community_chest',
+    title: 'Tukar Properti Paksa',
+    description: 'Pilih 1 properti non-hotel milikmu untuk ditukar paksa dengan 1 properti non-hotel milik lawan!',
+    effect: { kind: 'swap_property' },
+  },
+  {
+    id: 'chest-tax-leader',
+    deck: 'community_chest',
+    title: 'Pajak Sultan Asia',
+    description: 'Pemain dengan kas terbanyak wajib mentransfer 15% uang tunainya langsung kepadamu!',
+    effect: { kind: 'tax_leader', percent: 15, minAmount: 100 },
+  },
+  {
+    id: 'chest-swap-pos',
+    deck: 'community_chest',
+    title: 'Tukar Kursi Penerbangan',
+    description: 'Bertukar posisi di papan dengan pemain pilihanmu — kabur dari bahaya atau jebak lawan!',
+    effect: { kind: 'swap_position' },
+  },
+  {
+    id: 'chest-unmortgage',
+    deck: 'community_chest',
+    title: 'Pemulihan Aset Gratis',
+    description: 'Tebus gratis 1 propertimu yang sedang digadai (atau terima bonus $150 jika tidak ada)!',
+    effect: { kind: 'free_unmortgage', fallbackCash: 150 },
   },
 ]

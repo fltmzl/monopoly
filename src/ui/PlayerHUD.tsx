@@ -17,6 +17,7 @@ export function PlayerHUD() {
   const owners = useGameStore((s) => s.game.owners)
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
+  const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const orderRoll = useGameStore((s) => s.game.orderRoll)
   const firstRoundSafe = useGameStore((s) => s.game?.config?.firstRoundSafe ?? false)
   const playMode = useGameStore((s) => s.playMode)
@@ -191,6 +192,16 @@ export function PlayerHUD() {
                     {player.jailCards > 0 && (
                       <GameBadge tone="gold" className="rounded-lg px-1.5">
                         🔑 {player.jailCards}
+                      </GameBadge>
+                    )}
+                    {(player.angelCards ?? 0) > 0 && (
+                      <GameBadge tone="amber" className="rounded-lg px-1.5">
+                        😇 {player.angelCards}
+                      </GameBadge>
+                    )}
+                    {rentBoostByPlayer[player.id] && !player.bankrupt && (
+                      <GameBadge tone="gold" className="rounded-lg px-1.5 text-[10px] uppercase">
+                        2× Sewa
                       </GameBadge>
                     )}
                   </div>

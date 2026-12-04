@@ -63,9 +63,16 @@ function normalizeLoadedGameState(rawState: GameState, fallbackConfig: SavedSess
     ...rawState,
     config: normalizeGameConfig(rawState.config ?? fallbackConfig),
     orderRoll: rawState.orderRoll ?? null,
+    pendingDebt: rawState.pendingDebt ?? null,
+    pendingRent: rawState.pendingRent ?? null,
+    pendingCardAction: rawState.pendingCardAction ?? null,
+    rentBoostByPlayer: rawState.rentBoostByPlayer ?? {},
     players: rawState.players.map((p) => ({
       ...p,
       laps: typeof p.laps === 'number' ? p.laps : 0,
+      angelCards: typeof p.angelCards === 'number' ? p.angelCards : 0,
+      heldJailCards: Array.isArray(p.heldJailCards) ? p.heldJailCards : [],
+      heldAngelCards: Array.isArray(p.heldAngelCards) ? p.heldAngelCards : [],
     })),
   }
 }

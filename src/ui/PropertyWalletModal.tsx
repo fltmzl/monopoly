@@ -32,6 +32,7 @@ export function PropertyWalletModal() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
 
@@ -183,7 +184,7 @@ export function PropertyWalletModal() {
                         ? utilityCount >= 2
                           ? '10x Dadu'
                           : '4x Dadu'
-                        : `$${calculateTileRent(tile, owners, 7, houses, mortgaged)}`
+                        : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer)}`
 
                     return (
                       <button
@@ -289,7 +290,7 @@ export function PropertyWalletModal() {
                       .length >= 2
                     ? '10x Dadu'
                     : '4x Dadu'
-                  : calculateTileRent(inspectTile, owners, 7, houses, mortgaged)
+                  : calculateTileRent(inspectTile, owners, 7, houses, mortgaged, rentBoostByPlayer)
             }
             note={
               <span>

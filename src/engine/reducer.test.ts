@@ -827,4 +827,294 @@ describe('Monopoly Fase 1 Engine', () => {
     }
     expect(decideBotAction(hopeless)).toEqual({ type: 'DECLARE_BANKRUPT', playerId: 'p2' })
   })
+
+  it('supports Kartu Angel draw and blocks rent when player activates USE_ANGEL_CARD', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    // Tile 7 is Chance (Undian); force chanceOrder[0] = 10 ('chance-angel')
+    const setup = {
+      ...initial,
+      chanceOrder: [10, ...initial.chanceOrder.filter((i) => i !== 10)],
+      chanceCursor: 0,
+      owners: { 39: 'p2' },
+      players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+
+    const drew = gameReducer(setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // lands on tile 7
+    })
+    expect(drew.state.players[0].angelCards).toBe(1)
+    expect(drew.state.phase).toBe('awaiting_end_turn')
+
+    const end1 = gameReducer(drew.state, { type: 'END_TURN', playerId: 'p1' })
+    const botRoll = gameReducer(end1.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3], // lands on tile 4 (tax)
+    })
+    const end2 = gameReducer(botRoll.state, { type: 'END_TURN', playerId: 'p2' })
+
+    // Move p1 near tile 39 and roll onto p2's Marina Bay Sands (#39)
+    const nearRent = {
+      ...end2.state,
+      players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
+    }
+    const landedRent = gameReducer(nearRent, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(landedRent.state.phase).toBe('awaiting_rent_decision')
+    expect(landedRent.state.pendingRent?.amount).toBe(85)
+
+    const shielded = gameReducer(landedRent.state, {
+      type: 'USE_ANGEL_CARD',
+      playerId: 'p1',
+    })
+    expect(shielded.state.phase).toBe('awaiting_end_turn')
+    expect(shielded.state.pendingRent).toBeNull()
+    expect(shielded.state.players[0].angelCards).toBe(0)
+    expect(shielded.state.players[0].cash).toBe(nearRent.players[0].cash)
+    expect(shielded.events.some((e) => e.type === 'ANGEL_CARD_USED')).toBe(true)
+  })
+
+  it('resolves Ambil Alih Paksa, Upgrade Kilat, and Festival Turis 2x Rent', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    // 1. Forced Takeover (chanceOrder[0] = 11)
+    const takeoverSetup = {
+      ...initial,
+      chanceOrder: [11, ...initial.chanceOrder.filter((i) => i !== 11)],
+      chanceCursor: 0,
+      owners: { 1: 'p2', 39: 'p2' },
+      houses: { 39: 5 }, // hotel on #39 cannot be taken over
+      players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const drewTakeover = gameReducer(takeoverSetup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(drewTakeover.state.phase).toBe('awaiting_card_target')
+    expect(drewTakeover.state.pendingCardAction?.kind).toBe('forced_takeover')
+
+    // Trying to target hotel #39 is rejected
+    const blockedHotel = gameReducer(drewTakeover.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 39,
+    })
+    expect(blockedHotel.events).toHaveLength(0)
+
+    // Taking non-hotel #1 succeeds for $0
+    const tookTile1 = gameReducer(drewTakeover.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 1,
+    })
+    expect(tookTile1.state.owners[1]).toBe('p1')
+    expect(tookTile1.state.phase).toBe('awaiting_end_turn')
+    expect(tookTile1.events.some((e) => e.type === 'PROPERTY_TAKEN_OVER')).toBe(true)
+
+    // 2. Festival Turis 2x Rent (chanceOrder index 13) doubles p1's rent until p1's next turn
+    const festivalSetup = {
+      ...initial,
+      chanceOrder: [13, ...initial.chanceOrder.filter((i) => i !== 13)],
+      chanceCursor: 0,
+      owners: { 39: 'p1' },
+      players: initial.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 3 } : { ...p, position: 35 },
+      ),
+    }
+    const drewFestival = gameReducer(festivalSetup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(drewFestival.state.rentBoostByPlayer.p1).toBe(true)
+    const endP1 = gameReducer(drewFestival.state, { type: 'END_TURN', playerId: 'p1' })
+
+    // p2 lands on p1's #39 -> pays 2x base rent ($85 * 2 = $170)
+    const p2Rent = gameReducer(endP1.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(p2Rent.state.players[1].cash).toBe(STARTING_CASH - 170)
+
+    // Ending p2's turn returns to p1 and clears p1's rentBoost
+    const endP2 = gameReducer(p2Rent.state, { type: 'END_TURN', playerId: 'p2' })
+    expect(endP2.state.rentBoostByPlayer.p1).toBeUndefined()
+  })
+
+  it('resolves Paspor Traveling comeback cards: tax_leader, free_unmortgage, swap_property, swap_position', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    // Tile 2 is Paspor Traveling (community_chest)
+    // 1. Tax leader (chest index 12) + free_unmortgage (chest index 14)
+    const setup = {
+      ...initial,
+      communityChestOrder: [12, 14, 11, 13],
+      communityChestCursor: 0,
+      owners: { 1: 'p1', 39: 'p2' },
+      mortgaged: { 1: true },
+      players: initial.players.map((p) =>
+        p.id === 'p1' ? { ...p, cash: 200, position: 0 } : { ...p, cash: 2000, position: 15 },
+      ),
+    }
+
+    // p1 draws tax_leader -> takes 15% of p2's $2000 ($300)
+    const taxed = gameReducer(setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1], // lands on tile 2, doubles -> awaiting_roll
+    })
+    expect(taxed.state.players[0].cash).toBe(500)
+    expect(taxed.state.players[1].cash).toBe(1700)
+
+    // p1 rolls to tile 17 (next community chest) -> draws free_unmortgage -> unmortgages tile 1 free
+    const beforeChest2 = {
+      ...taxed.state,
+      players: taxed.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 14 } : p)),
+    }
+    const unmortgaged = gameReducer(beforeChest2, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2],
+    })
+    expect(unmortgaged.state.mortgaged[1]).toBeUndefined()
+    expect(unmortgaged.state.players[0].cash).toBe(500)
+
+    // Next draw: swap_property (index 11)
+    const beforeChest3 = {
+      ...unmortgaged.state,
+      phase: 'awaiting_roll' as const,
+      players: unmortgaged.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 0 } : p)),
+    }
+    const drewSwapProp = gameReducer(beforeChest3, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1],
+    })
+    expect(drewSwapProp.state.phase).toBe('awaiting_card_target')
+    expect(drewSwapProp.state.pendingCardAction?.kind).toBe('swap_property')
+    const swappedProp = gameReducer(drewSwapProp.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      sourceTileId: 1,
+      targetTileId: 39,
+    })
+    expect(swappedProp.state.owners[1]).toBe('p2')
+    expect(swappedProp.state.owners[39]).toBe('p1')
+
+    // Next draw: swap_position (index 13)
+    const beforeChest4 = {
+      ...swappedProp.state,
+      phase: 'awaiting_roll' as const,
+      players: swappedProp.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 14 } : p)),
+    }
+    const drewSwapPos = gameReducer(beforeChest4, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 2], // lands on tile 17
+    })
+    expect(drewSwapPos.state.pendingCardAction?.kind).toBe('swap_position')
+    const swappedPos = gameReducer(drewSwapPos.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetPlayerId: 'p2',
+    })
+    expect(swappedPos.state.players[0].position).toBe(15)
+    expect(swappedPos.state.players[1].position).toBe(17)
+  })
+
+  it('operates Chance and Paspor decks as real FIFO stacks and removes held cards until used', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    // Stack: [10 (angel), 9 (jailfree), 5 (dividend +$150)]
+    const setup = {
+      ...initial,
+      chanceOrder: [10, 9, 5],
+      chanceCursor: 0,
+      owners: { 39: 'p2' },
+      players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+
+    // 1. p1 draws top card (10 = Angel) -> removed from stack completely
+    const draw1 = gameReducer(setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // lands on tile 7
+    })
+    expect(draw1.state.chanceOrder).toEqual([9, 5])
+    expect(draw1.state.players[0].angelCards).toBe(1)
+    expect(draw1.state.players[0].heldAngelCards).toEqual([{ deck: 'chance', cardIndex: 10 }])
+
+    const end1 = gameReducer(draw1.state, { type: 'END_TURN', playerId: 'p1' })
+
+    // 2. p2 draws top card (9 = Jail Free) -> removed from stack completely; Angel stays unavailable!
+    const p2BeforeChance = {
+      ...end1.state,
+      players: end1.state.players.map((p) => (p.id === 'p2' ? { ...p, position: 3 } : p)),
+    }
+    const draw2 = gameReducer(p2BeforeChance, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(draw2.state.chanceOrder).toEqual([5])
+    expect(draw2.state.players[1].jailCards).toBe(1)
+    expect(draw2.state.players[1].angelCards).toBe(0)
+
+    const end2 = gameReducer(draw2.state, { type: 'END_TURN', playerId: 'p2' })
+
+    // 3. p1 draws next card (5 = Dividend) -> normal card cycles to bottom ([5])
+    const p1BeforeChance2 = {
+      ...end2.state,
+      players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const draw3 = gameReducer(p1BeforeChance2, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(draw3.state.chanceOrder).toEqual([5])
+    const end3 = gameReducer(draw3.state, { type: 'END_TURN', playerId: 'p1' })
+    const botRoll = gameReducer(end3.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 1],
+    })
+    const botRollEnd = gameReducer(
+      gameReducer(botRoll.state, { type: 'SKIP_PROPERTY', playerId: 'p2', tileId: 9 }).state.phase === 'awaiting_auction'
+        ? gameReducer(
+            gameReducer(botRoll.state, { type: 'SKIP_PROPERTY', playerId: 'p2', tileId: 9 }).state,
+            { type: 'PASS_AUCTION', playerId: 'p2' },
+          ).state.phase === 'awaiting_auction'
+          ? gameReducer(
+              gameReducer(
+                gameReducer(botRoll.state, { type: 'SKIP_PROPERTY', playerId: 'p2', tileId: 9 }).state,
+                { type: 'PASS_AUCTION', playerId: 'p2' },
+              ).state,
+              { type: 'PASS_AUCTION', playerId: 'p1' },
+            ).state
+          : botRoll.state
+        : botRoll.state,
+      { type: 'END_TURN', playerId: 'p2' },
+    )
+
+    // 4. p1 uses Angel card on tile 39 -> Angel card (10) returns to bottom of stack ([5, 10])
+    const p1BeforeRent = {
+      ...botRollEnd.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll' as const,
+      players: botRollEnd.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
+    }
+    const onRent = gameReducer(p1BeforeRent, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    const usedAngel = gameReducer(onRent.state, { type: 'USE_ANGEL_CARD', playerId: 'p1' })
+    expect(usedAngel.state.players[0].angelCards).toBe(0)
+    expect(usedAngel.state.chanceOrder).toEqual([5, 10])
+  })
 })

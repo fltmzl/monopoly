@@ -6,6 +6,7 @@ import { ActionDeck, TopControls } from './ui/ActionDeck'
 import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
 import { CardDrawModal } from './ui/CardDrawModal'
+import { CardTargetModal } from './ui/CardTargetModal'
 import { ChatEmoteDock } from './ui/ChatEmoteDock'
 import { DebtModal } from './ui/DebtModal'
 import { DevPanel } from './ui/DevPanel'
@@ -113,6 +114,7 @@ export function App() {
           <TradeModal />
           <DebtModal />
           <CardDrawModal />
+          <CardTargetModal />
           <PropertyWalletModal />
           <SettingsModal />
           <VictoryModal />

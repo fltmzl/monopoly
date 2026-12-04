@@ -192,6 +192,138 @@ export function decideBotAction(state: GameState): GameAction | null {
     return { type: 'FREE_PARKING_TELEPORT', playerId: currentPlayer.id, targetTileId: 0 }
   }
 
+  // 4b-bis. Rent decision: use Angel Card for expensive or unaffordable rent
+  if (state.phase === 'awaiting_rent_decision' && state.pendingRent?.playerId === currentPlayer.id) {
+    if (
+      currentPlayer.angelCards > 0 &&
+      (state.pendingRent.amount >= 80 || currentPlayer.cash < state.pendingRent.amount)
+    ) {
+      return { type: 'USE_ANGEL_CARD', playerId: currentPlayer.id }
+    }
+    return { type: 'PAY_NORMAL_RENT', playerId: currentPlayer.id }
+  }
+
+  // 4b-ter. Special comeback card target selection
+  if (
+    state.phase === 'awaiting_card_target' &&
+    state.pendingCardAction?.playerId === currentPlayer.id
+  ) {
+    const kind = state.pendingCardAction.kind
+    if (kind === 'forced_takeover') {
+      let bestTileId: number | null = null
+      let bestScore = -1
+      for (const [tidStr, ownerId] of Object.entries(state.owners)) {
+        const tid = Number(tidStr)
+        const owner = state.players.find((p) => p.id === ownerId)
+        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        if ((state.houses[tid] ?? 0) >= 5) continue
+        const score =
+          estimateTileStrategicValue(state, tid, currentPlayer.id) +
+          (state.houses[tid] ?? 0) * 120
+        if (score > bestScore) {
+          bestScore = score
+          bestTileId = tid
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'swap_property') {
+      let bestGain = 0
+      let bestPair: { sourceTileId: number; targetTileId: number } | null = null
+      const myTiles = Object.entries(state.owners)
+        .filter(
+          ([tidStr, owner]) =>
+            owner === currentPlayer.id && (state.houses[Number(tidStr)] ?? 0) < 5,
+        )
+        .map(([tidStr]) => Number(tidStr))
+      const oppTiles = Object.entries(state.owners)
+        .filter(([tidStr, owner]) => {
+          const opp = state.players.find((p) => p.id === owner)
+          return (
+            Boolean(opp && !opp.bankrupt && opp.id !== currentPlayer.id) &&
+            (state.houses[Number(tidStr)] ?? 0) < 5
+          )
+        })
+        .map(([tidStr]) => Number(tidStr))
+
+      for (const src of myTiles) {
+        const srcTile = getTileById(src)
+        const srcOwnGroup = srcTile.group
+          ? ownsFullColorGroup(state.owners, currentPlayer.id, srcTile.group)
+          : false
+        const srcVal =
+          estimateTileStrategicValue(state, src, currentPlayer.id) + (srcOwnGroup ? 300 : 0)
+        for (const dst of oppTiles) {
+          const dstVal = estimateTileStrategicValue(state, dst, currentPlayer.id)
+          const gain = dstVal - srcVal
+          if (gain > bestGain) {
+            bestGain = gain
+            bestPair = { sourceTileId: src, targetTileId: dst }
+          }
+        }
+      }
+      if (bestPair) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          sourceTileId: bestPair.sourceTileId,
+          targetTileId: bestPair.targetTileId,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'free_upgrade') {
+      let bestTileId: number | null = null
+      let bestScore = -1
+      for (const tile of BOARD_TILES) {
+        if (
+          state.owners[tile.id] === currentPlayer.id &&
+          tile.type === 'property' &&
+          !state.mortgaged[tile.id] &&
+          (state.houses[tile.id] ?? 0) < 5
+        ) {
+          const score = (tile.baseRent ?? 10) * 10 + (state.houses[tile.id] ?? 0) * 50
+          if (score > bestScore) {
+            bestScore = score
+            bestTileId = tile.id
+          }
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'swap_position') {
+      const candidates = state.players.filter(
+        (p) => !p.bankrupt && p.id !== currentPlayer.id && !p.inJail,
+      )
+      if (candidates.length > 0) {
+        const richest = [...candidates].sort((a, b) => b.cash - a.cash)[0]
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetPlayerId: richest.id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+  }
+
   // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt
   if (state.phase === 'awaiting_debt_settlement' && state.pendingDebt?.playerId === currentPlayer.id) {
     if (currentPlayer.cash >= state.pendingDebt.amount) {

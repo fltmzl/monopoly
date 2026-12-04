@@ -1,4 +1,5 @@
-import { Bot, Gavel, SkipForward } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bot, Gavel, Maximize2, Minimize2, SkipForward } from 'lucide-react'
 import { AUCTION_MIN_STEP, COLOR_GROUP_HEX, getTileById } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, GameBadge, GameButton, GameModal, GamePanel } from './components'
@@ -12,8 +13,14 @@ export function AuctionModal() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
+  const [minimized, setMinimized] = useState(false)
+
   const open = Boolean(!isAnimating && phase === 'awaiting_auction' && auction)
   const tile = auction ? getTileById(auction.tileId) : null
+
+  useEffect(() => {
+    if (!open) setMinimized(false)
+  }, [open, auction?.tileId])
   const currentBidder = auction ? players[auction.currentBidderIndex] : null
   const highestBidder =
     auction?.highestBidderId ? players.find((p) => p.id === auction.highestBidderId) : null
@@ -31,6 +38,77 @@ export function AuctionModal() {
       : '#0ea5e9'
 
   const isHumanBidder = isPlayerControlledLocally(playMode, localPlayerId, currentBidder)
+
+  if (open && minimized && auction && tile && currentBidder) {
+    return (
+      <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+        <GamePanel
+          glow="gold"
+          className="border-2 border-amber-300/75 p-3.5 text-white shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Gavel className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="truncate font-display text-xs font-extrabold text-amber-300 uppercase">
+                Lelang: {tile.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              title="Perbesar panel lelang"
+              className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/20 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-400/30"
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span>BUKA</span>
+            </button>
+          </div>
+
+          <div className="mb-2.5 flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-xs font-bold">
+            <span className="text-slate-300">Tawaran Tertinggi:</span>
+            <span className="font-display font-black text-emerald-300">
+              ${auction.highestBid}
+            </span>
+          </div>
+
+          {isHumanBidder ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              <GameButton
+                variant="slate"
+                size="sm"
+                onClick={() =>
+                  dispatchAction({
+                    type: 'PASS_AUCTION',
+                    playerId: currentBidder.id,
+                  })
+                }
+              >
+                MUNDUR
+              </GameButton>
+              <GameButton
+                variant="green"
+                size="sm"
+                disabled={currentBidder.cash < minBid}
+                onClick={() =>
+                  dispatchAction({
+                    type: 'PLACE_BID',
+                    playerId: currentBidder.id,
+                    amount: minBid,
+                  })
+                }
+              >
+                Tawar ${minBid}
+              </GameButton>
+            </div>
+          ) : (
+            <div className="text-center text-[11px] font-bold text-sky-200">
+              Menunggu {currentBidder.name}...
+            </div>
+          )}
+        </GamePanel>
+      </div>
+    )
+  }
 
   return (
     <GameModal open={open && tile !== null} maxWidthClass="max-w-md" zIndexClass="z-40">
@@ -50,9 +128,20 @@ export function AuctionModal() {
                 </h2>
               </div>
             </div>
-            <GameBadge tone="gold" className="text-xs">
-              Nilai ${tile.price ?? 0}
-            </GameBadge>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                title="Kecilkan panel ke kanan agar bisa lihat papan 3D dulu"
+                className="flex cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2 py-1.5 text-[11px] font-extrabold text-sky-200 hover:bg-sky-500/30"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Cek Papan</span>
+              </button>
+              <GameBadge tone="gold" className="text-xs">
+                Nilai ${tile.price ?? 0}
+              </GameBadge>
+            </div>
           </div>
 
           {/* Tile preview strip */}

@@ -51,6 +51,11 @@ export interface Tile {
 
 export type CardDeckType = 'chance' | 'community_chest'
 
+export interface HeldDeckCard {
+  deck: CardDeckType
+  cardIndex: number
+}
+
 export type CardEffect =
   | { kind: 'cash'; delta: number }
   | { kind: 'collect_from_all'; amountPerPlayer: number }
@@ -60,6 +65,14 @@ export type CardEffect =
   | { kind: 'nearest_railroad' }
   | { kind: 'go_to_jail' }
   | { kind: 'get_out_of_jail_card' }
+  | { kind: 'angel_card' }
+  | { kind: 'forced_takeover' }
+  | { kind: 'swap_property' }
+  | { kind: 'tax_leader'; percent: number; minAmount: number }
+  | { kind: 'free_upgrade' }
+  | { kind: 'swap_position' }
+  | { kind: 'free_unmortgage'; fallbackCash: number }
+  | { kind: 'rent_boost' }
 
 export interface GameCard {
   id: string
@@ -81,6 +94,9 @@ export interface Player {
   inJail: boolean
   jailTurns: number
   jailCards: number
+  angelCards: number
+  heldJailCards?: HeldDeckCard[]
+  heldAngelCards?: HeldDeckCard[]
   bankrupt: boolean
 }
 
@@ -90,9 +106,32 @@ export type TurnPhase =
   | 'awaiting_decision'
   | 'awaiting_auction'
   | 'awaiting_free_parking'
+  | 'awaiting_rent_decision'
+  | 'awaiting_card_target'
   | 'awaiting_debt_settlement'
   | 'awaiting_end_turn'
   | 'game_over'
+
+export interface PendingRent {
+  playerId: string
+  ownerId: string
+  tileId: number
+  amount: number
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+}
+
+export type CardTargetKind =
+  | 'forced_takeover'
+  | 'swap_property'
+  | 'free_upgrade'
+  | 'swap_position'
+
+export interface PendingCardAction {
+  kind: CardTargetKind
+  playerId: string
+  cardTitle: string
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+}
 
 export interface PendingDebt {
   playerId: string
@@ -166,6 +205,9 @@ export interface GameState {
   auction: AuctionState | null
   pendingTrade: TradeOffer | null
   pendingDebt: PendingDebt | null
+  pendingRent: PendingRent | null
+  pendingCardAction: PendingCardAction | null
+  rentBoostByPlayer: Record<string, boolean>
   chanceOrder: number[]
   communityChestOrder: number[]
   chanceCursor: number
@@ -277,6 +319,25 @@ export type GameAction =
     }
   | {
       type: 'DECLARE_BANKRUPT'
+      playerId: string
+    }
+  | {
+      type: 'USE_ANGEL_CARD'
+      playerId: string
+    }
+  | {
+      type: 'PAY_NORMAL_RENT'
+      playerId: string
+    }
+  | {
+      type: 'RESOLVE_CARD_TARGET'
+      playerId: string
+      targetTileId?: number
+      sourceTileId?: number
+      targetPlayerId?: string
+    }
+  | {
+      type: 'SKIP_CARD_ACTION'
       playerId: string
     }
   | {
@@ -448,6 +509,39 @@ export type GameEvent =
   | {
       type: 'GAME_WON'
       winnerId: string
+    }
+  | {
+      type: 'ANGEL_CARD_USED'
+      playerId: string
+      ownerId: string
+      tileId: number
+      savedAmount: number
+    }
+  | {
+      type: 'PROPERTY_TAKEN_OVER'
+      fromPlayerId: string
+      toPlayerId: string
+      tileId: number
+      cardTitle: string
+    }
+  | {
+      type: 'PROPERTIES_SWAPPED'
+      playerId: string
+      targetPlayerId: string
+      sourceTileId: number
+      targetTileId: number
+    }
+  | {
+      type: 'POSITIONS_SWAPPED'
+      playerId: string
+      targetPlayerId: string
+      playerTileId: number
+      targetTileId: number
+    }
+  | {
+      type: 'RENT_BOOST_ACTIVATED'
+      playerId: string
+      cardTitle: string
     }
   | {
       type: 'ORDER_ROLL_RECORDED'
