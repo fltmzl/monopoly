@@ -26,11 +26,20 @@ export function CameraRig() {
   const { camera } = useThree()
   const cameraMode = useGameStore((s) => s.cameraMode)
   const cameraResetNonce = useGameStore((s) => s.cameraResetNonce)
+  const rentImpactId = useGameStore((s) => (s.rentImpact?.isHeavy ? s.rentImpact.id : 0))
 
   const desiredCamRef = useRef(new THREE.Vector3().copy(ISO_POSITION))
   const desiredTargetRef = useRef(new THREE.Vector3().copy(ORIGIN_TARGET))
   const smoothForwardRef = useRef(new THREE.Vector2(-1, 0))
   const freeResettingRef = useRef(false)
+  const shakeRef = useRef(0)
+  const prevShakeOffsetRef = useRef(new THREE.Vector3())
+
+  useEffect(() => {
+    if (rentImpactId > 0) {
+      shakeRef.current = 1
+    }
+  }, [rentImpactId])
 
   useEffect(() => {
     if (cameraMode === 'free' && cameraResetNonce > 0) {
@@ -40,15 +49,36 @@ export function CameraRig() {
     }
   }, [cameraMode, cameraResetNonce])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const controls = controlsRef.current
     if (!controls) return
+
+    // Undo previous frame shake impulse before computing mode movement so camera never drifts
+    if (prevShakeOffsetRef.current.lengthSq() > 0) {
+      camera.position.sub(prevShakeOffsetRef.current)
+      prevShakeOffsetRef.current.set(0, 0, 0)
+    }
+
+    const applyShakeIfActive = () => {
+      if (shakeRef.current <= 0) return
+      shakeRef.current = Math.max(0, shakeRef.current - delta * 2.6)
+      const amp = shakeRef.current * shakeRef.current * 0.14
+      const t = state.clock.elapsedTime
+      prevShakeOffsetRef.current.set(
+        Math.sin(t * 48) * amp,
+        Math.cos(t * 62) * amp * 0.85,
+        Math.sin(t * 41 + 1.2) * amp,
+      )
+      camera.position.add(prevShakeOffsetRef.current)
+      controls.update()
+    }
 
     if (cameraMode === 'iso') {
       const k = Math.min(1, delta * 5.5)
       camera.position.lerp(ISO_POSITION, k)
       controls.target.lerp(ORIGIN_TARGET, k)
       controls.update()
+      applyShakeIfActive()
       return
     }
 
@@ -80,6 +110,7 @@ export function CameraRig() {
       camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(desiredTargetRef.current, k)
       controls.update()
+      applyShakeIfActive()
       return
     }
 
@@ -122,6 +153,7 @@ export function CameraRig() {
       camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(desiredTargetRef.current, k)
       controls.update()
+      applyShakeIfActive()
       return
     }
 
@@ -135,6 +167,7 @@ export function CameraRig() {
         freeResettingRef.current = false
       }
     }
+    applyShakeIfActive()
   })
 
   return (

@@ -76,6 +76,18 @@ export interface GameBanner {
   title: string
   subtitle?: string
   tone: 'gold' | 'green' | 'red' | 'blue'
+  emphasis?: boolean
+  durationMs?: number
+}
+
+export interface RentImpact {
+  id: number
+  tileId: number
+  fromPlayerId: string
+  toPlayerId: string
+  amount: number
+  houseLevel: number
+  isHeavy: boolean
 }
 
 export interface CashPopup {
@@ -131,7 +143,12 @@ function buildVisualPositions(state: GameState): Record<string, number> {
   return map
 }
 
-function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameBanner, 'id'> | null {
+function pickBannerFromEvents(
+  events: GameEvent[],
+  state: GameState,
+  playMode: PlayMode = 'local',
+  localPlayerId: string | null = null,
+): Omit<GameBanner, 'id'> | null {
   const won = events.find((e) => e.type === 'GAME_WON')
   if (won) {
     const winner = state.players.find((p) => p.id === won.winnerId)
@@ -197,6 +214,18 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     }
   }
 
+  const forcedMort = events.find((e) => e.type === 'PROPERTY_FORCED_MORTGAGED')
+  if (forcedMort) {
+    const attacker = state.players.find((pl) => pl.id === forcedMort.playerId)
+    const owner = state.players.find((pl) => pl.id === forcedMort.ownerId)
+    const tile = getTileById(forcedMort.tileId)
+    return {
+      title: 'SABOTASE GADAI!',
+      subtitle: `${attacker?.name} memaksa ${tile.shortName} milik ${owner?.name} tergadai ($0 sewa)!`,
+      tone: 'red',
+    }
+  }
+
   const bankrupt = events.find((e) => e.type === 'PLAYER_BANKRUPT')
   if (bankrupt) {
     const loser = state.players.find((p) => p.id === bankrupt.playerId)
@@ -210,10 +239,29 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
   const debtIncurred = events.find((e) => e.type === 'DEBT_INCURRED')
   if (debtIncurred) {
     const debtor = state.players.find((p) => p.id === debtIncurred.playerId)
+    const isCreditor =
+      Boolean(debtIncurred.creditorId) &&
+      (playMode === 'online'
+        ? debtIncurred.creditorId === localPlayerId
+        : Boolean(
+            state.players.find((p) => p.id === debtIncurred.creditorId && !p.isBot) &&
+              debtor?.isBot,
+          ))
+    if (isCreditor) {
+      return {
+        title: `🚨 PROPERTIMU DIHINGGAPI!`,
+        subtitle: `${debtor?.name ?? 'Pemain'} terjerat tagihan $${debtIncurred.amount} (${debtIncurred.reasonLabel})!`,
+        tone: 'gold',
+        emphasis: true,
+        durationMs: 3600,
+      }
+    }
     return {
       title: `TAGIHAN $${debtIncurred.amount}!`,
       subtitle: `${debtor?.name ?? 'Pemain'} harus melunasi ${debtIncurred.reasonLabel}`,
       tone: 'red',
+      emphasis: true,
+      durationMs: 3200,
     }
   }
 
@@ -222,6 +270,42 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
     const fromP = state.players.find((p) => p.id === rent.fromPlayerId)
     const toP = state.players.find((p) => p.id === rent.toPlayerId)
     const tile = getTileById(rent.tileId)
+    const houseLevel = state.houses[rent.tileId] ?? 0
+    const isLandlord =
+      playMode === 'online'
+        ? rent.toPlayerId === localPlayerId
+        : Boolean(toP && !toP.isBot && fromP?.isBot)
+
+    const buildingLabel =
+      houseLevel >= 5 ? 'Hotel' : houseLevel > 0 ? `${houseLevel} Rumah` : tile.shortName
+
+    if (isLandlord) {
+      return {
+        title: houseLevel >= 5 ? `🏨 PANEN HOTEL +$${rent.amount}!` : `💰 CUAN MASUK +$${rent.amount}!`,
+        subtitle: `${fromP?.name} hinggap di ${tile.shortName}${houseLevel > 0 ? ` (${buildingLabel})` : ''}!`,
+        tone: 'gold',
+        emphasis: true,
+        durationMs: 3600,
+      }
+    }
+    if (houseLevel >= 5 || rent.amount >= 400) {
+      return {
+        title: `🏨 KENA TARIF HOTEL! -$${rent.amount}`,
+        subtitle: `${fromP?.name} bayar ke ${toP?.name} di ${tile.shortName}`,
+        tone: 'red',
+        emphasis: true,
+        durationMs: 3600,
+      }
+    }
+    if (houseLevel > 0 || rent.amount >= 150) {
+      return {
+        title: `💸 SEWA KOMPLEK! -$${rent.amount}`,
+        subtitle: `${fromP?.name} hinggap di ${tile.shortName} (${buildingLabel}) milik ${toP?.name}`,
+        tone: 'red',
+        emphasis: true,
+        durationMs: 3100,
+      }
+    }
     return {
       title: `SEWA -$${rent.amount}`,
       subtitle: `${fromP?.name} bayar ke ${toP?.name} (${tile.shortName})`,
@@ -413,7 +497,7 @@ function pickBannerFromEvents(events: GameEvent[], state: GameState): Omit<GameB
   return null
 }
 
-function deriveEmotesFromEvents(events: GameEvent[]): Record<string, string> {
+function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<string, string> {
   const emotes: Record<string, string> = {}
 
   for (const ev of events) {
@@ -427,10 +511,20 @@ function deriveEmotesFromEvents(events: GameEvent[]): Record<string, string> {
       case 'PROPERTY_BOUGHT':
         emotes[ev.playerId] = 'Laris! 🏠'
         break
-      case 'RENT_PAID':
-        emotes[ev.fromPlayerId] = ev.amount >= 80 ? 'Aduh mahal! 💸' : 'Bayar sewa 😅'
-        emotes[ev.toPlayerId] = 'Cuan masuk! 💰'
+      case 'RENT_PAID': {
+        const houseLevel = state.houses[ev.tileId] ?? 0
+        if (houseLevel >= 5 || ev.amount >= 400) {
+          emotes[ev.fromPlayerId] = 'AMPUN HOTEL! 😭💸'
+          emotes[ev.toPlayerId] = 'PANEN BESAR! 🤑🏨'
+        } else if (houseLevel >= 1 || ev.amount >= 80) {
+          emotes[ev.fromPlayerId] = 'Aduh mahal! 💸'
+          emotes[ev.toPlayerId] = 'Cuan masuk! 💰🏠'
+        } else {
+          emotes[ev.fromPlayerId] = 'Bayar sewa 😅'
+          emotes[ev.toPlayerId] = 'Makasih! 💰'
+        }
         break
+      }
       case 'TAX_PAID':
         emotes[ev.playerId] = 'Kena pajak 😬'
         break
@@ -488,6 +582,7 @@ interface GameStoreState {
   pathTrailTileIds: number[]
   activeBanner: GameBanner | null
   cashPopups: CashPopup[]
+  rentImpact: RentImpact | null
   playerEmotes: Record<string, PlayerEmote>
   sessionToken: number
 
@@ -704,6 +799,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (get().sessionToken !== activeToken) return
     }
 
+    const rentPaidEv = events.find(
+      (e): e is Extract<GameEvent, { type: 'RENT_PAID' }> => e.type === 'RENT_PAID',
+    )
+    const debtIncurredEv = events.find(
+      (e): e is Extract<GameEvent, { type: 'DEBT_INCURRED' }> => e.type === 'DEBT_INCURRED',
+    )
+    const mode = get().playMode
+    const localId = get().localPlayerId
+    const rentHouseLevel = rentPaidEv ? (nextGame.houses[rentPaidEv.tileId] ?? 0) : 0
+
     // Sound triggers for committed outcome events
     const builtEv = events.find(
       (e): e is Extract<GameEvent, { type: 'HOUSE_BUILT' }> => e.type === 'HOUSE_BUILT',
@@ -735,16 +840,30 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       )
     ) {
       soundFX.playAuctionBid()
-    } else if (events.some((e) => e.type === 'TRADE_REJECTED')) {
+    } else if (
+      events.some((e) => e.type === 'TRADE_REJECTED' || e.type === 'PROPERTY_FORCED_MORTGAGED')
+    ) {
       soundFX.playUiDeny()
     } else if (
       events.some((e) => e.type === 'PROPERTY_BOUGHT' || e.type === 'TRADE_COMPLETED')
     ) {
       soundFX.playBuyProperty()
+    } else if (rentPaidEv) {
+      const landlordPlayer = nextGame.players.find((p) => p.id === rentPaidEv.toPlayerId)
+      const isLandlordSound =
+        mode === 'online'
+          ? rentPaidEv.toPlayerId === localId
+          : Boolean(landlordPlayer && !landlordPlayer.isBot)
+      if (isLandlordSound && rentPaidEv.amount > 0) {
+        soundFX.playCashRegister()
+      } else if (rentHouseLevel >= 5 || rentPaidEv.amount >= 150) {
+        soundFX.playHeavyRentLoss()
+      } else {
+        soundFX.playCoinLoss()
+      }
     } else if (
       events.some(
         (e) =>
-          e.type === 'RENT_PAID' ||
           e.type === 'TAX_PAID' ||
           e.type === 'JAIL_BAIL_PAID' ||
           e.type === 'PROPERTY_UNMORTGAGED' ||
@@ -770,7 +889,6 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     }
 
-    const mode = get().playMode
     const humanCardDrawn = events.find(
       (e): e is Extract<GameEvent, { type: 'CARD_DRAWN' }> => {
         if (e.type !== 'CARD_DRAWN') return false
@@ -795,7 +913,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     }
 
-    const emoteMap = deriveEmotesFromEvents(events)
+    const emoteMap = deriveEmotesFromEvents(events, nextGame)
     const nextEmotes: Record<string, PlayerEmote> = { ...get().playerEmotes }
     const createdEmoteIds: Record<string, number> = {}
     for (const [playerId, text] of Object.entries(emoteMap)) {
@@ -804,7 +922,33 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       createdEmoteIds[playerId] = id
     }
 
-    const bannerData = pickBannerFromEvents(events, nextGame)
+    const bannerData = pickBannerFromEvents(events, nextGame, mode, localId)
+    const nextRentImpact: RentImpact | null =
+      rentPaidEv && rentPaidEv.amount > 0
+        ? {
+            id: ++popupCounter,
+            tileId: rentPaidEv.tileId,
+            fromPlayerId: rentPaidEv.fromPlayerId,
+            toPlayerId: rentPaidEv.toPlayerId,
+            amount: rentPaidEv.amount,
+            houseLevel: rentHouseLevel,
+            isHeavy: rentHouseLevel >= 5 || rentPaidEv.amount >= 200,
+          }
+        : debtIncurredEv && debtIncurredEv.creditorId
+          ? {
+              id: ++popupCounter,
+              tileId: nextGame.pendingDebt?.tileId ?? 0,
+              fromPlayerId: debtIncurredEv.playerId,
+              toPlayerId: debtIncurredEv.creditorId,
+              amount: debtIncurredEv.amount,
+              houseLevel:
+                nextGame.pendingDebt?.tileId !== null &&
+                nextGame.pendingDebt?.tileId !== undefined
+                  ? (nextGame.houses[nextGame.pendingDebt.tileId] ?? 0)
+                  : 0,
+              isHeavy: true,
+            }
+          : null
 
     const nextCurrentPlayer = nextGame.players[nextGame.currentPlayerIndex]
     const canKeepTradeModalOpen =
@@ -826,8 +970,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         : curr.drawnCardPopup,
       activeBanner: bannerData ? { id: ++bannerCounter, ...bannerData } : curr.activeBanner,
       cashPopups: newPopups.length > 0 ? [...curr.cashPopups, ...newPopups] : curr.cashPopups,
+      rentImpact: nextRentImpact ?? curr.rentImpact,
       playerEmotes: nextEmotes,
     }))
+
+    if (nextRentImpact) {
+      const impactId = nextRentImpact.id
+      setTimeout(() => {
+        set((curr) => (curr.rentImpact?.id === impactId ? { rentImpact: null } : curr))
+      }, 2600)
+    }
 
     if (get().pathTrailTileIds.length > 0) {
       setTimeout(() => {
@@ -1090,6 +1242,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     pathTrailTileIds: [],
     activeBanner: null,
     cashPopups: [],
+    rentImpact: null,
     playerEmotes: {},
     sessionToken: 1,
 
@@ -1147,6 +1300,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeDiceSim: null,
         pathTrailTileIds: [],
         cashPopups: [],
+        rentImpact: null,
         playerEmotes: {},
         activeBanner: {
           id: ++bannerCounter,
@@ -1184,6 +1338,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeDiceSim: null,
         pathTrailTileIds: [],
         cashPopups: [],
+        rentImpact: null,
         playerEmotes: {},
         sessionToken: state.sessionToken + 1,
       }))

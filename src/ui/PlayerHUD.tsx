@@ -23,6 +23,7 @@ export function PlayerHUD() {
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const cashPopups = useGameStore((s) => s.cashPopups)
+  const rentImpact = useGameStore((s) => s.rentImpact)
   const playerEmotes = useGameStore((s) => s.playerEmotes)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
 
@@ -43,6 +44,8 @@ export function PlayerHUD() {
           phase === 'awaiting_debt_settlement' && pendingDebt?.playerId === player.id
         const isCriticalCash = !player.bankrupt && (isInDebt || player.cash <= 150)
         const isLowCash = !player.bankrupt && !isCriticalCash && player.cash <= 300
+        const isImpactReceiver = Boolean(rentImpact && rentImpact.toPlayerId === player.id)
+        const isImpactPayer = Boolean(rentImpact && rentImpact.fromPlayerId === player.id)
 
         return (
           <div key={player.id} className="relative">
@@ -57,9 +60,13 @@ export function PlayerHUD() {
                 className={`relative flex items-center gap-2.5 rounded-2xl px-3 py-2 transition-all duration-200 ${
                   player.bankrupt
                     ? 'opacity-50 grayscale'
-                    : isTurn
-                      ? 'scale-105'
-                      : ''
+                    : isImpactReceiver
+                      ? 'scale-105 ring-3 ring-emerald-400 shadow-[0_0_22px_rgba(52,211,153,0.75)]'
+                      : isImpactPayer
+                        ? 'ring-3 ring-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
+                        : isTurn
+                          ? 'scale-105'
+                          : ''
                 }`}
               >
                 {/* Avatar with circular animated active turn timer ring */}
@@ -243,22 +250,27 @@ export function PlayerHUD() {
             {/* Floating Cash Delta Popups (+$200 / -$85) */}
             <div className="pointer-events-none absolute -top-2 right-2 z-30 flex flex-col items-end">
               <AnimatePresence>
-                {popups.map((pop) => (
-                  <motion.div
-                    key={pop.id}
-                    initial={{ opacity: 0, y: 6, scale: 0.7 }}
-                    animate={{ opacity: 1, y: -18, scale: 1.05 }}
-                    exit={{ opacity: 0, y: -34, scale: 0.9 }}
-                    transition={{ duration: 0.85, ease: 'easeOut' }}
-                    className={`rounded-full border px-2 py-0.5 font-display text-xs font-extrabold shadow-lg ${
-                      pop.delta >= 0
-                        ? 'border-emerald-200 bg-emerald-500 text-white'
-                        : 'border-rose-200 bg-rose-600 text-white'
-                    }`}
-                  >
-                    {pop.delta >= 0 ? `+$${pop.delta}` : `-$${Math.abs(pop.delta)}`}
-                  </motion.div>
-                ))}
+                {popups.map((pop) => {
+                  const isBig = Math.abs(pop.delta) >= 150
+                  return (
+                    <motion.div
+                      key={pop.id}
+                      initial={{ opacity: 0, y: 6, scale: 0.7 }}
+                      animate={{ opacity: 1, y: -20, scale: isBig ? 1.18 : 1.05 }}
+                      exit={{ opacity: 0, y: -38, scale: 0.9 }}
+                      transition={{ duration: 0.9, ease: 'easeOut' }}
+                      className={`rounded-full border font-display shadow-lg ${
+                        isBig ? 'px-3 py-1 text-sm font-black' : 'px-2 py-0.5 text-xs font-extrabold'
+                      } ${
+                        pop.delta >= 0
+                          ? 'border-emerald-200 bg-emerald-500 text-white'
+                          : 'border-rose-200 bg-rose-600 text-white'
+                      }`}
+                    >
+                      {pop.delta >= 0 ? `+$${pop.delta}` : `-$${Math.abs(pop.delta)}`}
+                    </motion.div>
+                  )
+                })}
               </AnimatePresence>
             </div>
 

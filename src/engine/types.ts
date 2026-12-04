@@ -73,6 +73,15 @@ export type CardEffect =
   | { kind: 'swap_position' }
   | { kind: 'free_unmortgage'; fallbackCash: number }
   | { kind: 'rent_boost' }
+  | { kind: 'force_mortgage' }
+  | { kind: 'steal_pot_percent'; percent: number; fallbackCash: number }
+  | {
+      kind: 'cash_per_property'
+      amountPerProperty: number
+      maxAmount: number
+      fallbackCash: number
+    }
+  | { kind: 'pay_all_players'; amountPerPlayer: number }
 
 export interface GameCard {
   id: string
@@ -125,6 +134,7 @@ export type CardTargetKind =
   | 'swap_property'
   | 'free_upgrade'
   | 'swap_position'
+  | 'force_mortgage'
 
 export interface PendingCardAction {
   kind: CardTargetKind
@@ -142,6 +152,7 @@ export interface PendingDebt {
   taxTileId: number | null
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
   jailReleaseDiceTotal?: number
+  payAllPerPlayer?: number
 }
 
 export interface OrderRollEntry {
@@ -541,6 +552,13 @@ export type GameEvent =
   | {
       type: 'RENT_BOOST_ACTIVATED'
       playerId: string
+      cardTitle: string
+    }
+  | {
+      type: 'PROPERTY_FORCED_MORTGAGED'
+      playerId: string
+      ownerId: string
+      tileId: number
       cardTitle: string
     }
   | {

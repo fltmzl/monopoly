@@ -2,9 +2,9 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
-import { BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
+import { BOARD_SIZE, BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
 import type { AsianCountryCode, Tile } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import { useGameStore, type RentImpact } from '../store/gameStore'
 import { BOARD_INNER_HALF, BOARD_OUTER_HALF, TILE_TRANSFORMS } from './boardLayout'
 import { CenterPotMoney3D } from './CenterPotMoney3D'
 import {
@@ -615,18 +615,138 @@ function ModernTowerHotelModel({ ownerColor }: { ownerColor: string }) {
   )
 }
 
+const COIN_BURST_DIRS = Array.from({ length: 10 }, (_, idx) => {
+  const angle = (idx / 10) * Math.PI * 2 + (idx % 2) * 0.22
+  return {
+    dx: Math.cos(angle) * (0.45 + (idx % 3) * 0.16),
+    dz: Math.sin(angle) * (0.45 + (idx % 3) * 0.16),
+    peakY: 0.95 + (idx % 3) * 0.28,
+    spin: (idx % 2 === 0 ? 1 : -1) * (8 + idx),
+  }
+})
+
+function RentImpact3DFX({
+  impact,
+  accentColor,
+}: {
+  impact: RentImpact
+  accentColor: string
+}) {
+  const elapsedRef = useRef(0)
+  const ringRef = useRef<THREE.Mesh>(null)
+  const textGroupRef = useRef<THREE.Group>(null)
+  const coinsGroupRef = useRef<THREE.Group>(null)
+
+  useEffect(() => {
+    elapsedRef.current = 0
+  }, [impact.id])
+
+  useFrame((state, delta) => {
+    elapsedRef.current += delta
+    const t = elapsedRef.current
+
+    // Expanding shockwave ring (0 -> 1.2s)
+    const ring = ringRef.current
+    if (ring) {
+      const p = Math.min(1, t / 1.1)
+      const s = 0.4 + p * (impact.isHeavy ? 2.1 : 1.55)
+      ring.scale.set(s, s, 1)
+      const mat = ring.material as THREE.MeshBasicMaterial
+      mat.opacity = Math.max(0, (1 - p) * 0.85)
+    }
+
+    // Golden coin fountain burst (0 -> 1.35s)
+    const coins = coinsGroupRef.current
+    if (coins) {
+      const p = Math.min(1, t / 1.35)
+      coins.visible = p < 1
+      coins.children.forEach((child, idx) => {
+        const spec = COIN_BURST_DIRS[idx]
+        if (!spec) return
+        const arc = Math.sin(p * Math.PI)
+        child.position.set(
+          spec.dx * p,
+          0.25 + arc * spec.peakY,
+          spec.dz * p,
+        )
+        child.rotation.y = t * spec.spin
+        child.rotation.x = t * 5
+        const cs = p < 0.85 ? 1 : Math.max(0, (1 - p) / 0.15)
+        child.scale.setScalar(cs)
+      })
+    }
+
+    // Rising camera-facing floating rent text (-$X)
+    const tg = textGroupRef.current
+    if (tg) {
+      const p = Math.min(1, t / 2.2)
+      tg.visible = p < 1
+      tg.position.y = (impact.houseLevel >= 5 ? 1.15 : 0.78) + p * 0.95
+      tg.quaternion.copy(state.camera.quaternion)
+      const scalePop = t < 0.18 ? 0.5 + (t / 0.18) * 0.7 : Math.max(0.85, 1.2 - (t - 0.18) * 0.2)
+      tg.scale.setScalar(p > 0.85 ? scalePop * Math.max(0, (1 - p) / 0.15) : scalePop)
+    }
+  })
+
+  return (
+    <group position={[0, 0.1, 0]}>
+      <mesh ref={ringRef} position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.38, 0.54, 32]} />
+        <meshBasicMaterial
+          color={impact.isHeavy ? '#f43f5e' : accentColor}
+          transparent
+          opacity={0.85}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+
+      <group ref={coinsGroupRef}>
+        {COIN_BURST_DIRS.map((_, idx) => (
+          <mesh key={idx} castShadow>
+            <cylinderGeometry args={[0.075, 0.075, 0.024, 14]} />
+            <meshStandardMaterial
+              color="#facc15"
+              emissive="#f59e0b"
+              emissiveIntensity={0.45}
+              metalness={0.75}
+              roughness={0.2}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      <group ref={textGroupRef} position={[0, 0.9, 0]}>
+        <Text
+          font={GAME_FONT_URL}
+          fontSize={impact.isHeavy ? 0.36 : 0.28}
+          color={impact.isHeavy ? '#fb7185' : '#fde047'}
+          outlineWidth={0.028}
+          outlineColor="#0f172a"
+          anchorX="center"
+          anchorY="middle"
+        >
+          {`-$${impact.amount.toLocaleString()}`}
+        </Text>
+      </group>
+    </group>
+  )
+}
+
 function PropertyBuildings3D({
   position,
   scale = 1,
   level,
   ownerColor,
   countryCode,
+  bounceNonce = 0,
 }: {
   position: [number, number, number]
   scale?: number
   level: number
   ownerColor: string
   countryCode?: AsianCountryCode
+  bounceNonce?: number
 }) {
   if (level <= 0) return null
 
@@ -634,7 +754,7 @@ function PropertyBuildings3D({
     const region = getHotelRegion(countryCode)
     return (
       <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
-        <PopScaleGroup position={[0, 0, 0]} triggerKey={`hotel-${region}`}>
+        <PopScaleGroup position={[0, 0, 0]} triggerKey={`hotel-${region}-${bounceNonce}`}>
           {region === 'east_asia' ? (
             <PagodaHotelModel ownerColor={ownerColor} />
           ) : region === 'modern_hub' ? (
@@ -655,7 +775,7 @@ function PropertyBuildings3D({
       {offsets.map((x, idx) => {
         const spec = HOUSE_STAGE_SPECS[idx] ?? HOUSE_STAGE_SPECS[0]
         return (
-          <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-${idx}`}>
+          <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-${idx}-${bounceNonce}`}>
             {/* Stone plinth */}
             <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
               <boxGeometry args={[spec.width + 0.018, 0.024, spec.depth + 0.018]} />
@@ -706,6 +826,8 @@ interface TileMeshProps {
   isMonopolyComplete?: boolean
   isCurrentLanding?: boolean
   isInPathTrail?: boolean
+  isDangerZone?: boolean
+  activeRentImpact?: RentImpact | null
   showBuyFirstBadge?: boolean
   isSelected: boolean
   onSelect: (tileId: number) => void
@@ -720,6 +842,8 @@ const TileMesh = memo(function TileMesh({
   isMonopolyComplete = false,
   isCurrentLanding = false,
   isInPathTrail = false,
+  isDangerZone = false,
+  activeRentImpact = null,
   showBuyFirstBadge = false,
   isSelected,
   onSelect,
@@ -759,18 +883,37 @@ const TileMesh = memo(function TileMesh({
   const darkTextOnYellow = tile.group === 'yellow'
 
   const highlightTex = useMemo(() => {
+    if (activeRentImpact) return getTileHighlightTexture('#f43f5e', 0.35)
     if (isSelected) return getTileHighlightTexture('#fde047', 0.16)
     if (hovered) return getTileHighlightTexture('#ffffff', 0.12)
     if (isInPathTrail) return getTileHighlightTexture('#22d3ee', 0.22)
+    if (isDangerZone) return getTileHighlightTexture('#fb7185', 0.22)
     if (isCurrentLanding) return getTileHighlightTexture('#38bdf8', 0.12)
     if (isMonopolyComplete) return getTileHighlightTexture('#facc15', 0.06)
     return null
-  }, [isSelected, hovered, isInPathTrail, isCurrentLanding, isMonopolyComplete])
+  }, [
+    activeRentImpact,
+    isSelected,
+    hovered,
+    isInPathTrail,
+    isDangerZone,
+    isCurrentLanding,
+    isMonopolyComplete,
+  ])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const g = liftGroupRef.current
     if (g) {
-      const targetY = hovered ? 0.095 : isSelected ? 0.055 : isInPathTrail ? 0.035 : 0
+      const impactBump = activeRentImpact ? Math.sin(state.clock.elapsedTime * 16) * 0.025 + 0.04 : 0
+      const targetY = hovered
+        ? 0.095
+        : activeRentImpact
+          ? impactBump
+          : isSelected
+            ? 0.055
+            : isInPathTrail
+              ? 0.035
+              : 0
       g.position.y = THREE.MathUtils.lerp(g.position.y, targetY, Math.min(1, delta * 14))
     }
     const fg = flagGroupRef.current
@@ -854,7 +997,13 @@ const TileMesh = memo(function TileMesh({
           level={houseLevel}
           ownerColor={ownerColor}
           countryCode={tile.countryCode}
+          bounceNonce={activeRentImpact?.id ?? 0}
         />
+      )}
+
+      {/* 3D Rent Impact Shockwave, Coin Burst & Floating Cost Text */}
+      {activeRentImpact && (
+        <RentImpact3DFX impact={activeRentImpact} accentColor={ownerColor ?? '#facc15'} />
       )}
 
       {/* Entire tile elevates together smoothly on hover/select/path */}
@@ -1063,10 +1212,12 @@ export const Board3D = memo(function Board3D() {
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
+  const phase = useGameStore((s) => s.game.phase)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const visualPositions = useGameStore((s) => s.visualPositions)
   const pathTrailTileIds = useGameStore((s) => s.pathTrailTileIds)
+  const rentImpact = useGameStore((s) => s.rentImpact)
   const selectedTileId = useGameStore((s) => s.selectedTileId)
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
   const setHoveredTileId = useGameStore((s) => s.setHoveredTileId)
@@ -1107,6 +1258,24 @@ export const Board3D = memo(function Board3D() {
   const currentLandingTileId = currentPlayer
     ? (visualPositions[currentPlayer.id] ?? currentPlayer.position)
     : null
+
+  const dangerZoneTileIds = useMemo(() => {
+    const danger = new Set<number>()
+    if (phase !== 'awaiting_roll' || !currentPlayer || currentPlayer.inJail) {
+      return danger
+    }
+    for (let step = 2; step <= 12; step += 1) {
+      const tid = (currentPlayer.position + step) % BOARD_SIZE
+      const ownerId = owners[tid]
+      if (!ownerId || ownerId === currentPlayer.id || mortgaged[tid]) continue
+      const owner = players.find((p) => p.id === ownerId)
+      if (!owner || owner.bankrupt) continue
+      if ((houses[tid] ?? 0) > 0) {
+        danger.add(tid)
+      }
+    }
+    return danger
+  }, [phase, currentPlayer, owners, players, houses, mortgaged])
 
   const railThickness = 0.36
   const railHeight = 0.405
@@ -1190,6 +1359,8 @@ export const Board3D = memo(function Board3D() {
             isMonopolyComplete={monopolyTileIds.has(tile.id)}
             isCurrentLanding={currentLandingTileId === tile.id}
             isInPathTrail={pathTrailSet.has(tile.id)}
+            isDangerZone={dangerZoneTileIds.has(tile.id)}
+            activeRentImpact={rentImpact && rentImpact.tileId === tile.id ? rentImpact : null}
             showBuyFirstBadge={Boolean(tile.isCountryHub && countryBuyFirst)}
             isSelected={selectedTileId === tile.id}
             onSelect={setSelectedTileId}

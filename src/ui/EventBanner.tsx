@@ -15,7 +15,7 @@ export function EventBanner() {
 
   useEffect(() => {
     if (!activeBanner) return
-    const timer = setTimeout(() => clearBanner(), 2500)
+    const timer = setTimeout(() => clearBanner(), activeBanner.durationMs ?? 2500)
     return () => clearTimeout(timer)
   }, [activeBanner, clearBanner])
 
@@ -26,10 +26,18 @@ export function EventBanner() {
           <motion.div
             key={activeBanner.id}
             initial={{ opacity: 0, y: -24, scale: 0.85 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            animate={
+              activeBanner.emphasis
+                ? activeBanner.tone === 'red'
+                  ? { opacity: 1, y: 0, scale: 1.04, x: [0, -6, 6, -4, 4, 0] }
+                  : { opacity: 1, y: 0, scale: [0.85, 1.09, 1.03] }
+                : { opacity: 1, y: 0, scale: 1 }
+            }
             exit={{ opacity: 0, y: -16, scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className={`rounded-2xl border-2 border-b-[5px] bg-gradient-to-b px-5 py-2 text-center shadow-2xl ${TONE_STYLES[activeBanner.tone]}`}
+            className={`rounded-2xl border-2 border-b-[5px] bg-gradient-to-b px-5 py-2 text-center shadow-2xl ${
+              TONE_STYLES[activeBanner.tone]
+            } ${activeBanner.emphasis ? 'ring-4 ring-white/45' : ''}`}
           >
             <div
               className={`font-display text-base font-extrabold tracking-wide uppercase sm:text-lg ${

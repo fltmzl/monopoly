@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHANCE_CARDS,
+  COMMUNITY_CHEST_CARDS,
   GO_SALARY,
   PLAYER_COLORS,
   STARTING_CASH,
@@ -1116,5 +1118,86 @@ describe('Monopoly Fase 1 Engine', () => {
     const usedAngel = gameReducer(onRent.state, { type: 'USE_ANGEL_CARD', playerId: 'p1' })
     expect(usedAngel.state.players[0].angelCards).toBe(0)
     expect(usedAngel.state.chanceOrder).toEqual([5, 10])
+  })
+
+  it('has 40 unique Undian cards and 40 unique Paspor Traveling cards, and resolves new comeback mechanics', () => {
+    expect(CHANCE_CARDS).toHaveLength(40)
+    expect(COMMUNITY_CHEST_CARDS).toHaveLength(40)
+    const allIds = [...CHANCE_CARDS, ...COMMUNITY_CHEST_CARDS].map((c) => c.id)
+    expect(new Set(allIds).size).toBe(80)
+
+    const sabotageIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-sabotage-mortgage')
+    const stealPotIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-steal-pot')
+    const subsidyIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-subsidy-prop')
+    const treatIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-treat-all')
+
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    const setup = {
+      ...initial,
+      freeParkingPot: 400,
+      chanceOrder: [sabotageIdx, stealPotIdx, subsidyIdx, treatIdx],
+      chanceCursor: 0,
+      owners: { 1: 'p1', 3: 'p1', 39: 'p2' },
+      players: initial.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 3, cash: 500 } : { ...p, cash: 500 },
+      ),
+    }
+
+    // 1. Sabotase Gadai forces opponent tile #39 into mortgage ($0 rent)
+    const drewSabotage = gameReducer(setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // lands on tile 7
+    })
+    expect(drewSabotage.state.phase).toBe('awaiting_card_target')
+    expect(drewSabotage.state.pendingCardAction?.kind).toBe('force_mortgage')
+    const sabotaged = gameReducer(drewSabotage.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 39,
+    })
+    expect(sabotaged.state.mortgaged[39]).toBe(true)
+    expect(sabotaged.events.some((e) => e.type === 'PROPERTY_FORCED_MORTGAGED')).toBe(true)
+
+    // 2. Steal 50% of pot ($400 -> $200 taken, $200 remaining)
+    const beforeSteal = {
+      ...sabotaged.state,
+      phase: 'awaiting_roll' as const,
+      players: sabotaged.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const stole = gameReducer(beforeSteal, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(stole.state.freeParkingPot).toBe(200)
+    expect(stole.state.players[0].cash).toBe(700)
+
+    // 3. Subsidy per property ($35 * 2 owned tiles = +$70 -> $770)
+    const beforeSub = {
+      ...stole.state,
+      phase: 'awaiting_roll' as const,
+      players: stole.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const subsidized = gameReducer(beforeSub, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(subsidized.state.players[0].cash).toBe(770)
+
+    // 4. Treat all opponents ($30 to p2 -> p1: $740, p2: $530)
+    const beforeTreat = {
+      ...subsidized.state,
+      phase: 'awaiting_roll' as const,
+      players: subsidized.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const treated = gameReducer(beforeTreat, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(treated.state.players[0].cash).toBe(740)
+    expect(treated.state.players[1].cash).toBe(530)
   })
 })

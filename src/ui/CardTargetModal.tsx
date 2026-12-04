@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
   Building2,
+  Landmark,
   Maximize2,
   Minimize2,
   Navigation,
@@ -95,6 +96,21 @@ export function CardTargetModal() {
     return game.players.filter((p) => !p.bankrupt && p.id !== cardPlayer.id && !p.inJail)
   }, [cardPlayer, game.players])
 
+  const oppMortgageableTiles = useMemo(() => {
+    if (!cardPlayer) return []
+    return BOARD_TILES.filter((t) => {
+      const ownerId = game.owners[t.id]
+      const owner = game.players.find((p) => p.id === ownerId)
+      if (!owner || owner.bankrupt || owner.id === cardPlayer.id || game.mortgaged[t.id]) {
+        return false
+      }
+      if (t.group) {
+        return !BOARD_TILES.some((gt) => gt.group === t.group && (game.houses[gt.id] ?? 0) > 0)
+      }
+      return (game.houses[t.id] ?? 0) === 0
+    })
+  }, [cardPlayer, game.owners, game.players, game.mortgaged, game.houses])
+
   useEffect(() => {
     if (!showCardTarget || !pendingCard) {
       setSelectedSourceTileId(null)
@@ -111,6 +127,8 @@ export function CardTargetModal() {
       setSelectedTargetTileId(myUpgradeableTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'swap_position') {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
+    } else if (pendingCard.kind === 'force_mortgage') {
+      setSelectedTargetTileId(oppMortgageableTiles[0]?.id ?? null)
     }
   }, [
     showCardTarget,
@@ -119,6 +137,7 @@ export function CardTargetModal() {
     myNonHotelTiles,
     myUpgradeableTiles,
     swappableOpponents,
+    oppMortgageableTiles,
   ])
 
   useEffect(() => {
@@ -291,6 +310,8 @@ export function CardTargetModal() {
       <ArrowLeftRight className="h-5 w-5" />
     ) : pendingCard.kind === 'free_upgrade' ? (
       <Building2 className="h-5 w-5" />
+    ) : pendingCard.kind === 'force_mortgage' ? (
+      <Landmark className="h-5 w-5" />
     ) : (
       <Navigation className="h-5 w-5" />
     )
@@ -301,6 +322,7 @@ export function CardTargetModal() {
       selectedSourceTileId !== null &&
       selectedTargetTileId !== null) ||
     (pendingCard.kind === 'free_upgrade' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'force_mortgage' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'swap_position' && selectedTargetPlayerId !== null)
 
   if (minimized) {
@@ -376,7 +398,9 @@ export function CardTargetModal() {
                     ? 'Pilih 1 propertimu dan 1 properti lawan untuk ditukar kepemilikannya:'
                     : pendingCard.kind === 'free_upgrade'
                       ? 'Pilih 1 properti milikmu untuk dibangun +1 Rumah/Hotel secara gratis:'
-                      : 'Pilih pemain untuk bertukar posisi petak di papan:'}
+                      : pendingCard.kind === 'force_mortgage'
+                        ? 'Pilih 1 properti tak berumah milik lawan untuk dipaksa tergadai (sewa jadi $0):'
+                        : 'Pilih pemain untuk bertukar posisi petak di papan:'}
               </p>
             </div>
           </div>
@@ -560,6 +584,38 @@ export function CardTargetModal() {
                   </span>
                   <span className="text-[11px] text-sky-200">
                     Posisi: {oppTile.shortName} • ${opp.cash.toLocaleString()}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'force_mortgage' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {oppMortgageableTiles.map((tile) => {
+              const owner = game.players.find((p) => p.id === game.owners[tile.id])
+              const selected = selectedTargetTileId === tile.id
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => setSelectedTargetTileId(tile.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-rose-300 bg-rose-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-sm border border-white/50"
+                      style={{ backgroundColor: getTileColor(tile) }}
+                    />
+                    <span className="truncate">{tile.name}</span>
+                  </span>
+                  <span className="shrink-0 text-[11px]" style={{ color: owner?.color }}>
+                    {owner?.name}
                   </span>
                 </button>
               )

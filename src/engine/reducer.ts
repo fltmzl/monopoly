@@ -1827,11 +1827,141 @@ function resolveTileLanding(
       }
     }
 
+    if (effect.kind === 'steal_pot_percent') {
+      const potTake =
+        state.freeParkingPot > 0
+          ? Math.max(20, Math.round((state.freeParkingPot * effect.percent) / 100))
+          : 0
+      const payout = potTake > 0 ? Math.min(state.freeParkingPot, potTake) : effect.fallbackCash
+      const nextPot = potTake > 0 ? state.freeParkingPot - payout : state.freeParkingPot
+      const players = state.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + payout } : p,
+      )
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: payout,
+        reason: card.title,
+      })
+      return {
+        state: {
+          ...state,
+          players,
+          freeParkingPot: nextPot,
+          phase: fallbackPhase,
+          logs: appendLog(
+            state.logs,
+            potTake > 0
+              ? `${card.title}: ${player.name} menarik $${payout} dari Pot Tengah!`
+              : `${card.title}: Pot Tengah kosong, ${player.name} menerima bonus $${payout}!`,
+          ),
+        },
+        events,
+      }
+    }
+
+    if (effect.kind === 'cash_per_property') {
+      const ownedCount = Object.values(state.owners).filter((o) => o === playerId).length
+      const payout =
+        ownedCount > 0
+          ? Math.min(effect.maxAmount, ownedCount * effect.amountPerProperty)
+          : effect.fallbackCash
+      const players = state.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + payout } : p,
+      )
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: payout,
+        reason: card.title,
+      })
+      return {
+        state: {
+          ...state,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            state.logs,
+            ownedCount > 0
+              ? `${card.title}: ${player.name} menerima $${payout} (${ownedCount} properti).`
+              : `${card.title}: ${player.name} menerima dana awal $${payout}.`,
+          ),
+        },
+        events,
+      }
+    }
+
+    if (effect.kind === 'pay_all_players') {
+      const recipients = state.players.filter((p) => !p.bankrupt && p.id !== playerId)
+      const totalDue = recipients.length * effect.amountPerPlayer
+      if (totalDue === 0) {
+        return { state: { ...state, phase: fallbackPhase }, events }
+      }
+      if (player.cash >= totalDue) {
+        const players = state.players.map((p) => {
+          if (p.id === playerId) return { ...p, cash: p.cash - totalDue }
+          if (!p.bankrupt) return { ...p, cash: p.cash + effect.amountPerPlayer }
+          return p
+        })
+        events.push({
+          type: 'CASH_ADJUSTED',
+          playerId,
+          delta: -totalDue,
+          reason: card.title,
+        })
+        return {
+          state: {
+            ...state,
+            players,
+            phase: fallbackPhase,
+            logs: appendLog(
+              state.logs,
+              `${card.title}: ${player.name} mentraktir $${effect.amountPerPlayer} ke setiap pemain lain (total $${totalDue}).`,
+            ),
+          },
+          events,
+        }
+      }
+
+      const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+        fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+      const pendingDebt: PendingDebt = {
+        playerId,
+        amount: totalDue,
+        creditorId: null,
+        reasonLabel: `${card.title} ($${effect.amountPerPlayer}/pemain)`,
+        tileId: landedTile.id,
+        taxTileId: null,
+        nextPhaseAfter,
+        payAllPerPlayer: effect.amountPerPlayer,
+      }
+      events.push({
+        type: 'DEBT_INCURRED',
+        playerId,
+        amount: totalDue,
+        creditorId: null,
+        reasonLabel: pendingDebt.reasonLabel,
+      })
+      return {
+        state: {
+          ...state,
+          phase: 'awaiting_debt_settlement',
+          pendingDebt,
+          logs: appendLog(
+            state.logs,
+            `${player.name} harus membayar $${totalDue} (${card.title}). Jual aset, trade, atau nyatakan bangkrut!`,
+          ),
+        },
+        events,
+      }
+    }
+
     if (
       effect.kind === 'forced_takeover' ||
       effect.kind === 'swap_property' ||
       effect.kind === 'free_upgrade' ||
-      effect.kind === 'swap_position'
+      effect.kind === 'swap_position' ||
+      effect.kind === 'force_mortgage'
     ) {
       const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
         fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
@@ -1863,6 +1993,17 @@ function resolveTileLanding(
       const swappableOpponents = state.players.filter(
         (p) => !p.bankrupt && p.id !== playerId && !p.inJail,
       )
+      const oppMortgageableTiles = Object.entries(state.owners)
+        .filter(([tidStr, owner]) => {
+          const tid = Number(tidStr)
+          if (!activeOpponentIds.has(owner) || state.mortgaged[tid]) return false
+          const t = getTileById(tid)
+          if (t.group) {
+            return !getColorGroupTiles(t.group).some((gt) => (state.houses[gt.id] ?? 0) > 0)
+          }
+          return (state.houses[tid] ?? 0) === 0
+        })
+        .map(([tidStr]) => Number(tidStr))
 
       const hasValidTargets =
         (effect.kind === 'forced_takeover' && oppNonHotelTiles.length > 0) ||
@@ -1870,7 +2011,8 @@ function resolveTileLanding(
           myNonHotelTiles.length > 0 &&
           oppNonHotelTiles.length > 0) ||
         (effect.kind === 'free_upgrade' && myUpgradeableTiles.length > 0) ||
-        (effect.kind === 'swap_position' && swappableOpponents.length > 0)
+        (effect.kind === 'swap_position' && swappableOpponents.length > 0) ||
+        (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0)
 
       if (!hasValidTargets) {
         const consolation = 100
@@ -2888,6 +3030,34 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
     }
   }
 
+  if (debt.payAllPerPlayer !== undefined) {
+    const perOpp = debt.payAllPerPlayer
+    const players = state.players.map((p) => {
+      if (p.id === currentPlayer.id) return { ...p, cash: p.cash - debt.amount }
+      if (!p.bankrupt) return { ...p, cash: p.cash + perOpp }
+      return p
+    })
+    events.push({
+      type: 'CASH_ADJUSTED',
+      playerId: currentPlayer.id,
+      delta: -debt.amount,
+      reason: debt.reasonLabel,
+    })
+    return {
+      state: {
+        ...state,
+        players,
+        pendingDebt: null,
+        phase: debt.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `${currentPlayer.name} melunasi ${debt.reasonLabel} ($${debt.amount}).`,
+        ),
+      },
+      events,
+    }
+  }
+
   const players = state.players.map((p) =>
     p.id === currentPlayer.id ? { ...p, cash: p.cash - debt.amount } : p,
   )
@@ -3330,6 +3500,43 @@ function handleResolveCardTarget(
           tileId: tid,
           level: nextLevel,
           cost: 0,
+        },
+      ],
+    }
+  }
+
+  if (cardAct.kind === 'force_mortgage') {
+    const tid = action.targetTileId
+    if (tid === undefined) return { state, events: [] }
+    const ownerId = state.owners[tid]
+    const owner = state.players.find((p) => p.id === ownerId)
+    if (!owner || owner.id === currentPlayer.id || owner.bankrupt || state.mortgaged[tid]) {
+      return { state, events: [] }
+    }
+    const tile = getTileById(tid)
+    const hasBuildings = tile.group
+      ? getColorGroupTiles(tile.group).some((gt) => (state.houses[gt.id] ?? 0) > 0)
+      : (state.houses[tid] ?? 0) > 0
+    if (hasBuildings) return { state, events: [] }
+
+    return {
+      state: {
+        ...state,
+        mortgaged: { ...state.mortgaged, [tid]: true },
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `💣 ${cardAct.cardTitle}: ${currentPlayer.name} memaksa ${tile.name} milik ${owner.name} menjadi tergadai!`,
+        ),
+      },
+      events: [
+        {
+          type: 'PROPERTY_FORCED_MORTGAGED',
+          playerId: currentPlayer.id,
+          ownerId: owner.id,
+          tileId: tid,
+          cardTitle: cardAct.cardTitle,
         },
       ],
     }

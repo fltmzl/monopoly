@@ -322,6 +322,36 @@ export function decideBotAction(state: GameState): GameAction | null {
       }
       return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
     }
+
+    if (kind === 'force_mortgage') {
+      let bestTileId: number | null = null
+      let bestScore = -1
+      for (const [tidStr, ownerId] of Object.entries(state.owners)) {
+        const tid = Number(tidStr)
+        const owner = state.players.find((p) => p.id === ownerId)
+        if (!owner || owner.bankrupt || owner.id === currentPlayer.id || state.mortgaged[tid]) {
+          continue
+        }
+        const t = getTileById(tid)
+        const hasBuildings = t.group
+          ? BOARD_TILES.some((gt) => gt.group === t.group && (state.houses[gt.id] ?? 0) > 0)
+          : (state.houses[tid] ?? 0) > 0
+        if (hasBuildings) continue
+        const score = estimateTileStrategicValue(state, tid, owner.id)
+        if (score > bestScore) {
+          bestScore = score
+          bestTileId = tid
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
   }
 
   // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt

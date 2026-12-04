@@ -29,12 +29,14 @@ function CardPaperPattern() {
 function CardPhysicalArtwork({ card }: { card: GameCard }) {
   const kind = card.effect.kind
 
-  // 1. Gold Coins Cascade (cash gain / collect from all / tax leader / free unmortgage)
+  // 1. Gold Coins Cascade (cash gain / collect from all / tax leader / free unmortgage / pot / per-property bonus)
   if (
     (kind === 'cash' && card.effect.delta > 0) ||
     kind === 'collect_from_all' ||
     kind === 'tax_leader' ||
-    kind === 'free_unmortgage'
+    kind === 'free_unmortgage' ||
+    kind === 'steal_pot_percent' ||
+    kind === 'cash_per_property'
   ) {
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-sm">
@@ -105,20 +107,42 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
     )
   }
 
-  // 1c. Takeover / Swap / Upgrade / Festival Boost Comeback Icons
+  // 1c. Takeover / Swap / Upgrade / Festival Boost / Sabotage Comeback Icons
   if (
     kind === 'forced_takeover' ||
     kind === 'swap_property' ||
     kind === 'free_upgrade' ||
-    kind === 'rent_boost'
+    kind === 'rent_boost' ||
+    kind === 'force_mortgage'
   ) {
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-md">
         <rect x="44" y="42" width="58" height="74" rx="10" fill="#bae6fd" stroke="#0284c7" strokeWidth="3" transform="rotate(-10 73 79)" />
         <rect x="118" y="34" width="58" height="74" rx="10" fill="#fde68a" stroke="#d97706" strokeWidth="3" transform="rotate(10 147 71)" />
-        <circle cx="110" cy="78" r="24" fill={kind === 'forced_takeover' ? '#ef4444' : kind === 'free_upgrade' ? '#10b981' : '#f59e0b'} stroke="#ffffff" strokeWidth="3" />
+        <circle
+          cx="110"
+          cy="78"
+          r="24"
+          fill={
+            kind === 'forced_takeover' || kind === 'force_mortgage'
+              ? '#ef4444'
+              : kind === 'free_upgrade'
+                ? '#10b981'
+                : '#f59e0b'
+          }
+          stroke="#ffffff"
+          strokeWidth="3"
+        />
         <text x="110" y="86" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffffff">
-          {kind === 'forced_takeover' ? '⚡' : kind === 'free_upgrade' ? '+1' : kind === 'rent_boost' ? '2×' : '⇄'}
+          {kind === 'forced_takeover'
+            ? '⚡'
+            : kind === 'free_upgrade'
+              ? '+1'
+              : kind === 'rent_boost'
+                ? '2×'
+                : kind === 'force_mortgage'
+                  ? '💣'
+                  : '⇄'}
         </text>
       </svg>
     )

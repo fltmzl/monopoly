@@ -93,6 +93,8 @@ type SfxKey =
   | 'diceImpact'
   | 'coinGain'
   | 'coinLoss'
+  | 'cashRegister'
+  | 'heavyRentLoss'
   | 'buyProperty'
   | 'double'
   | 'win'
@@ -143,6 +145,15 @@ class SoundManager {
       coinLoss: makeHowl(0.32, [
         { freq: 340, endFreq: 210, start: 0, duration: 0.14, wave: 'sawtooth', volume: 0.18 },
         { freq: 220, endFreq: 145, start: 0.1, duration: 0.2, wave: 'triangle', volume: 0.24 },
+      ]),
+      cashRegister: makeHowl(0.42, [
+        { freq: 1174.66, start: 0, duration: 0.08, wave: 'triangle', volume: 0.28 },
+        { freq: 1567.98, start: 0.07, duration: 0.1, wave: 'sine', volume: 0.32 },
+        { freq: 2093.0, start: 0.16, duration: 0.24, wave: 'sine', volume: 0.34 },
+      ]),
+      heavyRentLoss: makeHowl(0.46, [
+        { freq: 240, endFreq: 130, start: 0, duration: 0.16, wave: 'sawtooth', volume: 0.24 },
+        { freq: 170, endFreq: 95, start: 0.13, duration: 0.28, wave: 'sawtooth', volume: 0.26 },
       ]),
       buyProperty: makeHowl(0.38, [
         { freq: 523.25, start: 0, duration: 0.1, wave: 'triangle', volume: 0.26 },
@@ -271,6 +282,14 @@ class SoundManager {
 
   playCoinLoss() {
     this.playKey('coinLoss')
+  }
+
+  playCashRegister() {
+    this.playKey('cashRegister')
+  }
+
+  playHeavyRentLoss() {
+    this.playKey('heavyRentLoss')
   }
 
   playBuyProperty() {
