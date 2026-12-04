@@ -673,6 +673,7 @@ function normalizeGameState(raw: GameState, fallbackConfig?: GameConfig): GameSt
     pendingDebt: raw.pendingDebt ?? null,
     pendingRent: raw.pendingRent ?? null,
     pendingCardAction: raw.pendingCardAction ?? null,
+    pendingDrawnCard: raw.pendingDrawnCard ?? null,
     rentBoostByPlayer: raw.rentBoostByPlayer ?? {},
     players: Array.isArray(raw.players)
       ? raw.players.map((p) => ({
@@ -967,7 +968,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
       drawnCardPopup: humanCardDrawn
         ? { card: humanCardDrawn.card, playerId: humanCardDrawn.playerId }
-        : curr.drawnCardPopup,
+        : nextGame.phase === 'awaiting_card_reveal'
+          ? curr.drawnCardPopup
+          : null,
       activeBanner: bannerData ? { id: ++bannerCounter, ...bannerData } : curr.activeBanner,
       cashPopups: newPopups.length > 0 ? [...curr.cashPopups, ...newPopups] : curr.cashPopups,
       rentImpact: nextRentImpact ?? curr.rentImpact,

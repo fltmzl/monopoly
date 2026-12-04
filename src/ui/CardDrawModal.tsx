@@ -237,8 +237,11 @@ export function CardDrawModal() {
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const dismissDrawnCard = useGameStore((s) => s.dismissDrawnCard)
   const players = useGameStore((s) => s.game.players)
+  const phase = useGameStore((s) => s.game.phase)
+  const pendingDrawnCard = useGameStore((s) => s.game.pendingDrawnCard)
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
+  const dispatchAction = useGameStore((s) => s.dispatchAction)
   const [isFlipped, setIsFlipped] = useState(false)
 
   const card = drawnCardPopup?.card ?? null
@@ -247,6 +250,18 @@ export function CardDrawModal() {
     : null
   const isMyCard = playMode !== 'online' || drawnCardPopup?.playerId === localPlayerId
   const isChance = card?.deck === 'chance'
+
+  const handleClose = () => {
+    dismissDrawnCard()
+    if (
+      isMyCard &&
+      drawnCardPopup &&
+      phase === 'awaiting_card_reveal' &&
+      pendingDrawnCard?.playerId === drawnCardPopup.playerId
+    ) {
+      void dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: drawnCardPopup.playerId })
+    }
+  }
 
   useEffect(() => {
     setIsFlipped(false)
@@ -257,7 +272,7 @@ export function CardDrawModal() {
       open={Boolean(card)}
       maxWidthClass="max-w-[335px] sm:max-w-[350px]"
       zIndexClass="z-50"
-      onBackdropClick={dismissDrawnCard}
+      onBackdropClick={handleClose}
     >
       {card && (
         <div className="w-full space-y-3">
@@ -351,7 +366,7 @@ export function CardDrawModal() {
             variant={isChance ? 'green' : 'gold'}
             size="lg"
             className="w-full"
-            onClick={dismissDrawnCard}
+            onClick={handleClose}
           >
             {isMyCard ? 'LANJUTKAN' : 'TUTUP'}
           </GameButton>

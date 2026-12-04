@@ -964,12 +964,14 @@ export class MonopolyRoom extends Room {
     const moveSteps = result.events
       .filter((e) => e.type === 'TOKEN_MOVED')
       .reduce((acc, e) => acc + Math.abs(e.steps), 0)
-    const waitMs =
+    const baseWait =
       action.type === 'ROLL_DICE'
         ? 1400 + moveSteps * 170
         : moveSteps > 0
           ? 900 + moveSteps * 170
           : 650
+    const waitMs =
+      result.state.phase === 'awaiting_card_reveal' ? Math.max(baseWait, 2400) : baseWait
     this.scheduleNextBotStep(waitMs)
   }
 

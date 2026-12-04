@@ -55,7 +55,7 @@ describe('Monopoly Fase 1 Engine', () => {
 
   it('grants extra roll on doubles and resets on end turn', () => {
     const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
-    // Roll 1 + 1 = 2 (Community Chest, no buy prompt -> directly awaiting_roll again)
+    // Roll 1 + 1 = 2 (Community Chest -> awaits card reveal first, then awaiting_roll again)
     const doubleRoll = gameReducer(initial, {
       type: 'ROLL_DICE',
       playerId: 'p1',
@@ -63,10 +63,16 @@ describe('Monopoly Fase 1 Engine', () => {
     })
 
     expect(doubleRoll.state.doublesCount).toBe(1)
-    expect(doubleRoll.state.phase).toBe('awaiting_roll')
+    expect(doubleRoll.state.phase).toBe('awaiting_card_reveal')
+
+    const afterCard = gameReducer(doubleRoll.state, {
+      type: 'APPLY_DRAWN_CARD',
+      playerId: 'p1',
+    })
+    expect(afterCard.state.phase).toBe('awaiting_roll')
 
     // Second roll non-double from tile 2: 1 + 2 = 3 -> tile 5 Reading RR ($200)
-    const secondRoll = gameReducer(doubleRoll.state, {
+    const secondRoll = gameReducer(afterCard.state, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 2],
@@ -326,7 +332,15 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 1],
     })
     expect(chestRoll.events.some((e) => e.type === 'CARD_DRAWN')).toBe(true)
-    expect(chestRoll.state.players[0].cash).toBe(STARTING_CASH + 200)
+    expect(chestRoll.state.phase).toBe('awaiting_card_reveal')
+    // Card effect is NOT applied until player closes/confirms the revealed card
+    expect(chestRoll.state.players[0].cash).toBe(STARTING_CASH)
+
+    const chestApplied = gameReducer(chestRoll.state, {
+      type: 'APPLY_DRAWN_CARD',
+      playerId: 'p1',
+    })
+    expect(chestApplied.state.players[0].cash).toBe(STARTING_CASH + 200)
 
     // Jail card escape
     const jailedWithCard = {
@@ -841,11 +855,15 @@ describe('Monopoly Fase 1 Engine', () => {
       players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
 
-    const drew = gameReducer(setup, {
+    const rollToCard = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3], // lands on tile 7
     })
+    expect(rollToCard.state.phase).toBe('awaiting_card_reveal')
+    expect(rollToCard.state.players[0].angelCards).toBe(0)
+
+    const drew = gameReducer(rollToCard.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(drew.state.players[0].angelCards).toBe(1)
     expect(drew.state.phase).toBe('awaiting_end_turn')
 
@@ -892,11 +910,12 @@ describe('Monopoly Fase 1 Engine', () => {
       houses: { 39: 5 }, // hotel on #39 cannot be taken over
       players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
-    const drewTakeover = gameReducer(takeoverSetup, {
+    const rollTakeover = gameReducer(takeoverSetup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const drewTakeover = gameReducer(rollTakeover.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(drewTakeover.state.phase).toBe('awaiting_card_target')
     expect(drewTakeover.state.pendingCardAction?.kind).toBe('forced_takeover')
 
@@ -928,11 +947,12 @@ describe('Monopoly Fase 1 Engine', () => {
         p.id === 'p1' ? { ...p, position: 3 } : { ...p, position: 35 },
       ),
     }
-    const drewFestival = gameReducer(festivalSetup, {
+    const rollFestival = gameReducer(festivalSetup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const drewFestival = gameReducer(rollFestival.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(drewFestival.state.rentBoostByPlayer.p1).toBe(true)
     const endP1 = gameReducer(drewFestival.state, { type: 'END_TURN', playerId: 'p1' })
 
@@ -964,12 +984,13 @@ describe('Monopoly Fase 1 Engine', () => {
       ),
     }
 
-    // p1 draws tax_leader -> takes 15% of p2's $2000 ($300)
-    const taxed = gameReducer(setup, {
+    // p1 draws tax_leader -> takes 15% of p2's $2000 ($300) after revealing card
+    const rollTaxed = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
-      forcedDice: [1, 1], // lands on tile 2, doubles -> awaiting_roll
+      forcedDice: [1, 1], // lands on tile 2, doubles -> awaiting_roll after card
     })
+    const taxed = gameReducer(rollTaxed.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(taxed.state.players[0].cash).toBe(500)
     expect(taxed.state.players[1].cash).toBe(1700)
 
@@ -978,11 +999,12 @@ describe('Monopoly Fase 1 Engine', () => {
       ...taxed.state,
       players: taxed.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 14 } : p)),
     }
-    const unmortgaged = gameReducer(beforeChest2, {
+    const rollChest2 = gameReducer(beforeChest2, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 2],
     })
+    const unmortgaged = gameReducer(rollChest2.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(unmortgaged.state.mortgaged[1]).toBeUndefined()
     expect(unmortgaged.state.players[0].cash).toBe(500)
 
@@ -992,11 +1014,12 @@ describe('Monopoly Fase 1 Engine', () => {
       phase: 'awaiting_roll' as const,
       players: unmortgaged.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 0 } : p)),
     }
-    const drewSwapProp = gameReducer(beforeChest3, {
+    const rollChest3 = gameReducer(beforeChest3, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 1],
     })
+    const drewSwapProp = gameReducer(rollChest3.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(drewSwapProp.state.phase).toBe('awaiting_card_target')
     expect(drewSwapProp.state.pendingCardAction?.kind).toBe('swap_property')
     const swappedProp = gameReducer(drewSwapProp.state, {
@@ -1014,11 +1037,12 @@ describe('Monopoly Fase 1 Engine', () => {
       phase: 'awaiting_roll' as const,
       players: swappedProp.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 14 } : p)),
     }
-    const drewSwapPos = gameReducer(beforeChest4, {
+    const rollChest4 = gameReducer(beforeChest4, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 2], // lands on tile 17
     })
+    const drewSwapPos = gameReducer(rollChest4.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(drewSwapPos.state.pendingCardAction?.kind).toBe('swap_position')
     const swappedPos = gameReducer(drewSwapPos.state, {
       type: 'RESOLVE_CARD_TARGET',
@@ -1040,13 +1064,14 @@ describe('Monopoly Fase 1 Engine', () => {
       players: initial.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
 
-    // 1. p1 draws top card (10 = Angel) -> removed from stack completely
-    const draw1 = gameReducer(setup, {
+    // 1. p1 draws top card (10 = Angel) -> removed from stack completely; applied after APPLY_DRAWN_CARD
+    const rollDraw1 = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3], // lands on tile 7
     })
-    expect(draw1.state.chanceOrder).toEqual([9, 5])
+    expect(rollDraw1.state.chanceOrder).toEqual([9, 5])
+    const draw1 = gameReducer(rollDraw1.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(draw1.state.players[0].angelCards).toBe(1)
     expect(draw1.state.players[0].heldAngelCards).toEqual([{ deck: 'chance', cardIndex: 10 }])
 
@@ -1057,12 +1082,13 @@ describe('Monopoly Fase 1 Engine', () => {
       ...end1.state,
       players: end1.state.players.map((p) => (p.id === 'p2' ? { ...p, position: 3 } : p)),
     }
-    const draw2 = gameReducer(p2BeforeChance, {
+    const rollDraw2 = gameReducer(p2BeforeChance, {
       type: 'ROLL_DICE',
       playerId: 'p2',
       forcedDice: [1, 3],
     })
-    expect(draw2.state.chanceOrder).toEqual([5])
+    expect(rollDraw2.state.chanceOrder).toEqual([5])
+    const draw2 = gameReducer(rollDraw2.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p2' })
     expect(draw2.state.players[1].jailCards).toBe(1)
     expect(draw2.state.players[1].angelCards).toBe(0)
 
@@ -1073,11 +1099,12 @@ describe('Monopoly Fase 1 Engine', () => {
       ...end2.state,
       players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
-    const draw3 = gameReducer(p1BeforeChance2, {
+    const rollDraw3 = gameReducer(p1BeforeChance2, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const draw3 = gameReducer(rollDraw3.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(draw3.state.chanceOrder).toEqual([5])
     const end3 = gameReducer(draw3.state, { type: 'END_TURN', playerId: 'p1' })
     const botRoll = gameReducer(end3.state, {
@@ -1144,10 +1171,14 @@ describe('Monopoly Fase 1 Engine', () => {
     }
 
     // 1. Sabotase Gadai forces opponent tile #39 into mortgage ($0 rent)
-    const drewSabotage = gameReducer(setup, {
+    const rollSabotage = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3], // lands on tile 7
+    })
+    const drewSabotage = gameReducer(rollSabotage.state, {
+      type: 'APPLY_DRAWN_CARD',
+      playerId: 'p1',
     })
     expect(drewSabotage.state.phase).toBe('awaiting_card_target')
     expect(drewSabotage.state.pendingCardAction?.kind).toBe('force_mortgage')
@@ -1165,11 +1196,12 @@ describe('Monopoly Fase 1 Engine', () => {
       phase: 'awaiting_roll' as const,
       players: sabotaged.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
-    const stole = gameReducer(beforeSteal, {
+    const rollSteal = gameReducer(beforeSteal, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const stole = gameReducer(rollSteal.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(stole.state.freeParkingPot).toBe(200)
     expect(stole.state.players[0].cash).toBe(700)
 
@@ -1179,11 +1211,12 @@ describe('Monopoly Fase 1 Engine', () => {
       phase: 'awaiting_roll' as const,
       players: stole.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
-    const subsidized = gameReducer(beforeSub, {
+    const rollSub = gameReducer(beforeSub, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const subsidized = gameReducer(rollSub.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(subsidized.state.players[0].cash).toBe(770)
 
     // 4. Treat all opponents ($30 to p2 -> p1: $740, p2: $530)
@@ -1192,11 +1225,12 @@ describe('Monopoly Fase 1 Engine', () => {
       phase: 'awaiting_roll' as const,
       players: subsidized.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
     }
-    const treated = gameReducer(beforeTreat, {
+    const rollTreat = gameReducer(beforeTreat, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
+    const treated = gameReducer(rollTreat.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
     expect(treated.state.players[0].cash).toBe(740)
     expect(treated.state.players[1].cash).toBe(530)
   })

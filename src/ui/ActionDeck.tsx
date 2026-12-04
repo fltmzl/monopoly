@@ -775,11 +775,13 @@ export function ActionDeck() {
                 ? 'Pilih aksi Transit Bebas...'
                 : game.phase === 'awaiting_auction'
                   ? 'Lelang sedang berlangsung...'
-                  : game.phase === 'awaiting_rent_decision'
-                    ? 'Pilih Bayar Sewa atau Kartu Angel...'
-                    : game.phase === 'awaiting_card_target'
-                      ? 'Pilih target aksi kartu...'
-                      : 'Pilih Beli atau Lewati...'}
+                  : game.phase === 'awaiting_card_reveal'
+                    ? 'Membuka kartu yang ditarik...'
+                    : game.phase === 'awaiting_rent_decision'
+                      ? 'Pilih Bayar Sewa atau Kartu Angel...'
+                      : game.phase === 'awaiting_card_target'
+                        ? 'Pilih target aksi kartu...'
+                        : 'Pilih Beli atau Lewati...'}
             </GamePanel>
           )}
         </div>

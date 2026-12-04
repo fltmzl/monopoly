@@ -22,6 +22,7 @@ import type {
   HeldDeckCard,
   PendingCardAction,
   PendingDebt,
+  PendingDrawnCard,
   PendingRent,
   Player,
   PlayerSetupConfig,
@@ -521,6 +522,7 @@ export function createInitialGameState(
     pendingDebt: null,
     pendingRent: null,
     pendingCardAction: null,
+    pendingDrawnCard: null,
     rentBoostByPlayer: {},
     chanceOrder: createDeckOrder(CHANCE_CARDS.length, shuffle),
     communityChestOrder: createDeckOrder(COMMUNITY_CHEST_CARDS.length, shuffle),
@@ -661,6 +663,8 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
       return handleResolveCardTarget(state, currentPlayer, action)
     case 'SKIP_CARD_ACTION':
       return handleSkipCardAction(state, currentPlayer)
+    case 'APPLY_DRAWN_CARD':
+      return handleApplyDrawnCard(state, currentPlayer)
     case 'END_TURN':
       return handleEndTurn(state, currentPlayer)
     default:
@@ -1544,608 +1548,26 @@ function resolveTileLanding(
         events,
       }
     }
-    state = {
-      ...drawn.state,
-      lastDrawnCard: { card, playerId },
-      logs: appendLog(drawn.state.logs, `${player.name} menarik kartu: "${card.title}"!`),
+    const pendingDrawnCard: PendingDrawnCard = {
+      card,
+      deck,
+      cardIndex: drawn.cardIndex,
+      playerId,
+      tileId: landedTile.id,
+      diceTotal,
+      allowDoubleRollAgain,
+      cardDepth,
     }
     events.push({ type: 'CARD_DRAWN', playerId, card })
-
-    const effect = card.effect
-    if (effect.kind === 'cash') {
-      if (effect.delta >= 0) {
-        const players = state.players.map((p) =>
-          p.id === playerId ? { ...p, cash: p.cash + effect.delta } : p,
-        )
-        events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.delta, reason: card.title })
-        return {
-          state: {
-            ...state,
-            players,
-            phase: fallbackPhase,
-            logs: appendLog(state.logs, `${player.name} menerima $${effect.delta} (${card.title}).`),
-          },
-          events,
-        }
-      }
-
-      const debitRes = applyBankDebitOrBankrupt(
-        state,
-        playerId,
-        Math.abs(effect.delta),
-        card.title,
-        null,
-        fallbackPhase,
-        events,
-      )
-      return {
-        state: finalizeTurnOrBankruptAdvance(
-          debitRes.state,
-          events,
-          state.currentPlayerIndex,
-          state.turnNumber,
-          debitRes.state.phase,
-          state.doublesCount,
-        ),
-        events,
-      }
-    }
-
-    if (effect.kind === 'collect_from_all') {
-      let totalCollected = 0
-      const players = state.players.map((p) => {
-        if (p.bankrupt || p.id === playerId) return p
-        const gift = Math.min(p.cash, effect.amountPerPlayer)
-        totalCollected += gift
-        return { ...p, cash: p.cash - gift }
-      })
-      const updatedPlayers = players.map((p) =>
-        p.id === playerId ? { ...p, cash: p.cash + totalCollected } : p,
-      )
-      if (totalCollected > 0) {
-        events.push({
-          type: 'CASH_ADJUSTED',
-          playerId,
-          delta: totalCollected,
-          reason: card.title,
-        })
-      }
-      return {
-        state: {
-          ...state,
-          players: updatedPlayers,
-          phase: fallbackPhase,
-          logs: appendLog(state.logs, `${player.name} mengumpulkan total $${totalCollected}!`),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'pay_per_building') {
-      let houseCount = 0
-      let hotelCount = 0
-      for (const [tidStr, owner] of Object.entries(state.owners)) {
-        if (owner !== playerId) continue
-        const lvl = state.houses[Number(tidStr)] ?? 0
-        if (lvl >= 5) hotelCount += 1
-        else if (lvl >= 1) houseCount += lvl
-      }
-      const totalDue = houseCount * effect.houseCost + hotelCount * effect.hotelCost
-      if (totalDue === 0) {
-        return {
-          state: {
-            ...state,
-            phase: fallbackPhase,
-            logs: appendLog(state.logs, `${player.name} belum punya bangunan, bebas biaya renovasi!`),
-          },
-          events,
-        }
-      }
-      const debitRes = applyBankDebitOrBankrupt(
-        state,
-        playerId,
-        totalDue,
-        `${card.title} (${houseCount} rumah, ${hotelCount} hotel)`,
-        null,
-        fallbackPhase,
-        events,
-      )
-      return {
-        state: finalizeTurnOrBankruptAdvance(
-          debitRes.state,
-          events,
-          state.currentPlayerIndex,
-          state.turnNumber,
-          debitRes.state.phase,
-          state.doublesCount,
-        ),
-        events,
-      }
-    }
-
-    if (effect.kind === 'get_out_of_jail_card') {
-      const players = state.players.map((p) =>
-        p.id === playerId
-          ? {
-              ...p,
-              jailCards: p.jailCards + 1,
-              heldJailCards: [
-                ...(p.heldJailCards ?? []),
-                { deck, cardIndex: drawn.cardIndex },
-              ],
-            }
-          : p,
-      )
-      return {
-        state: {
-          ...state,
-          players,
-          phase: fallbackPhase,
-          logs: appendLog(state.logs, `${player.name} menyimpan 1 Kartu Bebas Penjara!`),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'angel_card') {
-      const players = state.players.map((p) =>
-        p.id === playerId
-          ? {
-              ...p,
-              angelCards: (p.angelCards ?? 0) + 1,
-              heldAngelCards: [
-                ...(p.heldAngelCards ?? []),
-                { deck, cardIndex: drawn.cardIndex },
-              ],
-            }
-          : p,
-      )
-      return {
-        state: {
-          ...state,
-          players,
-          phase: fallbackPhase,
-          logs: appendLog(state.logs, `${player.name} menyimpan 1 Kartu Angel Pelindung!`),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'rent_boost') {
-      events.push({ type: 'RENT_BOOST_ACTIVATED', playerId, cardTitle: card.title })
-      return {
-        state: {
-          ...state,
-          rentBoostByPlayer: { ...state.rentBoostByPlayer, [playerId]: true },
-          phase: fallbackPhase,
-          logs: appendLog(
-            state.logs,
-            `${player.name} mengaktifkan ${card.title}: seluruh propertinya 2× sewa hingga giliran berikutnya!`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'tax_leader') {
-      const candidates = state.players.filter((p) => !p.bankrupt && p.id !== playerId && p.cash > 0)
-      if (candidates.length === 0) {
-        return {
-          state: {
-            ...state,
-            phase: fallbackPhase,
-            logs: appendLog(state.logs, `${player.name} menarik ${card.title}, namun belum ada lawan berdana.`),
-          },
-          events,
-        }
-      }
-      const leader = [...candidates].sort((a, b) => b.cash - a.cash)[0]
-      const rawCut = Math.round((leader.cash * effect.percent) / 100 / 5) * 5
-      const amount = Math.min(leader.cash, Math.max(effect.minAmount, rawCut))
-      const players = state.players.map((p) => {
-        if (p.id === leader.id) return { ...p, cash: p.cash - amount }
-        if (p.id === playerId) return { ...p, cash: p.cash + amount }
-        return p
-      })
-      events.push({
-        type: 'CASH_ADJUSTED',
-        playerId,
-        delta: amount,
-        reason: `${card.title} dari ${leader.name}`,
-      })
-      return {
-        state: {
-          ...state,
-          players,
-          phase: fallbackPhase,
-          logs: appendLog(
-            state.logs,
-            `${card.title}! ${leader.name} mentransfer $${amount} ke ${player.name}.`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'free_unmortgage') {
-      const mortgagedTileIds = Object.keys(state.mortgaged)
-        .map(Number)
-        .filter((tid) => state.mortgaged[tid] && state.owners[tid] === playerId)
-
-      if (mortgagedTileIds.length > 0) {
-        mortgagedTileIds.sort((a, b) => {
-          const ta = getTileById(a)
-          const tb = getTileById(b)
-          const va = ta.mortgageValue ?? Math.floor((ta.price ?? 0) / 2)
-          const vb = tb.mortgageValue ?? Math.floor((tb.price ?? 0) / 2)
-          return vb - va
-        })
-        const redeemedId = mortgagedTileIds[0]
-        const redeemedTile = getTileById(redeemedId)
-        const nextMortgaged = { ...state.mortgaged }
-        delete nextMortgaged[redeemedId]
-        events.push({
-          type: 'PROPERTY_UNMORTGAGED',
-          playerId,
-          tileId: redeemedId,
-          cost: 0,
-        })
-        return {
-          state: {
-            ...state,
-            mortgaged: nextMortgaged,
-            phase: fallbackPhase,
-            logs: appendLog(
-              state.logs,
-              `${card.title}: ${player.name} menebus gadai ${redeemedTile.name} GRATIS!`,
-            ),
-          },
-          events,
-        }
-      }
-
-      const players = state.players.map((p) =>
-        p.id === playerId ? { ...p, cash: p.cash + effect.fallbackCash } : p,
-      )
-      events.push({
-        type: 'CASH_ADJUSTED',
-        playerId,
-        delta: effect.fallbackCash,
-        reason: card.title,
-      })
-      return {
-        state: {
-          ...state,
-          players,
-          phase: fallbackPhase,
-          logs: appendLog(
-            state.logs,
-            `${card.title}: tidak ada gadai, ${player.name} mendapat bonus $${effect.fallbackCash}!`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'steal_pot_percent') {
-      const potTake =
-        state.freeParkingPot > 0
-          ? Math.max(20, Math.round((state.freeParkingPot * effect.percent) / 100))
-          : 0
-      const payout = potTake > 0 ? Math.min(state.freeParkingPot, potTake) : effect.fallbackCash
-      const nextPot = potTake > 0 ? state.freeParkingPot - payout : state.freeParkingPot
-      const players = state.players.map((p) =>
-        p.id === playerId ? { ...p, cash: p.cash + payout } : p,
-      )
-      events.push({
-        type: 'CASH_ADJUSTED',
-        playerId,
-        delta: payout,
-        reason: card.title,
-      })
-      return {
-        state: {
-          ...state,
-          players,
-          freeParkingPot: nextPot,
-          phase: fallbackPhase,
-          logs: appendLog(
-            state.logs,
-            potTake > 0
-              ? `${card.title}: ${player.name} menarik $${payout} dari Pot Tengah!`
-              : `${card.title}: Pot Tengah kosong, ${player.name} menerima bonus $${payout}!`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'cash_per_property') {
-      const ownedCount = Object.values(state.owners).filter((o) => o === playerId).length
-      const payout =
-        ownedCount > 0
-          ? Math.min(effect.maxAmount, ownedCount * effect.amountPerProperty)
-          : effect.fallbackCash
-      const players = state.players.map((p) =>
-        p.id === playerId ? { ...p, cash: p.cash + payout } : p,
-      )
-      events.push({
-        type: 'CASH_ADJUSTED',
-        playerId,
-        delta: payout,
-        reason: card.title,
-      })
-      return {
-        state: {
-          ...state,
-          players,
-          phase: fallbackPhase,
-          logs: appendLog(
-            state.logs,
-            ownedCount > 0
-              ? `${card.title}: ${player.name} menerima $${payout} (${ownedCount} properti).`
-              : `${card.title}: ${player.name} menerima dana awal $${payout}.`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'pay_all_players') {
-      const recipients = state.players.filter((p) => !p.bankrupt && p.id !== playerId)
-      const totalDue = recipients.length * effect.amountPerPlayer
-      if (totalDue === 0) {
-        return { state: { ...state, phase: fallbackPhase }, events }
-      }
-      if (player.cash >= totalDue) {
-        const players = state.players.map((p) => {
-          if (p.id === playerId) return { ...p, cash: p.cash - totalDue }
-          if (!p.bankrupt) return { ...p, cash: p.cash + effect.amountPerPlayer }
-          return p
-        })
-        events.push({
-          type: 'CASH_ADJUSTED',
-          playerId,
-          delta: -totalDue,
-          reason: card.title,
-        })
-        return {
-          state: {
-            ...state,
-            players,
-            phase: fallbackPhase,
-            logs: appendLog(
-              state.logs,
-              `${card.title}: ${player.name} mentraktir $${effect.amountPerPlayer} ke setiap pemain lain (total $${totalDue}).`,
-            ),
-          },
-          events,
-        }
-      }
-
-      const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
-        fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
-      const pendingDebt: PendingDebt = {
-        playerId,
-        amount: totalDue,
-        creditorId: null,
-        reasonLabel: `${card.title} ($${effect.amountPerPlayer}/pemain)`,
-        tileId: landedTile.id,
-        taxTileId: null,
-        nextPhaseAfter,
-        payAllPerPlayer: effect.amountPerPlayer,
-      }
-      events.push({
-        type: 'DEBT_INCURRED',
-        playerId,
-        amount: totalDue,
-        creditorId: null,
-        reasonLabel: pendingDebt.reasonLabel,
-      })
-      return {
-        state: {
-          ...state,
-          phase: 'awaiting_debt_settlement',
-          pendingDebt,
-          logs: appendLog(
-            state.logs,
-            `${player.name} harus membayar $${totalDue} (${card.title}). Jual aset, trade, atau nyatakan bangkrut!`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (
-      effect.kind === 'forced_takeover' ||
-      effect.kind === 'swap_property' ||
-      effect.kind === 'free_upgrade' ||
-      effect.kind === 'swap_position' ||
-      effect.kind === 'force_mortgage'
-    ) {
-      const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
-        fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
-
-      const activeOpponentIds = new Set(
-        state.players.filter((p) => !p.bankrupt && p.id !== playerId).map((p) => p.id),
-      )
-      const myNonHotelTiles = Object.entries(state.owners)
-        .filter(([tidStr, owner]) => owner === playerId && (state.houses[Number(tidStr)] ?? 0) < 5)
-        .map(([tidStr]) => Number(tidStr))
-      const oppNonHotelTiles = Object.entries(state.owners)
-        .filter(
-          ([tidStr, owner]) =>
-            activeOpponentIds.has(owner) && (state.houses[Number(tidStr)] ?? 0) < 5,
-        )
-        .map(([tidStr]) => Number(tidStr))
-      const myUpgradeableTiles = Object.entries(state.owners)
-        .filter(([tidStr, owner]) => {
-          const tid = Number(tidStr)
-          const t = getTileById(tid)
-          return (
-            owner === playerId &&
-            t.type === 'property' &&
-            !state.mortgaged[tid] &&
-            (state.houses[tid] ?? 0) < 5
-          )
-        })
-        .map(([tidStr]) => Number(tidStr))
-      const swappableOpponents = state.players.filter(
-        (p) => !p.bankrupt && p.id !== playerId && !p.inJail,
-      )
-      const oppMortgageableTiles = Object.entries(state.owners)
-        .filter(([tidStr, owner]) => {
-          const tid = Number(tidStr)
-          if (!activeOpponentIds.has(owner) || state.mortgaged[tid]) return false
-          const t = getTileById(tid)
-          if (t.group) {
-            return !getColorGroupTiles(t.group).some((gt) => (state.houses[gt.id] ?? 0) > 0)
-          }
-          return (state.houses[tid] ?? 0) === 0
-        })
-        .map(([tidStr]) => Number(tidStr))
-
-      const hasValidTargets =
-        (effect.kind === 'forced_takeover' && oppNonHotelTiles.length > 0) ||
-        (effect.kind === 'swap_property' &&
-          myNonHotelTiles.length > 0 &&
-          oppNonHotelTiles.length > 0) ||
-        (effect.kind === 'free_upgrade' && myUpgradeableTiles.length > 0) ||
-        (effect.kind === 'swap_position' && swappableOpponents.length > 0) ||
-        (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0)
-
-      if (!hasValidTargets) {
-        const consolation = 100
-        const players = state.players.map((p) =>
-          p.id === playerId ? { ...p, cash: p.cash + consolation } : p,
-        )
-        events.push({
-          type: 'CASH_ADJUSTED',
-          playerId,
-          delta: consolation,
-          reason: `${card.title} (Kompensasi)`,
-        })
-        return {
-          state: {
-            ...state,
-            players,
-            phase: fallbackPhase,
-            logs: appendLog(
-              state.logs,
-              `${card.title}: target tidak tersedia — ${player.name} menerima kompensasi $${consolation}.`,
-            ),
-          },
-          events,
-        }
-      }
-
-      const pendingCardAction: PendingCardAction = {
-        kind: effect.kind,
-        playerId,
-        cardTitle: card.title,
-        nextPhaseAfter,
-      }
-      return {
-        state: {
-          ...state,
-          phase: 'awaiting_card_target',
-          pendingCardAction,
-          logs: appendLog(
-            state.logs,
-            `${player.name} menarik ${card.title} — pilih target aksi!`,
-          ),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'go_to_jail') {
-      const players = state.players.map((p) =>
-        p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
-      )
-      events.push({
-        type: 'SENT_TO_JAIL',
-        playerId,
-        fromTileId: tileId,
-        reason: 'card',
-      })
-      return {
-        state: {
-          ...state,
-          players,
-          phase: 'awaiting_end_turn',
-          doublesCount: 0,
-          pendingPropertyTileId: null,
-          logs: appendLog(state.logs, `${player.name} dikirim ke Penjara oleh kartu!`),
-        },
-        events,
-      }
-    }
-
-    if (effect.kind === 'move_to' || effect.kind === 'nearest_railroad' || effect.kind === 'move_steps') {
-      let targetTileId = tileId
-      let steps = 0
-      let passedGo = false
-
-      if (effect.kind === 'move_to') {
-        targetTileId = effect.tileId
-        steps = (targetTileId - tileId + BOARD_SIZE) % BOARD_SIZE
-        if (steps === 0 && targetTileId === 0) steps = BOARD_SIZE
-        passedGo = effect.collectGo && (targetTileId <= tileId || targetTileId === 0)
-      } else if (effect.kind === 'nearest_railroad') {
-        for (let off = 1; off <= BOARD_SIZE; off += 1) {
-          const cand = (tileId + off) % BOARD_SIZE
-          if (getTileById(cand).type === 'railroad') {
-            targetTileId = cand
-            steps = off
-            passedGo = tileId + off >= BOARD_SIZE
-            break
-          }
-        }
-      } else {
-        steps = effect.steps
-        targetTileId = ((tileId + steps) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
-      }
-
-      const goPayout = computeGoPayout(state.config, passedGo, targetTileId)
-      const players = state.players.map((p) =>
-        p.id === playerId
-          ? {
-              ...p,
-              position: targetTileId,
-              laps: passedGo ? p.laps + 1 : p.laps,
-              cash: p.cash + goPayout,
-            }
-          : p,
-      )
-      events.push({
-        type: 'TOKEN_MOVED',
-        playerId,
-        from: tileId,
-        to: targetTileId,
-        steps,
-        passedGo,
-      })
-      let nextLogs = state.logs
-      if (passedGo && goPayout > 0) {
-        events.push({ type: 'PASSED_GO', playerId, amount: goPayout })
-        nextLogs = appendLog(
-          nextLogs,
-          state.config.doubleGoBonus && targetTileId === 0
-            ? `${player.name} mendarat tepat di MULAI dan mendapat bonus 2x ($${goPayout})!`
-            : `${player.name} melewati MULAI dan mendapat $${goPayout}!`,
-        )
-      }
-
-      return resolveTileLanding(
-        { ...state, players, logs: nextLogs },
-        playerId,
-        targetTileId,
-        diceTotal,
-        allowDoubleRollAgain,
-        events,
-        cardDepth + 1,
-      )
+    return {
+      state: {
+        ...drawn.state,
+        phase: 'awaiting_card_reveal',
+        lastDrawnCard: { card, playerId },
+        pendingDrawnCard,
+        logs: appendLog(drawn.state.logs, `${player.name} menarik kartu: "${card.title}"!`),
+      },
+      events,
     }
   }
 
@@ -3580,6 +3002,621 @@ function handleResolveCardTarget(
   }
 
   return { state, events: [] }
+}
+
+function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerResult {
+  const pending = state.pendingDrawnCard
+  if (
+    state.phase !== 'awaiting_card_reveal' ||
+    !pending ||
+    pending.playerId !== currentPlayer.id
+  ) {
+    return { state, events: [] }
+  }
+
+  const baseState: GameState = { ...state, pendingDrawnCard: null }
+  const { card, deck, cardIndex, playerId, tileId, diceTotal, allowDoubleRollAgain, cardDepth } =
+    pending
+  const player = baseState.players.find((p) => p.id === playerId)
+  if (!player) return { state: baseState, events: [] }
+
+  const fallbackPhase: GameState['phase'] = allowDoubleRollAgain
+    ? 'awaiting_roll'
+    : 'awaiting_end_turn'
+  const events: GameEvent[] = []
+  const effect = card.effect
+
+  if (effect.kind === 'cash') {
+    if (effect.delta >= 0) {
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + effect.delta } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.delta, reason: card.title })
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(baseState.logs, `${player.name} menerima $${effect.delta} (${card.title}).`),
+        },
+        events,
+      }
+    }
+
+    const debitRes = applyBankDebitOrBankrupt(
+      baseState,
+      playerId,
+      Math.abs(effect.delta),
+      card.title,
+      null,
+      fallbackPhase,
+      events,
+    )
+    return {
+      state: finalizeTurnOrBankruptAdvance(
+        debitRes.state,
+        events,
+        baseState.currentPlayerIndex,
+        baseState.turnNumber,
+        debitRes.state.phase,
+        baseState.doublesCount,
+      ),
+      events,
+    }
+  }
+
+  if (effect.kind === 'collect_from_all') {
+    let totalCollected = 0
+    const players = baseState.players.map((p) => {
+      if (p.bankrupt || p.id === playerId) return p
+      const gift = Math.min(p.cash, effect.amountPerPlayer)
+      totalCollected += gift
+      return { ...p, cash: p.cash - gift }
+    })
+    const updatedPlayers = players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + totalCollected } : p,
+    )
+    if (totalCollected > 0) {
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: totalCollected,
+        reason: card.title,
+      })
+    }
+    return {
+      state: {
+        ...baseState,
+        players: updatedPlayers,
+        phase: fallbackPhase,
+        logs: appendLog(baseState.logs, `${player.name} mengumpulkan total $${totalCollected}!`),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'pay_per_building') {
+    let houseCount = 0
+    let hotelCount = 0
+    for (const [tidStr, owner] of Object.entries(baseState.owners)) {
+      if (owner !== playerId) continue
+      const lvl = baseState.houses[Number(tidStr)] ?? 0
+      if (lvl >= 5) hotelCount += 1
+      else if (lvl >= 1) houseCount += lvl
+    }
+    const totalDue = houseCount * effect.houseCost + hotelCount * effect.hotelCost
+    if (totalDue === 0) {
+      return {
+        state: {
+          ...baseState,
+          phase: fallbackPhase,
+          logs: appendLog(baseState.logs, `${player.name} belum punya bangunan, bebas biaya renovasi!`),
+        },
+        events,
+      }
+    }
+    const debitRes = applyBankDebitOrBankrupt(
+      baseState,
+      playerId,
+      totalDue,
+      `${card.title} (${houseCount} rumah, ${hotelCount} hotel)`,
+      null,
+      fallbackPhase,
+      events,
+    )
+    return {
+      state: finalizeTurnOrBankruptAdvance(
+        debitRes.state,
+        events,
+        baseState.currentPlayerIndex,
+        baseState.turnNumber,
+        debitRes.state.phase,
+        baseState.doublesCount,
+      ),
+      events,
+    }
+  }
+
+  if (effect.kind === 'get_out_of_jail_card') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            jailCards: p.jailCards + 1,
+            heldJailCards: [...(p.heldJailCards ?? []), { deck, cardIndex }],
+          }
+        : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(baseState.logs, `${player.name} menyimpan 1 Kartu Bebas Penjara!`),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'angel_card') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            angelCards: (p.angelCards ?? 0) + 1,
+            heldAngelCards: [...(p.heldAngelCards ?? []), { deck, cardIndex }],
+          }
+        : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(baseState.logs, `${player.name} menyimpan 1 Kartu Angel Pelindung!`),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'rent_boost') {
+    events.push({ type: 'RENT_BOOST_ACTIVATED', playerId, cardTitle: card.title })
+    return {
+      state: {
+        ...baseState,
+        rentBoostByPlayer: { ...baseState.rentBoostByPlayer, [playerId]: true },
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `${player.name} mengaktifkan ${card.title}: seluruh propertinya 2× sewa hingga giliran berikutnya!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'tax_leader') {
+    const candidates = baseState.players.filter((p) => !p.bankrupt && p.id !== playerId && p.cash > 0)
+    if (candidates.length === 0) {
+      return {
+        state: {
+          ...baseState,
+          phase: fallbackPhase,
+          logs: appendLog(baseState.logs, `${player.name} menarik ${card.title}, namun belum ada lawan berdana.`),
+        },
+        events,
+      }
+    }
+    const leader = [...candidates].sort((a, b) => b.cash - a.cash)[0]
+    const rawCut = Math.round((leader.cash * effect.percent) / 100 / 5) * 5
+    const amount = Math.min(leader.cash, Math.max(effect.minAmount, rawCut))
+    const players = baseState.players.map((p) => {
+      if (p.id === leader.id) return { ...p, cash: p.cash - amount }
+      if (p.id === playerId) return { ...p, cash: p.cash + amount }
+      return p
+    })
+    events.push({
+      type: 'CASH_ADJUSTED',
+      playerId,
+      delta: amount,
+      reason: `${card.title} dari ${leader.name}`,
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `${card.title}! ${leader.name} mentransfer $${amount} ke ${player.name}.`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'free_unmortgage') {
+    const mortgagedTileIds = Object.keys(baseState.mortgaged)
+      .map(Number)
+      .filter((tid) => baseState.mortgaged[tid] && baseState.owners[tid] === playerId)
+
+    if (mortgagedTileIds.length > 0) {
+      mortgagedTileIds.sort((a, b) => {
+        const ta = getTileById(a)
+        const tb = getTileById(b)
+        const va = ta.mortgageValue ?? Math.floor((ta.price ?? 0) / 2)
+        const vb = tb.mortgageValue ?? Math.floor((tb.price ?? 0) / 2)
+        return vb - va
+      })
+      const redeemedId = mortgagedTileIds[0]
+      const redeemedTile = getTileById(redeemedId)
+      const nextMortgaged = { ...baseState.mortgaged }
+      delete nextMortgaged[redeemedId]
+      events.push({
+        type: 'PROPERTY_UNMORTGAGED',
+        playerId,
+        tileId: redeemedId,
+        cost: 0,
+      })
+      return {
+        state: {
+          ...baseState,
+          mortgaged: nextMortgaged,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `${card.title}: ${player.name} menebus gadai ${redeemedTile.name} GRATIS!`,
+          ),
+        },
+        events,
+      }
+    }
+
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + effect.fallbackCash } : p,
+    )
+    events.push({
+      type: 'CASH_ADJUSTED',
+      playerId,
+      delta: effect.fallbackCash,
+      reason: card.title,
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `${card.title}: tidak ada gadai, ${player.name} mendapat bonus $${effect.fallbackCash}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'steal_pot_percent') {
+    const potTake =
+      baseState.freeParkingPot > 0
+        ? Math.max(20, Math.round((baseState.freeParkingPot * effect.percent) / 100))
+        : 0
+    const payout = potTake > 0 ? Math.min(baseState.freeParkingPot, potTake) : effect.fallbackCash
+    const nextPot = potTake > 0 ? baseState.freeParkingPot - payout : baseState.freeParkingPot
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + payout } : p,
+    )
+    events.push({
+      type: 'CASH_ADJUSTED',
+      playerId,
+      delta: payout,
+      reason: card.title,
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        freeParkingPot: nextPot,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          potTake > 0
+            ? `${card.title}: ${player.name} menarik $${payout} dari Pot Tengah!`
+            : `${card.title}: Pot Tengah kosong, ${player.name} menerima bonus $${payout}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'cash_per_property') {
+    const ownedCount = Object.values(baseState.owners).filter((o) => o === playerId).length
+    const payout =
+      ownedCount > 0
+        ? Math.min(effect.maxAmount, ownedCount * effect.amountPerProperty)
+        : effect.fallbackCash
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + payout } : p,
+    )
+    events.push({
+      type: 'CASH_ADJUSTED',
+      playerId,
+      delta: payout,
+      reason: card.title,
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          ownedCount > 0
+            ? `${card.title}: ${player.name} menerima $${payout} (${ownedCount} properti).`
+            : `${card.title}: ${player.name} menerima dana awal $${payout}.`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'pay_all_players') {
+    const recipients = baseState.players.filter((p) => !p.bankrupt && p.id !== playerId)
+    const totalDue = recipients.length * effect.amountPerPlayer
+    if (totalDue === 0) {
+      return { state: { ...baseState, phase: fallbackPhase }, events }
+    }
+    if (player.cash >= totalDue) {
+      const players = baseState.players.map((p) => {
+        if (p.id === playerId) return { ...p, cash: p.cash - totalDue }
+        if (!p.bankrupt) return { ...p, cash: p.cash + effect.amountPerPlayer }
+        return p
+      })
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: -totalDue,
+        reason: card.title,
+      })
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `${card.title}: ${player.name} mentraktir $${effect.amountPerPlayer} ke setiap pemain lain (total $${totalDue}).`,
+          ),
+        },
+        events,
+      }
+    }
+
+    const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+      fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+    const pendingDebt: PendingDebt = {
+      playerId,
+      amount: totalDue,
+      creditorId: null,
+      reasonLabel: `${card.title} ($${effect.amountPerPlayer}/pemain)`,
+      tileId,
+      taxTileId: null,
+      nextPhaseAfter,
+      payAllPerPlayer: effect.amountPerPlayer,
+    }
+    events.push({
+      type: 'DEBT_INCURRED',
+      playerId,
+      amount: totalDue,
+      creditorId: null,
+      reasonLabel: pendingDebt.reasonLabel,
+    })
+    return {
+      state: {
+        ...baseState,
+        phase: 'awaiting_debt_settlement',
+        pendingDebt,
+        logs: appendLog(
+          baseState.logs,
+          `${player.name} harus membayar $${totalDue} (${card.title}). Jual aset, trade, atau nyatakan bangkrut!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (
+    effect.kind === 'forced_takeover' ||
+    effect.kind === 'swap_property' ||
+    effect.kind === 'free_upgrade' ||
+    effect.kind === 'swap_position' ||
+    effect.kind === 'force_mortgage'
+  ) {
+    const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+      fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+
+    const activeOpponentIds = new Set(
+      baseState.players.filter((p) => !p.bankrupt && p.id !== playerId).map((p) => p.id),
+    )
+    const myNonHotelTiles = Object.entries(baseState.owners)
+      .filter(([tidStr, owner]) => owner === playerId && (baseState.houses[Number(tidStr)] ?? 0) < 5)
+      .map(([tidStr]) => Number(tidStr))
+    const oppNonHotelTiles = Object.entries(baseState.owners)
+      .filter(
+        ([tidStr, owner]) =>
+          activeOpponentIds.has(owner) && (baseState.houses[Number(tidStr)] ?? 0) < 5,
+      )
+      .map(([tidStr]) => Number(tidStr))
+    const myUpgradeableTiles = Object.entries(baseState.owners)
+      .filter(([tidStr, owner]) => {
+        const tid = Number(tidStr)
+        const t = getTileById(tid)
+        return (
+          owner === playerId &&
+          t.type === 'property' &&
+          !baseState.mortgaged[tid] &&
+          (baseState.houses[tid] ?? 0) < 5
+        )
+      })
+      .map(([tidStr]) => Number(tidStr))
+    const swappableOpponents = baseState.players.filter(
+      (p) => !p.bankrupt && p.id !== playerId && !p.inJail,
+    )
+    const oppMortgageableTiles = Object.entries(baseState.owners)
+      .filter(([tidStr, owner]) => {
+        const tid = Number(tidStr)
+        if (!activeOpponentIds.has(owner) || baseState.mortgaged[tid]) return false
+        const t = getTileById(tid)
+        if (t.group) {
+          return !getColorGroupTiles(t.group).some((gt) => (baseState.houses[gt.id] ?? 0) > 0)
+        }
+        return (baseState.houses[tid] ?? 0) === 0
+      })
+      .map(([tidStr]) => Number(tidStr))
+
+    const hasValidTargets =
+      (effect.kind === 'forced_takeover' && oppNonHotelTiles.length > 0) ||
+      (effect.kind === 'swap_property' &&
+        myNonHotelTiles.length > 0 &&
+        oppNonHotelTiles.length > 0) ||
+      (effect.kind === 'free_upgrade' && myUpgradeableTiles.length > 0) ||
+      (effect.kind === 'swap_position' && swappableOpponents.length > 0) ||
+      (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0)
+
+    if (!hasValidTargets) {
+      const consolation = 100
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + consolation } : p,
+      )
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: consolation,
+        reason: `${card.title} (Kompensasi)`,
+      })
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `${card.title}: target tidak tersedia — ${player.name} menerima kompensasi $${consolation}.`,
+          ),
+        },
+        events,
+      }
+    }
+
+    const pendingCardAction: PendingCardAction = {
+      kind: effect.kind,
+      playerId,
+      cardTitle: card.title,
+      nextPhaseAfter,
+    }
+    return {
+      state: {
+        ...baseState,
+        phase: 'awaiting_card_target',
+        pendingCardAction,
+        logs: appendLog(
+          baseState.logs,
+          `${player.name} menarik ${card.title} — pilih target aksi!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'go_to_jail') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+    )
+    events.push({
+      type: 'SENT_TO_JAIL',
+      playerId,
+      fromTileId: tileId,
+      reason: 'card',
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: 'awaiting_end_turn',
+        doublesCount: 0,
+        pendingPropertyTileId: null,
+        logs: appendLog(baseState.logs, `${player.name} dikirim ke Penjara oleh kartu!`),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'move_to' || effect.kind === 'nearest_railroad' || effect.kind === 'move_steps') {
+    let targetTileId = tileId
+    let steps = 0
+    let passedGo = false
+
+    if (effect.kind === 'move_to') {
+      targetTileId = effect.tileId
+      steps = (targetTileId - tileId + BOARD_SIZE) % BOARD_SIZE
+      if (steps === 0 && targetTileId === 0) steps = BOARD_SIZE
+      passedGo = effect.collectGo && (targetTileId <= tileId || targetTileId === 0)
+    } else if (effect.kind === 'nearest_railroad') {
+      for (let off = 1; off <= BOARD_SIZE; off += 1) {
+        const cand = (tileId + off) % BOARD_SIZE
+        if (getTileById(cand).type === 'railroad') {
+          targetTileId = cand
+          steps = off
+          passedGo = tileId + off >= BOARD_SIZE
+          break
+        }
+      }
+    } else {
+      steps = effect.steps
+      targetTileId = ((tileId + steps) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
+    }
+
+    const goPayout = computeGoPayout(baseState.config, passedGo, targetTileId)
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            position: targetTileId,
+            laps: passedGo ? p.laps + 1 : p.laps,
+            cash: p.cash + goPayout,
+          }
+        : p,
+    )
+    events.push({
+      type: 'TOKEN_MOVED',
+      playerId,
+      from: tileId,
+      to: targetTileId,
+      steps,
+      passedGo,
+    })
+    let nextLogs = baseState.logs
+    if (passedGo && goPayout > 0) {
+      events.push({ type: 'PASSED_GO', playerId, amount: goPayout })
+      nextLogs = appendLog(
+        nextLogs,
+        baseState.config.doubleGoBonus && targetTileId === 0
+          ? `${player.name} mendarat tepat di MULAI dan mendapat bonus 2x ($${goPayout})!`
+          : `${player.name} melewati MULAI dan mendapat $${goPayout}!`,
+      )
+    }
+
+    return resolveTileLanding(
+      { ...baseState, players, logs: nextLogs },
+      playerId,
+      targetTileId,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      cardDepth + 1,
+    )
+  }
+
+  return { state: { ...baseState, phase: fallbackPhase }, events }
 }
 
 function handleSkipCardAction(state: GameState, currentPlayer: Player): ReducerResult {

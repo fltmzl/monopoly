@@ -115,11 +115,23 @@ export type TurnPhase =
   | 'awaiting_decision'
   | 'awaiting_auction'
   | 'awaiting_free_parking'
+  | 'awaiting_card_reveal'
   | 'awaiting_rent_decision'
   | 'awaiting_card_target'
   | 'awaiting_debt_settlement'
   | 'awaiting_end_turn'
   | 'game_over'
+
+export interface PendingDrawnCard {
+  card: GameCard
+  deck: CardDeckType
+  cardIndex: number
+  playerId: string
+  tileId: number
+  diceTotal: number
+  allowDoubleRollAgain: boolean
+  cardDepth: number
+}
 
 export interface PendingRent {
   playerId: string
@@ -218,6 +230,7 @@ export interface GameState {
   pendingDebt: PendingDebt | null
   pendingRent: PendingRent | null
   pendingCardAction: PendingCardAction | null
+  pendingDrawnCard: PendingDrawnCard | null
   rentBoostByPlayer: Record<string, boolean>
   chanceOrder: number[]
   communityChestOrder: number[]
@@ -349,6 +362,10 @@ export type GameAction =
     }
   | {
       type: 'SKIP_CARD_ACTION'
+      playerId: string
+    }
+  | {
+      type: 'APPLY_DRAWN_CARD'
       playerId: string
     }
   | {

@@ -66,6 +66,7 @@ function normalizeLoadedGameState(rawState: GameState, fallbackConfig: SavedSess
     pendingDebt: rawState.pendingDebt ?? null,
     pendingRent: rawState.pendingRent ?? null,
     pendingCardAction: rawState.pendingCardAction ?? null,
+    pendingDrawnCard: rawState.pendingDrawnCard ?? null,
     rentBoostByPlayer: rawState.rentBoostByPlayer ?? {},
     players: rawState.players.map((p) => ({
       ...p,

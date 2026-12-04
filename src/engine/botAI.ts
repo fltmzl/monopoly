@@ -192,6 +192,14 @@ export function decideBotAction(state: GameState): GameAction | null {
     return { type: 'FREE_PARKING_TELEPORT', playerId: currentPlayer.id, targetTileId: 0 }
   }
 
+  // 4b-pre. Reveal drawn card -> apply its effect immediately for Bot
+  if (
+    state.phase === 'awaiting_card_reveal' &&
+    state.pendingDrawnCard?.playerId === currentPlayer.id
+  ) {
+    return { type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id }
+  }
+
   // 4b-bis. Rent decision: use Angel Card for expensive or unaffordable rent
   if (state.phase === 'awaiting_rent_decision' && state.pendingRent?.playerId === currentPlayer.id) {
     if (
