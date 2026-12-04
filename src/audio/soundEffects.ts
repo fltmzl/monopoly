@@ -105,6 +105,7 @@ type SfxKey =
   | 'uiDeny'
   | 'chatPop'
   | 'taunt'
+  | 'turnAlert'
 
 class SoundManager {
   private muted = false
@@ -201,6 +202,15 @@ class SoundManager {
         { freq: 720, endFreq: 450, start: 0.08, duration: 0.09, wave: 'triangle', volume: 0.22 },
         { freq: 560, endFreq: 690, start: 0.17, duration: 0.09, wave: 'triangle', volume: 0.22 },
       ]),
+      turnAlert: makeHowl(
+        0.52,
+        [
+          { freq: 880, start: 0, duration: 0.12, wave: 'sine', volume: 0.34 },
+          { freq: 1174.66, start: 0.09, duration: 0.14, wave: 'triangle', volume: 0.32 },
+          { freq: 1567.98, start: 0.19, duration: 0.3, wave: 'sine', volume: 0.36 },
+        ],
+        0.78,
+      ),
     }
 
     this.hopSfx = Array.from({ length: 11 }, (_, idx) => {
@@ -332,6 +342,10 @@ class SoundManager {
     if (now - this.lastSocialSfxAt < 1200) return
     this.lastSocialSfxAt = now
     this.playKey('taunt')
+  }
+
+  playTurnAlert() {
+    this.playKey('turnAlert')
   }
 }
 

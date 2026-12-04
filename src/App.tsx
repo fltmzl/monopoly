@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { soundFX } from './audio/soundEffects'
 import { MonopolyScene } from './scene/MonopolyScene'
 import { getSavedReconnectInfo } from './multiplayer/client'
-import { runBotTurnStep, useGameStore } from './store/gameStore'
+import { isPlayerControlledLocally, runBotTurnStep, useGameStore } from './store/gameStore'
 import { ActionDeck, TopControls } from './ui/ActionDeck'
 import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
@@ -22,11 +23,14 @@ import { GameButton } from './ui/components'
 export function App() {
   const screen = useGameStore((s) => s.screen)
   const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
+  const onlinePausedByHost = useGameStore((s) => s.onlinePausedByHost)
   const onlineError = useGameStore((s) => s.onlineError)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
   const attemptReconnectOnline = useGameStore((s) => s.attemptReconnectOnline)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const phase = useGameStore((s) => s.game.phase)
+  const turnNumber = useGameStore((s) => s.game.turnNumber)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const players = useGameStore((s) => s.game.players)
   const auction = useGameStore((s) => s.game.auction)
@@ -34,12 +38,64 @@ export function App() {
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
+  const lastTurnAlertKeyRef = useRef<string | null>(null)
 
   const currentPlayer = players[currentPlayerIndex]
   const auctionBidder = auction ? players[auction.currentBidderIndex] : null
   const tradeRecipient = pendingTrade
     ? players.find((p) => p.id === pendingTrade.toPlayerId)
     : null
+
+  // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, or incoming trade)
+  useEffect(() => {
+    if (
+      screen !== 'playing' ||
+      phase === 'game_over' ||
+      onlinePausedByHost ||
+      Boolean(sessionPausedNotice)
+    ) {
+      if (screen !== 'playing') {
+        lastTurnAlertKeyRef.current = null
+      }
+      return
+    }
+    if (isAnimating) return
+
+    let nextAlertKey: string | null = null
+    if (pendingTrade && isPlayerControlledLocally(playMode, localPlayerId, tradeRecipient)) {
+      nextAlertKey = `trade:${pendingTrade.id}:${pendingTrade.toPlayerId}`
+    } else if (
+      phase === 'awaiting_auction' &&
+      auction &&
+      isPlayerControlledLocally(playMode, localPlayerId, auctionBidder)
+    ) {
+      nextAlertKey = `auction:${auction.tileId}:${auction.currentBidderIndex}:${auction.passedPlayerIds.length}:${auction.highestBid}`
+    } else if (
+      (phase === 'determining_order' || phase === 'awaiting_roll') &&
+      isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
+    ) {
+      nextAlertKey = `turn:${turnNumber}:${currentPlayer.id}:${phase}`
+    }
+
+    if (nextAlertKey && nextAlertKey !== lastTurnAlertKeyRef.current) {
+      lastTurnAlertKeyRef.current = nextAlertKey
+      soundFX.playTurnAlert()
+    }
+  }, [
+    screen,
+    playMode,
+    localPlayerId,
+    onlinePausedByHost,
+    sessionPausedNotice,
+    isAnimating,
+    phase,
+    turnNumber,
+    currentPlayer,
+    auction,
+    auctionBidder,
+    pendingTrade,
+    tradeRecipient,
+  ])
 
   const botHasPendingAction = Boolean(
     playMode === 'local' &&
