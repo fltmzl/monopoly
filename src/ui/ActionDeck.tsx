@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
   Bot,
-  Camera,
+  Box,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,20 +12,23 @@ import {
   Dices,
   FastForward,
   Flame,
+  Focus,
   Home,
   KeyRound,
   LockOpen,
+  Orbit,
   RotateCcw,
   Save,
   ScrollText,
   Settings,
   User,
+  Video,
   Volume2,
   VolumeX,
   Wifi,
 } from 'lucide-react'
 import { DEFAULT_GAME_CONFIG, getTileById } from '../engine'
-import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
+import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
 
 const CHARGE_DURATION_MS = 1050
@@ -269,6 +272,43 @@ function ChargeRollButton({
   )
 }
 
+const CAMERA_MODE_BUTTONS: {
+  mode: CameraMode
+  label: string
+  title: string
+  icon: typeof Orbit
+  activeClass: string
+}[] = [
+  {
+    mode: 'free',
+    label: 'Kamera Bebas',
+    title: 'Kamera Bebas (putar & geser manual)',
+    icon: Orbit,
+    activeClass: 'bg-sky-500 text-white shadow-sm',
+  },
+  {
+    mode: 'tpp',
+    label: 'Kamera TPP',
+    title: 'Kamera TPP (mengikuti di belakang pion)',
+    icon: Video,
+    activeClass: 'bg-amber-400 text-slate-950 shadow-sm',
+  },
+  {
+    mode: 'action',
+    label: 'Kamera Aksi',
+    title: 'Kamera Fokus Aksi (sorot pemain aktif)',
+    icon: Focus,
+    activeClass: 'bg-emerald-500 text-white shadow-sm',
+  },
+  {
+    mode: 'iso',
+    label: 'Kamera Isometrik',
+    title: 'Kamera Isometrik (sudut papan penuh)',
+    icon: Box,
+    activeClass: 'bg-indigo-500 text-white shadow-sm',
+  },
+]
+
 export function TopControls() {
   const [copiedRoom, setCopiedRoom] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
@@ -279,7 +319,7 @@ export function TopControls() {
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const setAnimationSpeed = useGameStore((s) => s.setAnimationSpeed)
   const cameraMode = useGameStore((s) => s.cameraMode)
-  const cycleCameraMode = useGameStore((s) => s.cycleCameraMode)
+  const setCameraMode = useGameStore((s) => s.setCameraMode)
   const triggerCameraReset = useGameStore((s) => s.triggerCameraReset)
   const soundMuted = useGameStore((s) => s.soundMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
@@ -292,15 +332,6 @@ export function TopControls() {
   const isOnlineHost = Boolean(
     playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
   )
-
-  const cameraLabel =
-    cameraMode === 'tpp'
-      ? 'KAMERA TPP'
-      : cameraMode === 'iso'
-        ? 'KAMERA ISO'
-        : cameraMode === 'action'
-          ? 'KAMERA AKSI'
-          : 'KAMERA BEBAS'
 
   const handleCopyCode = () => {
     if (!onlineRoomId) return
@@ -353,15 +384,32 @@ export function TopControls() {
         {animationSpeed}x
       </GamePillButton>
 
-      <GamePillButton
-        tone={cameraMode === 'tpp' ? 'amber' : cameraMode === 'action' ? 'emerald' : 'sky'}
-        active={cameraMode !== 'free'}
-        title="Ganti kamera: Bebas → TPP → Fokus Aksi → Isometrik"
-        onClick={cycleCameraMode}
+      <div
+        role="group"
+        aria-label="Mode Kamera"
+        className="pointer-events-auto inline-flex items-center gap-0.5 rounded-2xl border-2 border-b-4 border-white/20 bg-slate-900/85 p-0.5 shadow-[0_3px_0_rgba(15,23,42,0.75)] backdrop-blur-md"
       >
-        <Camera className="h-3.5 w-3.5" />
-        {cameraLabel}
-      </GamePillButton>
+        {CAMERA_MODE_BUTTONS.map(({ mode, label, title, icon: Icon, activeClass }) => {
+          const isActive = cameraMode === mode
+          return (
+            <button
+              key={mode}
+              type="button"
+              title={title}
+              aria-label={label}
+              aria-pressed={isActive}
+              onClick={() => setCameraMode(mode)}
+              className={`inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-xl transition active:scale-95 ${
+                isActive
+                  ? activeClass
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          )
+        })}
+      </div>
 
       {cameraMode === 'free' && (
         <GamePillButton
