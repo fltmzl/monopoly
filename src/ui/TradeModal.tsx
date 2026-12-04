@@ -285,6 +285,18 @@ export function TradeModal() {
   const effectivePartnerId =
     partnerOptions.some((p) => p.id === partnerId) ? partnerId : (partnerOptions[0]?.id ?? '')
   const partner = partnerOptions.find((p) => p.id === effectivePartnerId) ?? null
+  const isLocalTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
+  const isTradeComposePhase =
+    game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn'
+
+  useEffect(() => {
+    if (
+      tradeModalOpen &&
+      (!isLocalTurn || !isTradeComposePhase || Boolean(pendingTrade) || !partner)
+    ) {
+      setTradeModalOpen(false)
+    }
+  }, [tradeModalOpen, isLocalTurn, isTradeComposePhase, pendingTrade, partner, setTradeModalOpen])
 
   useEffect(() => {
     if (!tradeModalOpen) {
@@ -661,16 +673,20 @@ export function TradeModal() {
 
   const composingPlayer =
     playMode === 'online' &&
+    !pendingTrade &&
     onlineTradeComposingPlayerId &&
-    onlineTradeComposingPlayerId !== localPlayerId
-      ? game.players.find((p) => p.id === onlineTradeComposingPlayerId)
+    onlineTradeComposingPlayerId !== localPlayerId &&
+    onlineTradeComposingPlayerId === currentPlayer?.id &&
+    isTradeComposePhase
+      ? game.players.find((p) => p.id === onlineTradeComposingPlayerId && !p.bankrupt)
       : null
 
   const canOpenPropose = Boolean(
     tradeModalOpen &&
-      isPlayerControlledLocally(playMode, localPlayerId, currentPlayer) &&
+      !pendingTrade &&
+      isLocalTurn &&
       partner &&
-      (game.phase === 'awaiting_roll' || game.phase === 'awaiting_end_turn'),
+      isTradeComposePhase,
   )
 
   const myTiles = currentPlayer

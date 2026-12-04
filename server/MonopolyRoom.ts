@@ -529,17 +529,26 @@ export class MonopolyRoom extends Room {
     })
 
     this.onMessage<{ composing?: boolean }>('trade_composing', (client, payload) => {
-      if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
+      if (this.status !== 'playing' || !this.gameState) return
       const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!seat) return
+
+      if (!payload?.composing) {
+        if (this.tradeComposingPlayerId !== seat.playerId) return
+        this.tradeComposingPlayerId = null
+        this.broadcast('trade_composing', { playerId: null })
+        return
+      }
+
+      if (this.pausedByHost) return
       const currentPlayer = this.gameState.players[this.gameState.currentPlayerIndex]
-      if (!seat || !currentPlayer || seat.playerId !== currentPlayer.id) return
+      if (!currentPlayer || seat.playerId !== currentPlayer.id) return
       if (this.gameState.phase !== 'awaiting_roll' && this.gameState.phase !== 'awaiting_end_turn') {
         return
       }
-      const nextComposing = payload?.composing ? seat.playerId : null
-      if (this.tradeComposingPlayerId === nextComposing) return
-      this.tradeComposingPlayerId = nextComposing
-      this.broadcastSnapshot()
+      if (this.tradeComposingPlayerId === seat.playerId) return
+      this.tradeComposingPlayerId = seat.playerId
+      this.broadcast('trade_composing', { playerId: this.tradeComposingPlayerId })
     })
 
     this.onMessage<{ action: GameAction; rollPower?: number }>(
@@ -930,9 +939,14 @@ export class MonopolyRoom extends Room {
     const result = gameReducer(this.gameState, action)
     if (result.state === this.gameState && result.events.length === 0) return
 
+    const wasComposing = this.tradeComposingPlayerId !== null
     this.gameState = result.state
     this.tradeComposingPlayerId = null
     this.persistSession('autosave')
+
+    if (wasComposing) {
+      this.broadcast('trade_composing', { playerId: null })
+    }
 
     const payload: RoomActionResultPayload = {
       seq: ++this.actionSeq,

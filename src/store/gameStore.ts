@@ -56,7 +56,7 @@ import type {
 
 export type ScreenMode = 'lobby' | 'playing'
 export type PlayMode = 'local' | 'online'
-export type CameraMode = 'iso' | 'action' | 'free'
+export type CameraMode = 'iso' | 'action' | 'free' | 'tpp'
 export type GraphicsQuality = 'low' | 'medium' | 'high'
 
 export function isPlayerControlledLocally(
@@ -722,11 +722,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     const bannerData = pickBannerFromEvents(events, nextGame)
 
+    const nextCurrentPlayer = nextGame.players[nextGame.currentPlayerIndex]
+    const canKeepTradeModalOpen =
+      !nextGame.pendingTrade &&
+      (nextGame.phase === 'awaiting_roll' || nextGame.phase === 'awaiting_end_turn') &&
+      isPlayerControlledLocally(get().playMode, get().localPlayerId, nextCurrentPlayer)
+
     set((curr) => ({
       game: nextGame,
       visualPositions: buildVisualPositions(nextGame),
       isAnimating: false,
       isRollingDice: false,
+      onlineTradeComposingPlayerId: null,
+      tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
       drawnCardPopup: humanCardDrawn
         ? { card: humanCardDrawn.card, playerId: humanCardDrawn.playerId }
         : curr.drawnCardPopup,
@@ -858,6 +866,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
       const token = get().sessionToken
+      if (get().onlineTradeComposingPlayerId !== null) {
+        set({ onlineTradeComposingPlayerId: null })
+      }
       incomingQueuePromise = incomingQueuePromise.then(async () => {
         if (get().sessionToken !== token || get().playMode !== 'online') return
         const prevGame = get().game
@@ -870,6 +881,35 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           payload.rollPower,
           payload.seq,
         )
+      })
+    })
+
+    room.onMessage<{ playerId: string | null }>('trade_composing', (payload) => {
+      const nextComposingId = payload?.playerId ?? null
+      set((curr) => {
+        const justStartedComposing =
+          Boolean(nextComposingId) &&
+          nextComposingId !== curr.onlineTradeComposingPlayerId &&
+          nextComposingId !== curr.localPlayerId
+
+        let nextBanner = curr.activeBanner
+        if (justStartedComposing) {
+          const composer = curr.game.players.find((p) => p.id === nextComposingId)
+          if (composer) {
+            soundFX.playChatPop()
+            nextBanner = {
+              id: ++bannerCounter,
+              title: 'MENYUSUN TRADE...',
+              subtitle: `${composer.name} sedang menyiapkan penawaran trade!`,
+              tone: 'blue',
+            }
+          }
+        }
+
+        return {
+          onlineTradeComposingPlayerId: nextComposingId,
+          activeBanner: nextBanner,
+        }
       })
     })
 
@@ -1318,7 +1358,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   setCameraMode: (mode) => set({ cameraMode: mode }),
   cycleCameraMode: () =>
     set((s) => {
-      const order: CameraMode[] = ['iso', 'action', 'free']
+      const order: CameraMode[] = ['free', 'tpp', 'action', 'iso']
       const next = order[(order.indexOf(s.cameraMode) + 1) % order.length]
       return { cameraMode: next }
     }),
@@ -1340,9 +1380,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),
   setTradeModalOpen: (open) => {
-    set({ tradeModalOpen: open })
-    if (get().playMode === 'online' && activeRoomInstance) {
-      activeRoomInstance.send('trade_composing', { composing: open })
+    const state = get()
+    const currentPlayer = state.game.players[state.game.currentPlayerIndex]
+    const canCompose =
+      !state.game.pendingTrade &&
+      (state.game.phase === 'awaiting_roll' || state.game.phase === 'awaiting_end_turn') &&
+      isPlayerControlledLocally(state.playMode, state.localPlayerId, currentPlayer)
+
+    const nextOpen = open && canCompose
+    set({ tradeModalOpen: nextOpen })
+    if (state.playMode === 'online' && activeRoomInstance) {
+      activeRoomInstance.send('trade_composing', { composing: nextOpen })
     }
   },
   dismissDrawnCard: () => set({ drawnCardPopup: null }),

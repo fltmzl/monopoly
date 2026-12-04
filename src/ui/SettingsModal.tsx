@@ -10,9 +10,10 @@ const QUALITY_OPTIONS: { value: GraphicsQuality; label: string; desc: string }[]
 ]
 
 const CAMERA_OPTIONS: { value: CameraMode; label: string }[] = [
-  { value: 'iso', label: 'Isometrik' },
-  { value: 'action', label: 'Fokus Aksi' },
   { value: 'free', label: 'Bebas' },
+  { value: 'tpp', label: 'TPP' },
+  { value: 'action', label: 'Fokus Aksi' },
+  { value: 'iso', label: 'Isometrik' },
 ]
 
 export function SettingsModal() {
@@ -118,7 +119,7 @@ export function SettingsModal() {
               <Camera className="h-3.5 w-3.5 text-sky-300" />
               <span>Kamera</span>
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 gap-1">
               {CAMERA_OPTIONS.map((cam) => (
                 <button
                   key={cam.value}

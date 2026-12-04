@@ -4,12 +4,22 @@ import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
-import { getTokenWorldTarget } from './boardLayout'
+import { BOARD_SIZE } from '../engine'
+import { TILE_TRANSFORMS, getTokenWorldTarget } from './boardLayout'
 
 const ISO_POSITION = new THREE.Vector3(10.5, 13.0, 11.5)
 const ORIGIN_TARGET = new THREE.Vector3(0, 0, 0)
 const DICE_TARGET = new THREE.Vector3(0, 0.35, 1.35)
 const DICE_CAM_POS = new THREE.Vector3(6.0, 8.8, 7.8)
+
+function getForwardStepDir(tileId: number): [number, number] {
+  const cur = TILE_TRANSFORMS[tileId] ?? TILE_TRANSFORMS[0]
+  const next = TILE_TRANSFORMS[(tileId + 1) % BOARD_SIZE] ?? TILE_TRANSFORMS[1]
+  const dx = next.x - cur.x
+  const dz = next.z - cur.z
+  const len = Math.hypot(dx, dz) || 1
+  return [dx / len, dz / len]
+}
 
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null)
@@ -19,6 +29,7 @@ export function CameraRig() {
 
   const desiredCamRef = useRef(new THREE.Vector3().copy(ISO_POSITION))
   const desiredTargetRef = useRef(new THREE.Vector3().copy(ORIGIN_TARGET))
+  const smoothForwardRef = useRef(new THREE.Vector2(-1, 0))
   const freeResettingRef = useRef(false)
 
   useEffect(() => {
@@ -72,6 +83,48 @@ export function CameraRig() {
       return
     }
 
+    if (cameraMode === 'tpp') {
+      const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
+      const { players, currentPlayerIndex } = game
+      const activePlayer = players[currentPlayerIndex]
+      if (activePlayer) {
+        const tileId = visualPositions[activePlayer.id] ?? activePlayer.position
+        const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex)
+        const [rawFx, rawFz] = getForwardStepDir(tileId)
+        const kDir = Math.min(1, delta * 7.5)
+        smoothForwardRef.current.lerp(new THREE.Vector2(rawFx, rawFz), kDir).normalize()
+        const fx = smoothForwardRef.current.x
+        const fz = smoothForwardRef.current.y
+
+        const inLen = Math.hypot(-wx, -wz) || 1
+        const ix = -wx / inLen
+        const iz = -wz / inLen
+
+        if (isRollingDice) {
+          desiredTargetRef.current.set(wx * 0.4 + fx * 1.3, 0.38, wz * 0.4 + fz * 1.3)
+          desiredCamRef.current.set(wx - fx * 3.8 - ix * 1.15, 3.6, wz - fz * 3.8 - iz * 1.15)
+        } else {
+          const backDist = isAnimating ? 3.2 : 3.55
+          const camHeight = isAnimating ? 2.35 : 2.55
+          desiredTargetRef.current.set(wx + fx * 2.4 + ix * 1.15, 0.45, wz + fz * 2.4 + iz * 1.15)
+          desiredCamRef.current.set(
+            wx - fx * backDist - ix * 0.9,
+            camHeight,
+            wz - fz * backDist - iz * 0.9,
+          )
+        }
+      } else {
+        desiredTargetRef.current.copy(ORIGIN_TARGET)
+        desiredCamRef.current.copy(ISO_POSITION)
+      }
+
+      const k = Math.min(1, delta * 5.2)
+      camera.position.lerp(desiredCamRef.current, k)
+      controls.target.lerp(desiredTargetRef.current, k)
+      controls.update()
+      return
+    }
+
     // Free Orbit mode
     if (freeResettingRef.current) {
       const k = Math.min(1, delta * 5.5)
@@ -90,9 +143,9 @@ export function CameraRig() {
       makeDefault
       enableDamping
       dampingFactor={0.07}
-      minDistance={7.5}
+      minDistance={cameraMode === 'tpp' ? 2.2 : 7.5}
       maxDistance={26}
-      maxPolarAngle={Math.PI / 2.25}
+      maxPolarAngle={cameraMode === 'tpp' ? Math.PI / 2.1 : Math.PI / 2.25}
       minPolarAngle={0.25}
       enableRotate={cameraMode === 'free'}
       enablePan={cameraMode === 'free'}

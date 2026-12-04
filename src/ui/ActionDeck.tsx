@@ -294,11 +294,13 @@ export function TopControls() {
   )
 
   const cameraLabel =
-    cameraMode === 'iso'
-      ? 'KAMERA ISO'
-      : cameraMode === 'action'
-        ? 'KAMERA AKSI'
-        : 'KAMERA BEBAS'
+    cameraMode === 'tpp'
+      ? 'KAMERA TPP'
+      : cameraMode === 'iso'
+        ? 'KAMERA ISO'
+        : cameraMode === 'action'
+          ? 'KAMERA AKSI'
+          : 'KAMERA BEBAS'
 
   const handleCopyCode = () => {
     if (!onlineRoomId) return
@@ -352,9 +354,9 @@ export function TopControls() {
       </GamePillButton>
 
       <GamePillButton
-        tone={cameraMode === 'action' ? 'emerald' : 'sky'}
-        active={cameraMode !== 'iso'}
-        title="Ganti kamera: Isometrik → Fokus Aksi → Bebas"
+        tone={cameraMode === 'tpp' ? 'amber' : cameraMode === 'action' ? 'emerald' : 'sky'}
+        active={cameraMode !== 'free'}
+        title="Ganti kamera: Bebas → TPP → Fokus Aksi → Isometrik"
         onClick={cycleCameraMode}
       >
         <Camera className="h-3.5 w-3.5" />
