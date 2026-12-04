@@ -199,6 +199,17 @@ export interface TradeOffer {
   requestJailCards: number
 }
 
+export interface AmnestyOffer {
+  id: string
+  debtorId: string
+  creditorId: string
+  responderId: string
+  debtAmount: number
+  reasonLabel: string
+  offerCash: number
+  offerTileIds: number[]
+}
+
 export interface GameConfig {
   startingCash: number
   goSalary: number
@@ -227,6 +238,7 @@ export interface GameState {
   pendingPropertyTileId: number | null
   auction: AuctionState | null
   pendingTrade: TradeOffer | null
+  pendingAmnesty: AmnestyOffer | null
   pendingDebt: PendingDebt | null
   pendingRent: PendingRent | null
   pendingCardAction: PendingCardAction | null
@@ -326,6 +338,26 @@ export type GameAction =
     }
   | {
       type: 'REJECT_TRADE'
+      playerId: string
+    }
+  | {
+      type: 'PROPOSE_AMNESTY'
+      playerId: string
+      offerCash: number
+      offerTileIds: number[]
+    }
+  | {
+      type: 'COUNTER_AMNESTY'
+      playerId: string
+      offerCash: number
+      offerTileIds: number[]
+    }
+  | {
+      type: 'ACCEPT_AMNESTY'
+      playerId: string
+    }
+  | {
+      type: 'REJECT_AMNESTY'
       playerId: string
     }
   | {
@@ -480,6 +512,22 @@ export type GameEvent =
   | {
       type: 'TRADE_REJECTED'
       trade: TradeOffer
+    }
+  | {
+      type: 'AMNESTY_PROPOSED'
+      amnesty: AmnestyOffer
+    }
+  | {
+      type: 'AMNESTY_COUNTERED'
+      amnesty: AmnestyOffer
+    }
+  | {
+      type: 'AMNESTY_ACCEPTED'
+      amnesty: AmnestyOffer
+    }
+  | {
+      type: 'AMNESTY_REJECTED'
+      amnesty: AmnestyOffer
     }
   | {
       type: 'RENT_PAID'

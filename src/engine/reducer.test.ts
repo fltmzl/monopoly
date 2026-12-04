@@ -1234,4 +1234,83 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(treated.state.players[0].cash).toBe(740)
     expect(treated.state.players[1].cash).toBe(530)
   })
+
+  it('supports Amnesty debt settlement with developed complexes, counter-offers, and Bot evaluation', () => {
+    const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
+    // p1 owns brown complex (#1, #3) with houses + #6 lightBlue; p2 owns #39 with hotel
+    const indebted = {
+      ...initial,
+      phase: 'awaiting_debt_settlement' as const,
+      owners: { 1: 'p1', 3: 'p1', 6: 'p1', 39: 'p2' },
+      houses: { 1: 3, 3: 3, 39: 5 },
+      players: [
+        { ...initial.players[0], cash: 50, position: 39 },
+        { ...initial.players[1], cash: 600 },
+      ],
+      pendingDebt: {
+        playerId: 'p1',
+        amount: 450,
+        creditorId: 'p2',
+        reasonLabel: 'Sewa Marina Bay Sands (Hotel)',
+        tileId: 39,
+        taxTileId: null,
+        nextPhaseAfter: 'awaiting_end_turn' as const,
+      },
+    }
+
+    // 1. Lowball offer rejected by Bot creditor
+    const lowOffer = gameReducer(indebted, {
+      type: 'PROPOSE_AMNESTY',
+      playerId: 'p1',
+      offerCash: 20,
+      offerTileIds: [6], // $100 tile + $20 << $450 * 0.78
+    })
+    expect(lowOffer.state.pendingAmnesty?.responderId).toBe('p2')
+    expect(lowOffer.events.some((e) => e.type === 'AMNESTY_PROPOSED')).toBe(true)
+
+    const botRejectDecision = decideBotAction(lowOffer.state)
+    expect(botRejectDecision).toEqual({ type: 'REJECT_AMNESTY', playerId: 'p2' })
+    const rejected = gameReducer(lowOffer.state, botRejectDecision!)
+    expect(rejected.state.pendingAmnesty).toBeNull()
+    expect(rejected.state.phase).toBe('awaiting_debt_settlement')
+
+    // 2. Fair complex offer (#1 & #3 with 3 houses each + $40 cash)
+    const fairOffer = gameReducer(rejected.state, {
+      type: 'PROPOSE_AMNESTY',
+      playerId: 'p1',
+      offerCash: 40,
+      offerTileIds: [1, 3],
+    })
+    expect(fairOffer.state.pendingAmnesty?.responderId).toBe('p2')
+
+    // Test Counter-offer flow first: creditor asks for [1, 3] + $50 cash -> responder becomes p1
+    const countered = gameReducer(fairOffer.state, {
+      type: 'COUNTER_AMNESTY',
+      playerId: 'p2',
+      offerCash: 50,
+      offerTileIds: [1, 3],
+    })
+    expect(countered.state.pendingAmnesty?.responderId).toBe('p1')
+    expect(countered.events.some((e) => e.type === 'AMNESTY_COUNTERED')).toBe(true)
+
+    // Debtor accepts counter -> debt settled, cash & complex + houses transferred intact!
+    const settled = gameReducer(countered.state, {
+      type: 'ACCEPT_AMNESTY',
+      playerId: 'p1',
+    })
+    expect(settled.state.phase).toBe('awaiting_end_turn')
+    expect(settled.state.pendingDebt).toBeNull()
+    expect(settled.state.pendingAmnesty).toBeNull()
+    expect(settled.state.players[0].cash).toBe(0)
+    expect(settled.state.players[1].cash).toBe(650)
+    expect(settled.state.owners[1]).toBe('p2')
+    expect(settled.state.owners[3]).toBe('p2')
+    expect(settled.state.houses[1]).toBe(3)
+    expect(settled.state.houses[3]).toBe(3)
+    expect(settled.events.some((e) => e.type === 'AMNESTY_ACCEPTED')).toBe(true)
+
+    // Also verify Bot creditor automatically accepts the direct fair offer
+    const botAcceptDecision = decideBotAction(fairOffer.state)
+    expect(botAcceptDecision).toEqual({ type: 'ACCEPT_AMNESTY', playerId: 'p2' })
+  })
 })

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
+  Handshake,
   Maximize2,
   Minimize2,
   Skull,
@@ -18,10 +19,12 @@ export function DebtModal() {
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
+  const amnestyModalOpen = useGameStore((s) => s.amnestyModalOpen)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
+  const setAmnestyModalOpen = useGameStore((s) => s.setAmnestyModalOpen)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const [minimized, setMinimized] = useState(false)
@@ -46,11 +49,13 @@ export function DebtModal() {
     return null
   }
 
-  // Temporarily yield overlay space when player is inside Wallet, Trade, or Card popup
+  // Temporarily yield overlay space when player is inside Wallet, Trade, Amnesty, or Card popup
   if (
     walletPlayerId !== null ||
     tradeModalOpen ||
+    amnestyModalOpen ||
     Boolean(game.pendingTrade) ||
+    Boolean(game.pendingAmnesty) ||
     Boolean(drawnCardPopup)
   ) {
     return null
@@ -111,6 +116,18 @@ export function DebtModal() {
               <ArrowLeftRight className="h-3.5 w-3.5 text-sky-300" />
               TRADE
             </GameButton>
+            {creditor && (
+              <GameButton
+                variant="gold"
+                size="sm"
+                className="col-span-2"
+                disabled={isAnimating}
+                onClick={() => setAmnestyModalOpen(true)}
+              >
+                <Handshake className="h-3.5 w-3.5" />
+                AJUKAN AMNESTI KE {creditor.name.toUpperCase()}
+              </GameButton>
+            )}
             {canPayNow && (
               <GameButton
                 variant="green"
@@ -285,6 +302,19 @@ export function DebtModal() {
                 TRADE PEMAIN LAIN
               </GameButton>
             </div>
+
+            {creditor && (
+              <GameButton
+                variant="gold"
+                size="md"
+                className="w-full"
+                disabled={isAnimating}
+                onClick={() => setAmnestyModalOpen(true)}
+              >
+                <Handshake className="h-4 w-4" />
+                AJUKAN AMNESTI (BAYAR KOMPLEK KE {creditor.name.toUpperCase()})
+              </GameButton>
+            )}
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <GameButton

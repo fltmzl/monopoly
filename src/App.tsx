@@ -4,6 +4,7 @@ import { MonopolyScene } from './scene/MonopolyScene'
 import { getSavedReconnectInfo } from './multiplayer/client'
 import { isPlayerControlledLocally, runBotTurnStep, useGameStore } from './store/gameStore'
 import { ActionDeck, TopControls } from './ui/ActionDeck'
+import { AmnestyModal } from './ui/AmnestyModal'
 import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
 import { CardDrawModal } from './ui/CardDrawModal'
@@ -35,6 +36,7 @@ export function App() {
   const players = useGameStore((s) => s.game.players)
   const auction = useGameStore((s) => s.game.auction)
   const pendingTrade = useGameStore((s) => s.game.pendingTrade)
+  const pendingAmnesty = useGameStore((s) => s.game.pendingAmnesty)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
@@ -45,8 +47,11 @@ export function App() {
   const tradeRecipient = pendingTrade
     ? players.find((p) => p.id === pendingTrade.toPlayerId)
     : null
+  const amnestyResponder = pendingAmnesty
+    ? players.find((p) => p.id === pendingAmnesty.responderId)
+    : null
 
-  // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, or incoming trade)
+  // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, incoming trade, or amnesty)
   useEffect(() => {
     if (
       screen !== 'playing' ||
@@ -64,6 +69,11 @@ export function App() {
     let nextAlertKey: string | null = null
     if (pendingTrade && isPlayerControlledLocally(playMode, localPlayerId, tradeRecipient)) {
       nextAlertKey = `trade:${pendingTrade.id}:${pendingTrade.toPlayerId}`
+    } else if (
+      pendingAmnesty &&
+      isPlayerControlledLocally(playMode, localPlayerId, amnestyResponder)
+    ) {
+      nextAlertKey = `amnesty:${pendingAmnesty.id}:${pendingAmnesty.responderId}`
     } else if (
       phase === 'awaiting_auction' &&
       auction &&
@@ -95,19 +105,23 @@ export function App() {
     auctionBidder,
     pendingTrade,
     tradeRecipient,
+    pendingAmnesty,
+    amnestyResponder,
   ])
 
   const botHasPendingAction = Boolean(
     playMode === 'local' &&
       ((tradeRecipient && tradeRecipient.isBot && !tradeRecipient.bankrupt) ||
+        (amnestyResponder && amnestyResponder.isBot && !amnestyResponder.bankrupt) ||
         (phase === 'awaiting_auction' && auctionBidder?.isBot && !auctionBidder.bankrupt) ||
         (!pendingTrade &&
+          !pendingAmnesty &&
           phase !== 'awaiting_auction' &&
           currentPlayer?.isBot &&
           !currentPlayer.bankrupt)),
   )
 
-  // Automatic Bot AI turn / auction / trade response loop (local mode only; online bots run authoritatively on Colyseus)
+  // Automatic Bot AI turn / auction / trade / amnesty response loop (local mode only; online bots run authoritatively on Colyseus)
   useEffect(() => {
     if (
       playMode !== 'local' ||
@@ -137,6 +151,7 @@ export function App() {
     auction?.currentBidderIndex,
     auction?.highestBid,
     pendingTrade?.id,
+    pendingAmnesty?.id,
     animationSpeed,
   ])
 
@@ -169,6 +184,7 @@ export function App() {
           <FreeParkingModal />
           <TradeModal />
           <DebtModal />
+          <AmnestyModal />
           <CardDrawModal />
           <CardTargetModal />
           <PropertyWalletModal />

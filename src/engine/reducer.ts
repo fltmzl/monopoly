@@ -12,6 +12,7 @@ import {
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
 import type {
+  AmnestyOffer,
   AuctionState,
   CardDeckType,
   GameAction,
@@ -35,6 +36,7 @@ const MAX_LOGS = 40
 export const AUCTION_MIN_STEP = 10
 
 let tradeCounter = 1
+let amnestyCounter = 1
 
 function appendLog(logs: string[], entry: string): string[] {
   const next = [entry, ...logs]
@@ -519,6 +521,7 @@ export function createInitialGameState(
     pendingPropertyTileId: null,
     auction: null,
     pendingTrade: null,
+    pendingAmnesty: null,
     pendingDebt: null,
     pendingRent: null,
     pendingCardAction: null,
@@ -644,6 +647,7 @@ export function normalizeGameState(
   const auction = raw.auction ?? null
   const pendingTrade = raw.pendingTrade ?? null
   const pendingDebt = raw.pendingDebt ?? null
+  const rawPendingAmnesty = raw.pendingAmnesty ?? null
   const pendingRent = raw.pendingRent ?? null
   const pendingCardAction = raw.pendingCardAction ?? null
   const pendingDrawnCard = raw.pendingDrawnCard ?? null
@@ -689,6 +693,8 @@ export function normalizeGameState(
     pendingPropertyTileId,
     auction,
     pendingTrade,
+    pendingAmnesty:
+      phase === 'awaiting_debt_settlement' && pendingDebt?.creditorId ? rawPendingAmnesty : null,
     pendingDebt,
     pendingRent,
     pendingCardAction,
@@ -785,6 +791,22 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
     return { state, events: [] }
   }
 
+  // Amnesty proposals can be accepted/rejected/countered by the active responder regardless of turn owner
+  if (
+    action.type === 'ACCEPT_AMNESTY' ||
+    action.type === 'REJECT_AMNESTY' ||
+    action.type === 'COUNTER_AMNESTY'
+  ) {
+    if (!state.pendingAmnesty) return { state, events: [] }
+    if (action.type === 'ACCEPT_AMNESTY') return handleAcceptAmnesty(state, action.playerId)
+    if (action.type === 'REJECT_AMNESTY') return handleRejectAmnesty(state, action.playerId)
+    return handleCounterAmnesty(state, action)
+  }
+
+  if (state.pendingAmnesty) {
+    return { state, events: [] }
+  }
+
   // Auction turns rotate among active non-passed bidders
   if (state.phase === 'awaiting_auction') {
     if (!state.auction) return { state, events: [] }
@@ -826,6 +848,8 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
       return handleUnmortgageProperty(state, currentPlayer, action.tileId)
     case 'PROPOSE_TRADE':
       return handleProposeTrade(state, currentPlayer, action)
+    case 'PROPOSE_AMNESTY':
+      return handleProposeAmnesty(state, currentPlayer, action)
     case 'FREE_PARKING_TAKE_POT':
       return handleFreeParkingTakePot(state, currentPlayer)
     case 'FREE_PARKING_TELEPORT':
@@ -2435,7 +2459,7 @@ function handleProposeTrade(
   fromPlayer: Player,
   action: Extract<GameAction, { type: 'PROPOSE_TRADE' }>,
 ): ReducerResult {
-  if (!canManageLiquidAssetsPhase(state.phase)) {
+  if (!canManageLiquidAssetsPhase(state.phase) || state.pendingAmnesty) {
     return { state, events: [] }
   }
   const toPlayer = state.players.find((p) => p.id === action.toPlayerId)
@@ -2551,6 +2575,212 @@ function handleRejectTrade(state: GameState, playerId: string): ReducerResult {
   }
 }
 
+function buildValidatedAmnestyOffer(
+  state: GameState,
+  debtor: Player,
+  creditor: Player,
+  responderId: string,
+  debtAmount: number,
+  reasonLabel: string,
+  terms: { offerCash: number; offerTileIds: number[] },
+): AmnestyOffer | null {
+  if (
+    debtor.bankrupt ||
+    creditor.bankrupt ||
+    debtor.id === creditor.id ||
+    (responderId !== debtor.id && responderId !== creditor.id)
+  ) {
+    return null
+  }
+
+  const offerCash = Math.max(0, Math.floor(Number.isFinite(terms.offerCash) ? terms.offerCash : 0))
+  if (offerCash > debtor.cash) return null
+
+  const offerTileIds = Array.from(new Set(terms.offerTileIds))
+  if (offerCash === 0 && offerTileIds.length === 0) return null
+
+  const validTiles = offerTileIds.every(
+    (tid) => isOwnableTile(getTileById(tid)) && state.owners[tid] === debtor.id,
+  )
+  if (!validTiles) return null
+
+  return {
+    id: `amnesty-${amnestyCounter++}`,
+    debtorId: debtor.id,
+    creditorId: creditor.id,
+    responderId,
+    debtAmount,
+    reasonLabel,
+    offerCash,
+    offerTileIds,
+  }
+}
+
+function handleProposeAmnesty(
+  state: GameState,
+  currentPlayer: Player,
+  action: Extract<GameAction, { type: 'PROPOSE_AMNESTY' }>,
+): ReducerResult {
+  const debt = state.pendingDebt
+  if (
+    state.phase !== 'awaiting_debt_settlement' ||
+    !debt ||
+    !debt.creditorId ||
+    debt.playerId !== currentPlayer.id ||
+    state.pendingTrade ||
+    state.pendingAmnesty
+  ) {
+    return { state, events: [] }
+  }
+
+  const creditor = state.players.find((p) => p.id === debt.creditorId && !p.bankrupt)
+  if (!creditor) return { state, events: [] }
+
+  const amnesty = buildValidatedAmnestyOffer(
+    state,
+    currentPlayer,
+    creditor,
+    creditor.id,
+    debt.amount,
+    debt.reasonLabel,
+    action,
+  )
+  if (!amnesty) return { state, events: [] }
+
+  return {
+    state: {
+      ...state,
+      pendingAmnesty: amnesty,
+      logs: appendLog(
+        state.logs,
+        `🕊️ ${currentPlayer.name} mengajukan AMNESTI pelunasan $${debt.amount} kepada ${creditor.name}!`,
+      ),
+    },
+    events: [{ type: 'AMNESTY_PROPOSED', amnesty }],
+  }
+}
+
+function handleCounterAmnesty(
+  state: GameState,
+  action: Extract<GameAction, { type: 'COUNTER_AMNESTY' }>,
+): ReducerResult {
+  const prev = state.pendingAmnesty
+  const debt = state.pendingDebt
+  if (
+    state.phase !== 'awaiting_debt_settlement' ||
+    !prev ||
+    !debt ||
+    prev.responderId !== action.playerId
+  ) {
+    return { state, events: [] }
+  }
+
+  const debtor = state.players.find((p) => p.id === prev.debtorId && !p.bankrupt)
+  const creditor = state.players.find((p) => p.id === prev.creditorId && !p.bankrupt)
+  if (!debtor || !creditor) return { state, events: [] }
+
+  const nextResponderId = action.playerId === creditor.id ? debtor.id : creditor.id
+  const counterOffer = buildValidatedAmnestyOffer(
+    state,
+    debtor,
+    creditor,
+    nextResponderId,
+    debt.amount,
+    debt.reasonLabel,
+    action,
+  )
+  if (!counterOffer) return { state, events: [] }
+
+  const actor = action.playerId === creditor.id ? creditor : debtor
+  const target = nextResponderId === creditor.id ? creditor : debtor
+  return {
+    state: {
+      ...state,
+      pendingAmnesty: counterOffer,
+      logs: appendLog(
+        state.logs,
+        `🕊️ ${actor.name} mengirim syarat balik AMNESTI ke ${target.name}.`,
+      ),
+    },
+    events: [{ type: 'AMNESTY_COUNTERED', amnesty: counterOffer }],
+  }
+}
+
+function handleAcceptAmnesty(state: GameState, playerId: string): ReducerResult {
+  const amnesty = state.pendingAmnesty
+  const debt = state.pendingDebt
+  if (
+    state.phase !== 'awaiting_debt_settlement' ||
+    !amnesty ||
+    !debt ||
+    amnesty.responderId !== playerId
+  ) {
+    return { state, events: [] }
+  }
+
+  const debtor = state.players.find((p) => p.id === amnesty.debtorId && !p.bankrupt)
+  const creditor = state.players.find((p) => p.id === amnesty.creditorId && !p.bankrupt)
+  if (!debtor || !creditor || amnesty.offerCash > debtor.cash) {
+    return { state: { ...state, pendingAmnesty: null }, events: [] }
+  }
+
+  const validOwnership = amnesty.offerTileIds.every((tid) => state.owners[tid] === debtor.id)
+  if (!validOwnership) {
+    return { state: { ...state, pendingAmnesty: null }, events: [] }
+  }
+
+  const players = state.players.map((p) => {
+    if (p.id === debtor.id) return { ...p, cash: p.cash - amnesty.offerCash }
+    if (p.id === creditor.id) return { ...p, cash: p.cash + amnesty.offerCash }
+    return p
+  })
+
+  const owners = { ...state.owners }
+  for (const tid of amnesty.offerTileIds) {
+    owners[tid] = creditor.id
+  }
+
+  const assetNames = amnesty.offerTileIds.map((tid) => getTileById(tid).shortName)
+  if (amnesty.offerCash > 0) assetNames.push(`$${amnesty.offerCash}`)
+  const summaryText = assetNames.length > 0 ? assetNames.join(', ') : '$0'
+
+  return {
+    state: {
+      ...state,
+      players,
+      owners,
+      pendingDebt: null,
+      pendingAmnesty: null,
+      phase: debt.nextPhaseAfter,
+      logs: appendLog(
+        state.logs,
+        `🤝 AMNESTI SEPAKAT! ${creditor.name} menganggap tagihan $${debt.amount} (${debt.reasonLabel}) milik ${debtor.name} LUNAS dengan ${summaryText}!`,
+      ),
+    },
+    events: [{ type: 'AMNESTY_ACCEPTED', amnesty }],
+  }
+}
+
+function handleRejectAmnesty(state: GameState, playerId: string): ReducerResult {
+  const amnesty = state.pendingAmnesty
+  if (!amnesty || (amnesty.responderId !== playerId && amnesty.debtorId !== playerId)) {
+    return { state, events: [] }
+  }
+
+  const rejector = state.players.find((p) => p.id === playerId)
+  return {
+    state: {
+      ...state,
+      pendingAmnesty: null,
+      logs: appendLog(
+        state.logs,
+        `${rejector?.name ?? 'Pemain'} menolak/membatalkan tawaran Amnesti.`,
+      ),
+    },
+    events: [{ type: 'AMNESTY_REJECTED', amnesty }],
+  }
+}
+
 function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
   const debt = state.pendingDebt
   if (
@@ -2621,6 +2851,7 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
         ...state,
         players,
         pendingDebt: null,
+        pendingAmnesty: null,
         phase: debt.nextPhaseAfter,
         logs: appendLog(
           state.logs,
@@ -2649,6 +2880,7 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
         ...state,
         players,
         pendingDebt: null,
+        pendingAmnesty: null,
         phase: debt.nextPhaseAfter,
         logs: appendLog(
           state.logs,
@@ -2788,6 +3020,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
         freeParkingPot: nextPot,
         pendingDebt: null,
+        pendingAmnesty: null,
         phase: 'game_over',
         winnerId: winner.id,
         logs,
@@ -2808,6 +3041,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
         freeParkingPot: nextPot,
         pendingDebt: null,
+        pendingAmnesty: null,
         logs,
       },
       events,

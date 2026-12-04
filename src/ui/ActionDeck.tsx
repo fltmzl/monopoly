@@ -42,18 +42,22 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
 function useSpacebarBlocked(disabled: boolean): boolean {
   const settingsModalOpen = useGameStore((s) => s.settingsModalOpen)
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
+  const amnestyModalOpen = useGameStore((s) => s.amnestyModalOpen)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
   const hasPendingTrade = useGameStore((s) => Boolean(s.game.pendingTrade))
+  const hasPendingAmnesty = useGameStore((s) => Boolean(s.game.pendingAmnesty))
   return (
     disabled ||
     settingsModalOpen ||
     tradeModalOpen ||
+    amnestyModalOpen ||
     Boolean(walletPlayerId) ||
     Boolean(drawnCardPopup) ||
     Boolean(sessionPausedNotice) ||
-    hasPendingTrade
+    hasPendingTrade ||
+    hasPendingAmnesty
   )
 }
 
@@ -767,7 +771,9 @@ export function ActionDeck() {
             </div>
           ) : game.phase === 'awaiting_debt_settlement' && game.pendingDebt ? (
             <GamePanel className="rounded-2xl border-rose-400/70 px-4 py-2.5 font-display text-sm font-bold text-rose-200">
-              Pelunasan Tagihan ${game.pendingDebt.amount.toLocaleString()} (Jual Aset / Trade)
+              {game.pendingAmnesty
+                ? `Negosiasi Amnesti ($${game.pendingDebt.amount.toLocaleString()})...`
+                : `Pelunasan Tagihan $${game.pendingDebt.amount.toLocaleString()} (Jual Aset / Trade / Amnesti)`}
             </GamePanel>
           ) : game.phase === 'awaiting_card_reveal' && game.pendingDrawnCard ? (
             <GameButton

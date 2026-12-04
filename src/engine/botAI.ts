@@ -8,7 +8,7 @@ import {
   canUnmortgageProperty,
   ownsFullColorGroup,
 } from './reducer'
-import type { GameAction, GameState, TradeOffer } from './types'
+import type { AmnestyOffer, GameAction, GameState, TradeOffer } from './types'
 
 const SAFETY_CASH_RESERVE = 120
 const BUILD_CASH_RESERVE = 160
@@ -68,6 +68,33 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
   return receivedValue >= givenValue * 0.95 && receivedValue > 0
 }
 
+function estimateAmnestyOfferValue(state: GameState, amnesty: AmnestyOffer): number {
+  let total = amnesty.offerCash
+  for (const tid of amnesty.offerTileIds) {
+    const tile = getTileById(tid)
+    const houseLvl = state.houses[tid] ?? 0
+    const buildingValue =
+      tile.type === 'property' && houseLvl > 0
+        ? Math.round(houseLvl * (tile.houseCost ?? 100) * 0.8)
+        : 0
+    total += estimateTileStrategicValue(state, tid, amnesty.creditorId) + buildingValue
+  }
+  return total
+}
+
+function shouldBotAcceptAmnesty(state: GameState, amnesty: AmnestyOffer, botId: string): boolean {
+  const offerValue = estimateAmnestyOfferValue(state, amnesty)
+  if (amnesty.creditorId === botId) {
+    return offerValue >= amnesty.debtAmount * 0.78 && offerValue > 0
+  }
+  // Bot is the debtor receiving a counter-offer: accept if it avoids bankruptcy or is reasonable
+  const maxLiquid = calculateMaxLiquidationCash(state, botId)
+  if (maxLiquid < amnesty.debtAmount) {
+    return true
+  }
+  return offerValue <= amnesty.debtAmount * 1.25
+}
+
 export function decideBotAction(state: GameState): GameAction | null {
   if (state.phase === 'game_over') return null
 
@@ -78,6 +105,15 @@ export function decideBotAction(state: GameState): GameAction | null {
     return shouldBotAcceptTrade(state, state.pendingTrade)
       ? { type: 'ACCEPT_TRADE', playerId: recipient.id }
       : { type: 'REJECT_TRADE', playerId: recipient.id }
+  }
+
+  // 1b. Evaluate incoming Amnesty proposal addressed to a Bot
+  if (state.pendingAmnesty) {
+    const responder = state.players.find((p) => p.id === state.pendingAmnesty!.responderId)
+    if (!responder || !responder.isBot || responder.bankrupt) return null
+    return shouldBotAcceptAmnesty(state, state.pendingAmnesty, responder.id)
+      ? { type: 'ACCEPT_AMNESTY', playerId: responder.id }
+      : { type: 'REJECT_AMNESTY', playerId: responder.id }
   }
 
   // 2. Participate in active Auction turn if current bidder is a Bot

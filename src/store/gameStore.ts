@@ -434,6 +434,49 @@ function pickBannerFromEvents(
     }
   }
 
+  const amnestyProposed = events.find((e) => e.type === 'AMNESTY_PROPOSED')
+  if (amnestyProposed) {
+    const d = state.players.find((p) => p.id === amnestyProposed.amnesty.debtorId)
+    const c = state.players.find((p) => p.id === amnestyProposed.amnesty.creditorId)
+    return {
+      title: 'TAWARAN AMNESTI! 🕊️',
+      subtitle: `${d?.name ?? 'Pemain'} menawarkan aset sebagai pelunasan ke ${c?.name ?? 'Kreditur'}.`,
+      tone: 'blue',
+    }
+  }
+
+  const amnestyCountered = events.find((e) => e.type === 'AMNESTY_COUNTERED')
+  if (amnestyCountered) {
+    const responder = state.players.find((p) => p.id === amnestyCountered.amnesty.responderId)
+    return {
+      title: 'SYARAT BALIK AMNESTI!',
+      subtitle: `Menunggu tanggapan ${responder?.name ?? 'Pemain'} untuk pelunasan utang.`,
+      tone: 'gold',
+    }
+  }
+
+  const amnestyAccepted = events.find((e) => e.type === 'AMNESTY_ACCEPTED')
+  if (amnestyAccepted) {
+    const d = state.players.find((p) => p.id === amnestyAccepted.amnesty.debtorId)
+    const c = state.players.find((p) => p.id === amnestyAccepted.amnesty.creditorId)
+    return {
+      title: 'AMNESTI DISETUJUI! 🕊️',
+      subtitle: `${c?.name ?? 'Kreditur'} menganggap tagihan $${amnestyAccepted.amnesty.debtAmount.toLocaleString()} milik ${d?.name ?? 'Pemain'} LUNAS!`,
+      tone: 'gold',
+      emphasis: true,
+      durationMs: 3600,
+    }
+  }
+
+  const amnestyRejected = events.find((e) => e.type === 'AMNESTY_REJECTED')
+  if (amnestyRejected) {
+    return {
+      title: 'AMNESTI DITOLAK',
+      subtitle: 'Penghutang perlu jual aset, trade, atau ajukan ulang amnesti.',
+      tone: 'red',
+    }
+  }
+
   const auctionEnded = events.find((e) => e.type === 'AUCTION_ENDED')
   if (auctionEnded && !auctionEnded.winnerId) {
     const tile = getTileById(auctionEnded.tileId)
@@ -548,6 +591,10 @@ function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<s
         emotes[ev.trade.fromPlayerId] = 'Deal! 🤝'
         emotes[ev.trade.toPlayerId] = 'Deal! 🤝'
         break
+      case 'AMNESTY_ACCEPTED':
+        emotes[ev.amnesty.debtorId] = 'Lunas! 🕊️'
+        emotes[ev.amnesty.creditorId] = 'Deal! 🤝'
+        break
       case 'GAME_WON':
         emotes[ev.winnerId] = 'Juara! 🏆'
         break
@@ -579,6 +626,7 @@ interface GameStoreState {
   hoveredTileId: number | null
   walletPlayerId: string | null
   tradeModalOpen: boolean
+  amnestyModalOpen: boolean
   drawnCardPopup: { card: GameCard; playerId: string } | null
   pathTrailTileIds: number[]
   activeBanner: GameBanner | null
@@ -625,6 +673,7 @@ interface GameStoreState {
   setHoveredTileId: (tileId: number | null) => void
   setWalletPlayerId: (playerId: string | null) => void
   setTradeModalOpen: (open: boolean) => void
+  setAmnestyModalOpen: (open: boolean) => void
   dismissDrawnCard: () => void
   clearBanner: () => void
 
@@ -851,6 +900,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           e.type === 'AUCTION_BID' ||
           e.type === 'TRADE_PROPOSED' ||
           e.type === 'TRADE_COUNTERED' ||
+          e.type === 'AMNESTY_PROPOSED' ||
+          e.type === 'AMNESTY_COUNTERED' ||
           e.type === 'PROPERTY_TAKEN_OVER' ||
           e.type === 'PROPERTIES_SWAPPED' ||
           e.type === 'POSITIONS_SWAPPED',
@@ -858,11 +909,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     ) {
       soundFX.playAuctionBid()
     } else if (
-      events.some((e) => e.type === 'TRADE_REJECTED' || e.type === 'PROPERTY_FORCED_MORTGAGED')
+      events.some(
+        (e) =>
+          e.type === 'TRADE_REJECTED' ||
+          e.type === 'AMNESTY_REJECTED' ||
+          e.type === 'PROPERTY_FORCED_MORTGAGED',
+      )
     ) {
       soundFX.playUiDeny()
     } else if (
-      events.some((e) => e.type === 'PROPERTY_BOUGHT' || e.type === 'TRADE_COMPLETED')
+      events.some(
+        (e) =>
+          e.type === 'PROPERTY_BOUGHT' ||
+          e.type === 'TRADE_COMPLETED' ||
+          e.type === 'AMNESTY_ACCEPTED',
+      )
     ) {
       soundFX.playBuyProperty()
     } else if (rentPaidEv) {
@@ -970,9 +1031,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const nextCurrentPlayer = nextGame.players[nextGame.currentPlayerIndex]
     const canKeepTradeModalOpen =
       !nextGame.pendingTrade &&
+      !nextGame.pendingAmnesty &&
       (nextGame.phase === 'awaiting_roll' ||
         nextGame.phase === 'awaiting_end_turn' ||
         nextGame.phase === 'awaiting_debt_settlement') &&
+      isPlayerControlledLocally(get().playMode, get().localPlayerId, nextCurrentPlayer)
+    const canKeepAmnestyModalOpen =
+      !nextGame.pendingTrade &&
+      !nextGame.pendingAmnesty &&
+      nextGame.phase === 'awaiting_debt_settlement' &&
+      Boolean(nextGame.pendingDebt?.creditorId) &&
       isPlayerControlledLocally(get().playMode, get().localPlayerId, nextCurrentPlayer)
 
     if (abortIfStale()) return
@@ -984,6 +1052,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       isRollingDice: false,
       onlineTradeComposingPlayerId: null,
       tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
+      amnestyModalOpen: canKeepAmnestyModalOpen ? curr.amnestyModalOpen : false,
       drawnCardPopup: humanCardDrawn
         ? { card: humanCardDrawn.card, playerId: humanCardDrawn.playerId }
         : nextGame.phase === 'awaiting_card_reveal'
@@ -1331,6 +1400,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineTradeComposingPlayerId: null,
           isAnimating: false,
           isRollingDice: false,
+          tradeModalOpen: false,
+          amnestyModalOpen: false,
           drawnCardPopup: null,
           activeDiceSim: null,
           pathTrailTileIds: [],
@@ -1381,6 +1452,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     hoveredTileId: null,
     walletPlayerId: null,
     tradeModalOpen: false,
+    amnestyModalOpen: false,
     drawnCardPopup: null,
     pathTrailTileIds: [],
     activeBanner: null,
@@ -1440,6 +1512,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         hoveredTileId: null,
         walletPlayerId: null,
         tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1478,6 +1551,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         hoveredTileId: null,
         walletPlayerId: null,
         tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1525,6 +1599,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1560,6 +1636,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1594,6 +1672,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1643,6 +1723,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineTradeComposingPlayerId: null,
         isAnimating: false,
         isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1734,6 +1816,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         sessionPausedNotice: null,
         isAnimating: false,
         isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1810,6 +1894,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const currentPlayer = state.game.players[state.game.currentPlayerIndex]
     const canCompose =
       !state.game.pendingTrade &&
+      !state.game.pendingAmnesty &&
       (state.game.phase === 'awaiting_roll' ||
         state.game.phase === 'awaiting_end_turn' ||
         state.game.phase === 'awaiting_debt_settlement') &&
@@ -1820,6 +1905,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (state.playMode === 'online' && activeRoomInstance) {
       activeRoomInstance.send('trade_composing', { composing: nextOpen })
     }
+  },
+  setAmnestyModalOpen: (open) => {
+    const state = get()
+    const currentPlayer = state.game.players[state.game.currentPlayerIndex]
+    const canCompose =
+      !state.game.pendingTrade &&
+      !state.game.pendingAmnesty &&
+      state.game.phase === 'awaiting_debt_settlement' &&
+      Boolean(state.game.pendingDebt?.creditorId) &&
+      isPlayerControlledLocally(state.playMode, state.localPlayerId, currentPlayer)
+
+    set({ amnestyModalOpen: open && canCompose })
   },
   dismissDrawnCard: () => set({ drawnCardPopup: null }),
   clearBanner: () => set({ activeBanner: null }),
@@ -2029,6 +2126,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const reasonLabel = 'Sewa Marina Bay Sands (Simulasi Dev)'
       return {
         tradeModalOpen: false,
+        amnestyModalOpen: false,
         walletPlayerId: null,
         selectedTileId: null,
         drawnCardPopup: null,
@@ -2042,6 +2140,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           pendingPropertyTileId: null,
           auction: null,
           pendingTrade: null,
+          pendingAmnesty: null,
           pendingDebt: {
             playerId: currentPlayer.id,
             amount: debtAmount,
