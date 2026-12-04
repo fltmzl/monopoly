@@ -40,16 +40,17 @@ export function getOrCreatePersistentResumeKey(): string {
 export function getColyseusEndpoint(): string {
   const envUrl = import.meta.env?.VITE_WS_URL as string | undefined
   if (envUrl) return envUrl
-  const rawPort = Number(import.meta.env?.VITE_SERVER_PORT)
-  const serverPort = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 2567
-  if (typeof window === 'undefined') return `ws://localhost:${serverPort}`
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const host = window.location.hostname || 'localhost'
-  return `${proto}//${host}:${serverPort}`
+  if (typeof window === 'undefined') {
+    const rawPort = Number(import.meta.env?.VITE_SERVER_PORT)
+    const serverPort = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 2567
+    return `ws://localhost:${serverPort}`
+  }
+  return '/colyseus'
 }
 
 export function getServerHttpUrl(): string {
   const ws = getColyseusEndpoint().replace(/\/+$/, '')
+  if (ws.startsWith('/')) return ws
   if (ws.startsWith('wss://')) return `https://${ws.slice('wss://'.length)}`
   if (ws.startsWith('ws://')) return `http://${ws.slice('ws://'.length)}`
   return ws

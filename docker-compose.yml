@@ -31,5 +31,7 @@ services:
         condition: service_healthy
     environment:
       VITE_PORT: ${VITE_PORT:-5173}
+      VITE_SERVER_PORT: ${VITE_SERVER_PORT:-2567}
+      VITE_SERVER_INTERNAL_URL: http://server:${VITE_SERVER_PORT:-2567}
     ports:
       - "${VITE_PORT:-5173}:${VITE_PORT:-5173}"
