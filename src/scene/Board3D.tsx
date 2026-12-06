@@ -3,8 +3,12 @@ import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
 import { BOARD_SIZE, BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
-import type { AsianCountryCode, Tile } from '../engine'
-import { useGameStore, type RentImpact } from '../store/gameStore'
+import type { AsianCountryCode, HiddenTrapKind, Tile } from '../engine'
+import {
+  canViewPlayerHiddenTraps,
+  useGameStore,
+  type RentImpact,
+} from '../store/gameStore'
 import { BOARD_INNER_HALF, BOARD_OUTER_HALF, TILE_TRANSFORMS } from './boardLayout'
 import { CenterPotMoney3D } from './CenterPotMoney3D'
 import {
@@ -818,6 +822,51 @@ function PropertyBuildings3D({
   )
 }
 
+function HiddenTrapBeacon3D({
+  position,
+  kind,
+}: {
+  position: [number, number, number]
+  kind: HiddenTrapKind
+}) {
+  const coreRef = useRef<THREE.Mesh>(null)
+  const color =
+    kind === 'cash_bomb'
+      ? '#ef4444'
+      : kind === 'teleport_owner'
+        ? '#a855f7'
+        : kind === 'steal_card'
+          ? '#f59e0b'
+          : '#38bdf8'
+
+  useFrame((state) => {
+    const m = coreRef.current
+    if (!m) return
+    const pulse = 1 + Math.sin(state.clock.elapsedTime * 5.2) * 0.16
+    m.scale.setScalar(pulse)
+    m.rotation.y = state.clock.elapsedTime * 1.4
+  })
+
+  return (
+    <group position={position}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} castShadow={false} receiveShadow={false}>
+        <ringGeometry args={[0.075, 0.125, 16]} />
+        <meshBasicMaterial color={color} transparent opacity={0.85} />
+      </mesh>
+      <mesh ref={coreRef} position={[0, 0.055, 0]} castShadow={false} receiveShadow={false}>
+        <octahedronGeometry args={[0.072, 0]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={1.15}
+          roughness={0.25}
+          metalness={0.35}
+        />
+      </mesh>
+    </group>
+  )
+}
+
 interface TileMeshProps {
   tile: Tile
   ownerColor?: string
@@ -829,6 +878,7 @@ interface TileMeshProps {
   isDangerZone?: boolean
   activeRentImpact?: RentImpact | null
   showBuyFirstBadge?: boolean
+  hiddenTrapKind?: HiddenTrapKind | null
   isSelected: boolean
   onSelect: (tileId: number) => void
   onHoverChange: (tileId: number | null) => void
@@ -845,6 +895,7 @@ const TileMesh = memo(function TileMesh({
   isDangerZone = false,
   activeRentImpact = null,
   showBuyFirstBadge = false,
+  hiddenTrapKind = null,
   isSelected,
   onSelect,
   onHoverChange,
@@ -1100,6 +1151,14 @@ const TileMesh = memo(function TileMesh({
           </group>
         )}
 
+        {/* Owner-only secret hidden trap indicator */}
+        {hiddenTrapKind && (
+          <HiddenTrapBeacon3D
+            position={[-w / 2 + 0.16, 0.068, d / 2 - 0.18]}
+            kind={hiddenTrapKind}
+          />
+        )}
+
         {/* Owner territory marker & flagpole */}
         {ownerColor && (
           <group position={[0, 0.056, -d / 2 + 0.06]}>
@@ -1212,10 +1271,13 @@ export const Board3D = memo(function Board3D() {
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
+  const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const phase = useGameStore((s) => s.game.phase)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const visualPositions = useGameStore((s) => s.visualPositions)
   const pathTrailTileIds = useGameStore((s) => s.pathTrailTileIds)
   const rentImpact = useGameStore((s) => s.rentImpact)
@@ -1259,6 +1321,24 @@ export const Board3D = memo(function Board3D() {
   const currentLandingTileId = currentPlayer
     ? (visualPositions[currentPlayer.id] ?? currentPlayer.position)
     : null
+
+  const visibleTrapByTile = useMemo(() => {
+    const map: Record<number, HiddenTrapKind> = {}
+    for (const tr of hiddenTraps) {
+      if (
+        canViewPlayerHiddenTraps(
+          playMode,
+          localPlayerId,
+          players,
+          currentPlayer?.id,
+          tr.ownerId,
+        )
+      ) {
+        map[tr.tileId] = tr.kind
+      }
+    }
+    return map
+  }, [hiddenTraps, playMode, localPlayerId, players, currentPlayer?.id])
 
   const dangerZoneTileIds = useMemo(() => {
     const danger = new Set<number>()
@@ -1363,6 +1443,7 @@ export const Board3D = memo(function Board3D() {
             isDangerZone={dangerZoneTileIds.has(tile.id)}
             activeRentImpact={rentImpact && rentImpact.tileId === tile.id ? rentImpact : null}
             showBuyFirstBadge={Boolean(tile.isCountryHub && countryBuyFirst)}
+            hiddenTrapKind={visibleTrapByTile[tile.id] ?? null}
             isSelected={selectedTileId === tile.id}
             onSelect={setSelectedTileId}
             onHoverChange={setHoveredTileId}

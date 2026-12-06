@@ -1,12 +1,29 @@
 import { useState } from 'react'
-import { Building2, Home, Sparkles, Wallet, X } from 'lucide-react'
+import {
+  Ban,
+  Bomb,
+  Building2,
+  Home,
+  KeyRound,
+  Repeat,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  Wallet,
+  X,
+  Zap,
+} from 'lucide-react'
 import {
   BOARD_TILES,
+  CHANCE_CARDS,
   COLOR_GROUP_HEX,
+  COMMUNITY_CHEST_CARDS,
   calculateTileRent,
+  getTileById,
 } from '../engine'
-import type { ColorGroup, Tile } from '../engine'
-import { useGameStore } from '../store/gameStore'
+import type { ColorGroup, HeldDeckCard, HiddenTrapKind, Tile } from '../engine'
+import { canViewPlayerHiddenTraps, useGameStore } from '../store/gameStore'
 import {
   CountryFlag,
   DeedCard,
@@ -24,19 +41,39 @@ function isGroupComplete(owners: Record<number, string>, ownerId: string, group?
   return groupTiles.length > 0 && groupTiles.every((t) => owners[t.id] === ownerId)
 }
 
+function resolveHeldCardTitles(held: HeldDeckCard[] | undefined): string[] {
+  if (!held || held.length === 0) return []
+  return held
+    .map((entry) => {
+      const list = entry.deck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
+      return list[entry.cardIndex]?.title
+    })
+    .filter((t): t is string => Boolean(t))
+}
+
 export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
   const players = useGameStore((s) => s.game.players)
+  const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
+  const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
+  const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
+  const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
+  const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
+  const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
 
   const player = players.find((p) => p.id === walletPlayerId) ?? null
+  const isActiveTurnPlayer = Boolean(
+    player && players[currentPlayerIndex]?.id === player.id && phase !== 'game_over',
+  )
   const ownedTiles = player
     ? BOARD_TILES.filter((t) => owners[t.id] === player.id)
     : []
@@ -152,6 +189,197 @@ export function PropertyWalletModal() {
                 )}
             </div>
 
+            {/* Holdable Cards & Active Buffs Showcase */}
+            {(() => {
+              const angelCount = player.angelCards ?? 0
+              const jailCount = player.jailCards ?? 0
+              const discountCount = player.buildDiscountCards ?? 0
+              const shieldCount = player.takeoverShieldCards ?? 0
+              const hasRentBoost = Boolean(rentBoostByPlayer[player.id] && !player.bankrupt)
+              const hasReverseRent = Boolean(reverseRentCasterId === player.id && !player.bankrupt)
+              const hasBonusTurn = isActiveTurnPlayer && bonusRolls > 0
+              const canSeeTraps = canViewPlayerHiddenTraps(
+                playMode,
+                localPlayerId,
+                players,
+                players[currentPlayerIndex]?.id,
+                player.id,
+              )
+              const ownVisibleTraps = canSeeTraps
+                ? hiddenTraps.filter((tr) => tr.ownerId === player.id)
+                : []
+              const trapKindLabels: Record<HiddenTrapKind, string> = {
+                cash_bomb: 'Bom Tunai (25%)',
+                teleport_owner: 'Portal Sewa Paksa',
+                steal_card: 'Rampas Kartu',
+                jail_trap: 'Jebakan Penjara',
+              }
+              const embargoedOwnedGroups = Array.from(
+                new Set(
+                  ownedTiles
+                    .map((t) => t.group)
+                    .filter((g): g is ColorGroup => Boolean(g && embargoedGroups[g])),
+                ),
+              )
+              const hasAnyCardOrBuff =
+                angelCount > 0 ||
+                jailCount > 0 ||
+                discountCount > 0 ||
+                shieldCount > 0 ||
+                hasRentBoost ||
+                hasReverseRent ||
+                hasBonusTurn ||
+                ownVisibleTraps.length > 0 ||
+                embargoedOwnedGroups.length > 0
+
+              const angelTitles = resolveHeldCardTitles(player.heldAngelCards)
+              const jailTitles = resolveHeldCardTitles(player.heldJailCards)
+              const discountTitles = resolveHeldCardTitles(player.heldBuildDiscountCards)
+              const shieldTitles = resolveHeldCardTitles(player.heldTakeoverShieldCards)
+
+              return (
+                <div className="mt-3 rounded-2xl border border-amber-300/20 bg-slate-950/55 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="font-display text-xs font-extrabold tracking-wide text-amber-200 uppercase">
+                      Kartu Pegangan & Efek Aktif
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      {angelCount + jailCount + discountCount + shieldCount} Kartu
+                    </span>
+                  </div>
+
+                  {!hasAnyCardOrBuff ? (
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      Belum memiliki kartu pegangan (Kartu Angel, Bebas Penjara, Voucher Diskon 50%, atau Perisai Anti-Takeover).
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {angelCount > 0 && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-sky-400/40 bg-sky-950/45 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/25 text-sky-300">
+                            <ShieldCheck className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-display text-xs font-extrabold text-sky-200">
+                                Kartu Angel ×{angelCount}
+                              </span>
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {angelTitles[0]
+                                ? `${angelTitles.join(', ')} — Gratis 1× sewa mahal ($0).`
+                                : 'Gratis 1× tagihan sewa mahal ($0) saat singgah di properti lawan.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {jailCount > 0 && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-950/40 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/25 text-amber-300">
+                            <KeyRound className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-xs font-extrabold text-amber-200">
+                              Bebas Penjara ×{jailCount}
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {jailTitles[0]
+                                ? `${jailTitles.join(', ')} — Keluar gratis atau tukar saat Trade.`
+                                : 'Keluar Penjara gratis kapan saja atau tukar saat Trade.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {discountCount > 0 && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-emerald-400/40 bg-emerald-950/45 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/25 text-emerald-300">
+                            <Tag className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-xs font-extrabold text-emerald-200">
+                              Voucher Diskon 50% ×{discountCount}
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {discountTitles[0]
+                                ? `${discountTitles.join(', ')} — Hemat 50% biaya bangun 1 Rumah/Hotel.`
+                                : 'Potong 50% biaya bangun 1 Rumah/Hotel lewat menu properti.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {shieldCount > 0 && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-violet-400/40 bg-violet-950/45 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/25 text-violet-300">
+                            <Shield className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-xs font-extrabold text-violet-200">
+                              Perisai Anti-Takeover ×{shieldCount}
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {shieldTitles[0]
+                                ? `${shieldTitles.join(', ')} — Otomatis gagalkan 1× sabotase/takeover lawan.`
+                                : 'Otomatis gagalkan 1× Ambil Alih, Tukar, Gadai, atau Bongkar lawan.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {hasRentBoost && (
+                        <div className="flex items-center gap-2 rounded-xl border border-yellow-300/40 bg-yellow-950/35 px-2.5 py-2 text-[11px] font-extrabold text-yellow-200">
+                          <Sparkles className="h-4 w-4 shrink-0 text-yellow-300" />
+                          <span>Festival Turis Aktif: Semua properti 2× Sewa!</span>
+                        </div>
+                      )}
+
+                      {hasBonusTurn && (
+                        <div className="flex items-center gap-2 rounded-xl border border-cyan-300/40 bg-cyan-950/35 px-2.5 py-2 text-[11px] font-extrabold text-cyan-200">
+                          <Zap className="h-4 w-4 shrink-0 text-cyan-300" />
+                          <span>Giliran Ekstra Tersimpan: +{bonusRolls}× Lempar Dadu!</span>
+                        </div>
+                      )}
+
+                      {hasReverseRent && (
+                        <div className="flex items-center gap-2 rounded-xl border border-purple-300/45 bg-purple-950/45 px-2.5 py-2 text-[11px] font-extrabold text-purple-200">
+                          <Repeat className="h-4 w-4 shrink-0 text-purple-300" />
+                          <span>Sewa Terbalik Aktif: Pemilik properti bayar ke tamu (1 putaran)!</span>
+                        </div>
+                      )}
+
+                      {ownVisibleTraps.map((tr) => {
+                        const trapTile = getTileById(tr.tileId)
+                        return (
+                          <div
+                            key={tr.id}
+                            className="flex items-center gap-2 rounded-xl border border-rose-400/50 bg-rose-950/45 px-2.5 py-2 text-[11px] font-extrabold text-rose-100"
+                          >
+                            <Bomb className="h-4 w-4 shrink-0 text-rose-300" />
+                            <span>
+                              Ranjau Rahasia di #{trapTile.id} {trapTile.shortName} (
+                              {trapKindLabels[tr.kind]})
+                            </span>
+                          </div>
+                        )
+                      })}
+
+                      {embargoedOwnedGroups.map((grp) => (
+                        <div
+                          key={`emb-${grp}`}
+                          className="flex items-center gap-2 rounded-xl border border-rose-400/45 bg-rose-950/45 px-2.5 py-2 text-[11px] font-extrabold text-rose-200"
+                        >
+                          <Ban className="h-4 w-4 shrink-0 text-rose-300" />
+                          <span>Grup {grp.toUpperCase()} sedang Embargo (Sewa $0)!</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+
             {/* Owned Cards Grid */}
             <div className="mt-4 max-h-[55vh] overflow-y-auto pr-1">
               {ownedTiles.length === 0 ? (
@@ -178,13 +406,15 @@ export function PropertyWalletModal() {
                     ).length
                     const level = houses[tile.id] ?? 0
                     const isMortgaged = Boolean(mortgaged[tile.id])
-                    const activeRentLabel = isMortgaged
-                      ? '$0'
-                      : tile.type === 'utility'
-                        ? utilityCount >= 2
-                          ? '10x Dadu'
-                          : '4x Dadu'
-                        : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer)}`
+                    const isEmbargoed = Boolean(tile.group && embargoedGroups[tile.group])
+                    const activeRentLabel =
+                      isMortgaged || isEmbargoed
+                        ? '$0'
+                        : tile.type === 'utility'
+                          ? utilityCount >= 2
+                            ? '10x Dadu'
+                            : '4x Dadu'
+                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups)}`
 
                     return (
                       <button
@@ -236,6 +466,10 @@ export function PropertyWalletModal() {
                               <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                                 Gadai
                               </span>
+                            ) : isEmbargoed ? (
+                              <span className="rounded-md bg-rose-700 px-1.5 py-0.5 text-[9px] font-black text-amber-100 shadow">
+                                Embargo
+                              </span>
                             ) : level >= 5 ? (
                               <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-amber-200 shadow">
                                 <Building2 className="h-2.5 w-2.5" />
@@ -283,14 +517,23 @@ export function PropertyWalletModal() {
             houseLevel={houses[inspectTile.id] ?? 0}
             mortgaged={Boolean(mortgaged[inspectTile.id])}
             activeRent={
-              mortgaged[inspectTile.id]
+              mortgaged[inspectTile.id] ||
+              (inspectTile.group && embargoedGroups[inspectTile.group])
                 ? 0
                 : inspectTile.type === 'utility'
                   ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
                       .length >= 2
                     ? '10x Dadu'
                     : '4x Dadu'
-                  : calculateTileRent(inspectTile, owners, 7, houses, mortgaged, rentBoostByPlayer)
+                  : calculateTileRent(
+                      inspectTile,
+                      owners,
+                      7,
+                      houses,
+                      mortgaged,
+                      rentBoostByPlayer,
+                      embargoedGroups,
+                    )
             }
             note={
               <span>

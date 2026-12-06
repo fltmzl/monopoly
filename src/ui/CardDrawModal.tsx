@@ -77,8 +77,26 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
     )
   }
 
-  // 1b. Angel Card Shield & Wings
-  if (kind === 'angel_card') {
+  // 1b. Holdable Protection / Discount Cards
+  if (
+    kind === 'angel_card' ||
+    kind === 'takeover_shield_card' ||
+    kind === 'build_discount_card'
+  ) {
+    const badgeColor =
+      kind === 'angel_card'
+        ? '#0284c7'
+        : kind === 'build_discount_card'
+          ? '#059669'
+          : '#7c3aed'
+    const fillColor =
+      kind === 'angel_card'
+        ? '#38bdf8'
+        : kind === 'build_discount_card'
+          ? '#34d399'
+          : '#a78bfa'
+    const emblem =
+      kind === 'angel_card' ? '★' : kind === 'build_discount_card' ? '50%' : '🛡️'
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-md">
         <path
@@ -96,25 +114,84 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
         <ellipse cx="110" cy="24" rx="28" ry="8" fill="none" stroke="#facc15" strokeWidth="5" />
         <path
           d="M78 48 L110 38 L142 48 V84 C142 108, 125 124, 110 132 C95 124, 78 108, 78 84 Z"
-          fill="#38bdf8"
-          stroke="#0284c7"
+          fill={fillColor}
+          stroke={badgeColor}
           strokeWidth="3.5"
         />
-        <text x="110" y="94" textAnchor="middle" fontSize="26" fontWeight="900" fill="#ffffff">
-          ★
+        <text
+          x="110"
+          y="92"
+          textAnchor="middle"
+          fontSize={kind === 'build_discount_card' ? '20' : '25'}
+          fontWeight="900"
+          fill="#ffffff"
+        >
+          {emblem}
         </text>
       </svg>
     )
   }
 
-  // 1c. Takeover / Swap / Upgrade / Festival Boost / Sabotage Comeback Icons
+  // 1c. Strategic Sabotage / Twist / Comeback Icons
   if (
     kind === 'forced_takeover' ||
     kind === 'swap_property' ||
     kind === 'free_upgrade' ||
     kind === 'rent_boost' ||
-    kind === 'force_mortgage'
+    kind === 'force_mortgage' ||
+    kind === 'demolish_house' ||
+    kind === 'embargo_group' ||
+    kind === 'deport_opponent' ||
+    kind === 'risk_choice' ||
+    kind === 'summon_all' ||
+    kind === 'extra_turn' ||
+    kind === 'robin_hood' ||
+    kind === 'reverse_rent' ||
+    kind === 'place_trap'
   ) {
+    const circleFill =
+      kind === 'forced_takeover' ||
+      kind === 'force_mortgage' ||
+      kind === 'demolish_house' ||
+      kind === 'embargo_group' ||
+      kind === 'deport_opponent' ||
+      kind === 'place_trap'
+        ? '#ef4444'
+        : kind === 'free_upgrade' || kind === 'robin_hood'
+          ? '#10b981'
+          : kind === 'extra_turn' || kind === 'summon_all'
+            ? '#0284c7'
+            : kind === 'reverse_rent'
+              ? '#9333ea'
+              : '#f59e0b'
+    const symbol =
+      kind === 'forced_takeover'
+        ? '⚡'
+        : kind === 'free_upgrade'
+          ? '+1'
+          : kind === 'rent_boost'
+            ? '2×'
+            : kind === 'force_mortgage'
+              ? '💸'
+              : kind === 'demolish_house'
+                ? '🏚️'
+                : kind === 'embargo_group'
+                  ? '🚫'
+                  : kind === 'deport_opponent'
+                    ? '🚔'
+                    : kind === 'risk_choice'
+                      ? '🎲'
+                      : kind === 'summon_all'
+                        ? '🧲'
+                        : kind === 'extra_turn'
+                          ? '+1🎲'
+                          : kind === 'robin_hood'
+                            ? '⚖️'
+                            : kind === 'reverse_rent'
+                              ? '🔁'
+                              : kind === 'place_trap'
+                                ? '💣'
+                                : '⇄'
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-md">
         <rect x="44" y="42" width="58" height="74" rx="10" fill="#bae6fd" stroke="#0284c7" strokeWidth="3" transform="rotate(-10 73 79)" />
@@ -122,27 +199,13 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
         <circle
           cx="110"
           cy="78"
-          r="24"
-          fill={
-            kind === 'forced_takeover' || kind === 'force_mortgage'
-              ? '#ef4444'
-              : kind === 'free_upgrade'
-                ? '#10b981'
-                : '#f59e0b'
-          }
+          r="26"
+          fill={circleFill}
           stroke="#ffffff"
           strokeWidth="3"
         />
-        <text x="110" y="86" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffffff">
-          {kind === 'forced_takeover'
-            ? '⚡'
-            : kind === 'free_upgrade'
-              ? '+1'
-              : kind === 'rent_boost'
-                ? '2×'
-                : kind === 'force_mortgage'
-                  ? '💣'
-                  : '⇄'}
+        <text x="110" y="86" textAnchor="middle" fontSize="19" fontWeight="900" fill="#ffffff">
+          {symbol}
         </text>
       </svg>
     )
@@ -172,12 +235,13 @@ function CardPhysicalArtwork({ card }: { card: GameCard }) {
     )
   }
 
-  // 3. Airplane Flight / Travel (move_to, nearest_railroad, move_steps, swap_position)
+  // 3. Airplane Flight / Travel (move_to, nearest_railroad, move_steps, swap_position, charter_flight)
   if (
     kind === 'move_to' ||
     kind === 'nearest_railroad' ||
     kind === 'move_steps' ||
-    kind === 'swap_position'
+    kind === 'swap_position' ||
+    kind === 'charter_flight'
   ) {
     return (
       <svg viewBox="0 0 220 150" className="h-36 w-full drop-shadow-sm">

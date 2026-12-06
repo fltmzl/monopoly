@@ -11,7 +11,7 @@ import {
   gameReducer,
   getTileById,
 } from './index'
-import type { PlayerSetupConfig } from './types'
+import type { GameState, PlayerSetupConfig } from './types'
 
 const PLAYERS: PlayerSetupConfig[] = [
   { id: 'p1', name: 'Alex', isBot: false, color: '#ef4444', token: 'crown' },
@@ -875,18 +875,49 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     const end2 = gameReducer(botRoll.state, { type: 'END_TURN', playerId: 'p2' })
 
-    // Move p1 near tile 39 and roll onto p2's Marina Bay Sands (#39)
+    // 1. Landing on empty land (#39, houses=0, rent $85) when cash is plenty -> pays directly WITHOUT prompting Angel card
     const nearRent = {
       ...end2.state,
       players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
     }
-    const landedRent = gameReducer(nearRent, {
+    const emptyLandPaid = gameReducer(nearRent, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(emptyLandPaid.state.phase).toBe('awaiting_end_turn')
+    expect(emptyLandPaid.state.pendingRent).toBeNull()
+    expect(emptyLandPaid.state.players[0].angelCards).toBe(1)
+    expect(emptyLandPaid.state.players[0].cash).toBe(nearRent.players[0].cash - 85)
+
+    // 2. Landing on empty land (#39, rent $85) when cash is NOT enough ($50 < $85) -> prompts Angel card
+    const lowCashState = {
+      ...end2.state,
+      players: end2.state.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 35, cash: 50 } : p,
+      ),
+    }
+    const lowCashPrompt = gameReducer(lowCashState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(lowCashPrompt.state.phase).toBe('awaiting_rent_decision')
+    expect(lowCashPrompt.state.pendingRent?.amount).toBe(85)
+
+    // 3. Landing on built property (#39 with 1 house) even with plenty of cash -> prompts Angel card and USE_ANGEL_CARD blocks rent
+    const builtRent = {
+      ...end2.state,
+      houses: { 39: 1 },
+      players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
+    }
+    const landedRent = gameReducer(builtRent, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
     expect(landedRent.state.phase).toBe('awaiting_rent_decision')
-    expect(landedRent.state.pendingRent?.amount).toBe(85)
+    expect(landedRent.state.pendingRent?.amount).toBe(420)
 
     const shielded = gameReducer(landedRent.state, {
       type: 'USE_ANGEL_CARD',
@@ -895,7 +926,7 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(shielded.state.phase).toBe('awaiting_end_turn')
     expect(shielded.state.pendingRent).toBeNull()
     expect(shielded.state.players[0].angelCards).toBe(0)
-    expect(shielded.state.players[0].cash).toBe(nearRent.players[0].cash)
+    expect(shielded.state.players[0].cash).toBe(builtRent.players[0].cash)
     expect(shielded.events.some((e) => e.type === 'ANGEL_CARD_USED')).toBe(true)
   })
 
@@ -1130,9 +1161,10 @@ describe('Monopoly Fase 1 Engine', () => {
       { type: 'END_TURN', playerId: 'p2' },
     )
 
-    // 4. p1 uses Angel card on tile 39 -> Angel card (10) returns to bottom of stack ([5, 10])
+    // 4. p1 uses Angel card on built tile 39 -> Angel card (10) returns to bottom of stack ([5, 10])
     const p1BeforeRent = {
       ...botRollEnd.state,
+      houses: { ...botRollEnd.state.houses, 39: 1 },
       currentPlayerIndex: 0,
       phase: 'awaiting_roll' as const,
       players: botRollEnd.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
@@ -1147,11 +1179,11 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(usedAngel.state.chanceOrder).toEqual([5, 10])
   })
 
-  it('has 40 unique Undian cards and 40 unique Paspor Traveling cards, and resolves new comeback mechanics', () => {
-    expect(CHANCE_CARDS).toHaveLength(40)
-    expect(COMMUNITY_CHEST_CARDS).toHaveLength(40)
+  it('has unique Undian cards and Paspor Traveling cards including classic + new cards, and resolves comeback mechanics', () => {
+    expect(CHANCE_CARDS).toHaveLength(57)
+    expect(COMMUNITY_CHEST_CARDS).toHaveLength(58)
     const allIds = [...CHANCE_CARDS, ...COMMUNITY_CHEST_CARDS].map((c) => c.id)
-    expect(new Set(allIds).size).toBe(80)
+    expect(new Set(allIds).size).toBe(115)
 
     const sabotageIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-sabotage-mortgage')
     const stealPotIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-steal-pot')
@@ -1312,5 +1344,380 @@ describe('Monopoly Fase 1 Engine', () => {
     // Also verify Bot creditor automatically accepts the direct fair offer
     const botAcceptDecision = decideBotAction(fairOffer.state)
     expect(botAcceptDecision).toEqual({ type: 'ACCEPT_AMNESTY', playerId: 'p2' })
+  })
+
+  it('handles new strategic & plot-twist cards (discount, shield, embargo, demolish, charter flight, risk choice, summon, extra turn, robin hood)', () => {
+    const idxDiscount = CHANCE_CARDS.findIndex((c) => c.id === 'chance-build-discount')
+    const idxShield = CHANCE_CARDS.findIndex((c) => c.id === 'chance-takeover-shield')
+    const idxDemolish = CHANCE_CARDS.findIndex((c) => c.id === 'chance-demolish')
+    const idxEmbargo = CHANCE_CARDS.findIndex((c) => c.id === 'chance-embargo')
+    const idxCharter = CHANCE_CARDS.findIndex((c) => c.id === 'chance-charter-flight')
+    const idxRisk = CHANCE_CARDS.findIndex((c) => c.id === 'chance-risk-dilemma')
+    const idxSummon = CHANCE_CARDS.findIndex((c) => c.id === 'chance-summon-all')
+    const idxExtra = CHANCE_CARDS.findIndex((c) => c.id === 'chance-extra-turn')
+    const idxRobin = CHANCE_CARDS.findIndex((c) => c.id === 'chance-robin-hood')
+
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    const setup = {
+      ...initial,
+      chanceOrder: [idxDiscount, idxDemolish, idxEmbargo, idxCharter, idxRisk, idxSummon, idxExtra, idxRobin],
+      chanceCursor: 0,
+      owners: { 1: 'p1', 3: 'p1', 37: 'p2', 39: 'p2' },
+      houses: { 39: 3 },
+      players: initial.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 3, cash: 500 }
+          : {
+              ...p,
+              position: 10,
+              cash: 1000,
+              takeoverShieldCards: 1,
+              heldTakeoverShieldCards: [{ deck: 'chance' as const, cardIndex: idxShield }],
+            },
+      ),
+    }
+
+    // 1. p1 draws build_discount_card -> stored in hand, cuts house cost ($50 -> $25) on BUILD_HOUSE
+    const roll1 = gameReducer(setup, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] }) // lands 7
+    const app1 = gameReducer(roll1.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app1.state.players[0].buildDiscountCards).toBe(1)
+    expect(app1.state.players[0].heldBuildDiscountCards).toEqual([
+      { deck: 'chance', cardIndex: idxDiscount },
+    ])
+    const built = gameReducer(app1.state, {
+      type: 'BUILD_HOUSE',
+      playerId: 'p1',
+      tileId: 1,
+      useDiscount: true,
+    })
+    expect(built.state.players[0].cash).toBe(475)
+    expect(built.state.players[0].buildDiscountCards).toBe(0)
+    expect(built.events.some((e) => e.type === 'BUILD_DISCOUNT_USED')).toBe(true)
+
+    // 2. p1 draws demolish_house -> p2's Shield auto-blocks it and gives p1 $60 consolation!
+    const before2 = {
+      ...built.state,
+      phase: 'awaiting_roll' as const,
+      players: built.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const roll2 = gameReducer(before2, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app2 = gameReducer(roll2.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app2.state.pendingCardAction?.kind).toBe('demolish_house')
+    const blocked = gameReducer(app2.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 39,
+    })
+    expect(blocked.state.houses[39]).toBe(3)
+    expect(blocked.state.players[1].takeoverShieldCards).toBe(0)
+    expect(blocked.state.players[0].cash).toBe(535)
+    expect(blocked.events.some((e) => e.type === 'SHIELD_BLOCKED_SABOTAGE')).toBe(true)
+
+    // 3. Embargo on darkBlue zeroes rent on tile #39
+    const before3 = {
+      ...blocked.state,
+      phase: 'awaiting_roll' as const,
+      players: blocked.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const roll3 = gameReducer(before3, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app3 = gameReducer(roll3.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app3.state.pendingCardAction?.kind).toBe('embargo_group')
+    const embargoed = gameReducer(app3.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetGroup: 'darkBlue',
+    })
+    expect(embargoed.state.embargoedGroups?.darkBlue).toBe('p1')
+    expect(
+      calculateTileRent(
+        getTileById(39),
+        embargoed.state.owners,
+        7,
+        embargoed.state.houses,
+        embargoed.state.mortgaged,
+        embargoed.state.rentBoostByPlayer,
+        embargoed.state.embargoedGroups,
+      ),
+    ).toBe(0)
+
+    // 4. Charter Flight flies directly to unowned tile #6 (Thailand) and offers property
+    const before4 = {
+      ...embargoed.state,
+      phase: 'awaiting_roll' as const,
+      players: embargoed.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const roll4 = gameReducer(before4, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app4 = gameReducer(roll4.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app4.state.pendingCardAction?.kind).toBe('charter_flight')
+    const flown = gameReducer(app4.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 6,
+    })
+    expect(flown.state.players[0].position).toBe(6)
+    expect(flown.state.phase).toBe('awaiting_decision')
+    const bought = gameReducer(flown.state, {
+      type: 'BUY_PROPERTY',
+      playerId: 'p1',
+      tileId: 6,
+    })
+
+    // 5. Risk Choice (winning roll 6 -> +$380)
+    const before5 = {
+      ...bought.state,
+      phase: 'awaiting_roll' as const,
+      players: bought.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const cashBeforeRisk = before5.players[0].cash
+    const roll5 = gameReducer(before5, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app5 = gameReducer(roll5.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app5.state.pendingCardAction?.kind).toBe('risk_choice')
+    const riskWon = gameReducer(app5.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      choiceOption: 'risk',
+      forcedRiskRoll: 6,
+    })
+    expect(riskWon.state.players[0].cash).toBe(cashBeforeRisk + 380)
+
+    // 6. Summon All drags non-jailed p2 to tile 7 and pays $35 fee
+    const before6 = {
+      ...riskWon.state,
+      phase: 'awaiting_roll' as const,
+      players: riskWon.state.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 3 } : { ...p, position: 25, inJail: false },
+      ),
+    }
+    const roll6 = gameReducer(before6, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app6 = gameReducer(roll6.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app6.state.players[1].position).toBe(7)
+    expect(app6.events.some((e) => e.type === 'SUMMON_ALL_TRIGGERED')).toBe(true)
+
+    // 7. Extra Turn immediately gives awaiting_roll again
+    const before7 = {
+      ...app6.state,
+      phase: 'awaiting_roll' as const,
+      players: app6.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const roll7 = gameReducer(before7, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app7 = gameReducer(roll7.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app7.state.phase).toBe('awaiting_roll')
+    expect(app7.events.some((e) => e.type === 'EXTRA_TURN_GRANTED')).toBe(true)
+
+    // 8. Robin Hood preserves total cash across players
+    const totalBeforeRobin = app7.state.players[0].cash + app7.state.players[1].cash
+    const before8 = {
+      ...app7.state,
+      players: app7.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 3 } : p)),
+    }
+    const roll8 = gameReducer(before8, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app8 = gameReducer(roll8.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    const totalAfterRobin = app8.state.players[0].cash + app8.state.players[1].cash
+    expect(totalAfterRobin).toBe(totalBeforeRobin)
+    expect(app8.events.some((e) => e.type === 'ROBIN_HOOD_TRIGGERED')).toBe(true)
+
+    // Bot AI also resolves all new target kinds cleanly without returning null
+    const botCheck = decideBotAction({
+      ...app8.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_card_target',
+      pendingCardAction: {
+        kind: 'deport_opponent',
+        playerId: 'p2',
+        cardTitle: 'Test Deport',
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+      players: app8.state.players.map((p) =>
+        p.id === 'p1' ? { ...p, inJail: false } : p,
+      ),
+    })
+    expect(botCheck).toEqual({
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p2',
+      targetPlayerId: 'p1',
+    })
+  })
+
+  it('supports Sewa Terbalik (reverse_rent): owner pays visitor instead of charging until caster turn returns', () => {
+    const idxReverse = CHANCE_CARDS.findIndex((c) => c.id === 'chance-reverse-rent')
+    expect(idxReverse).toBeGreaterThanOrEqual(0)
+
+    const base = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    const setup: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 39: 1 }, // rent at #39 with 1 house = $420
+      chanceOrder: [idxReverse],
+      chanceCursor: 0,
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 3, cash: 500 }
+          : { ...p, position: 34, cash: 100 },
+      ),
+    }
+
+    // p1 lands on Undian #7 and activates Reverse Rent
+    const roll1 = gameReducer(setup, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    const app1 = gameReducer(roll1.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(app1.state.reverseRentCasterId).toBe('p1')
+    expect(app1.events.some((e) => e.type === 'REVERSE_RENT_ACTIVATED')).toBe(true)
+
+    const end1 = gameReducer(app1.state, { type: 'END_TURN', playerId: 'p1' })
+    expect(end1.state.reverseRentCasterId).toBe('p1')
+
+    // p2 rolls 5 from 34 -> lands on #39 (owned by p1, rent $420): p1 pays p2!
+    const roll2 = gameReducer(end1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [2, 3] })
+    expect(roll2.state.phase).toBe('awaiting_end_turn')
+    expect(roll2.state.players[0].cash).toBe(80) // p1 paid $420
+    expect(roll2.state.players[1].cash).toBe(520) // p2 received $420
+
+    // Ending p2's turn returns to caster p1 -> reverseRentCasterId clears
+    const end2 = gameReducer(roll2.state, { type: 'END_TURN', playerId: 'p2' })
+    expect(end2.state.reverseRentCasterId).toBeNull()
+  })
+
+  it('supports Ranjau Rahasia (place_trap): interrupts forward movement and executes all 4 trap kinds + bot AI', () => {
+    const idxTrap = CHANCE_CARDS.findIndex((c) => c.id === 'chance-hidden-trap')
+    expect(idxTrap).toBeGreaterThanOrEqual(0)
+
+    const base = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    const p1Setup: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 39: 1 }, // rent $200
+      chanceOrder: [idxTrap],
+      chanceCursor: 0,
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 3, cash: 500 }
+          : {
+              ...p,
+              position: 10,
+              cash: 1000,
+              angelCards: 1,
+              heldAngelCards: [{ deck: 'chance', cardIndex: 0 }],
+            },
+      ),
+    }
+
+    // p1 draws Hidden Trap and places Cash Bomb at #14; public log must NOT leak tile #14
+    const rollDraw = gameReducer(p1Setup, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    const applyTrap = gameReducer(rollDraw.state, { type: 'APPLY_DRAWN_CARD', playerId: 'p1' })
+    expect(applyTrap.state.pendingCardAction?.kind).toBe('place_trap')
+
+    const placed = gameReducer(applyTrap.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 14,
+      trapKind: 'cash_bomb',
+    })
+    expect(placed.state.hiddenTraps).toHaveLength(1)
+    expect(placed.state.hiddenTraps?.[0]).toMatchObject({
+      tileId: 14,
+      ownerId: 'p1',
+      kind: 'cash_bomb',
+    })
+    expect(placed.state.logs[0]).not.toContain('14')
+
+    // 1) p2 at tile 10 rolls 6 (heading to #16) -> intercepted at #14 by cash_bomb!
+    const afterEnd1 = gameReducer(placed.state, { type: 'END_TURN', playerId: 'p1' }).state
+    const hitCashBomb = gameReducer(afterEnd1, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [2, 4],
+    })
+    expect(hitCashBomb.state.players[1].position).toBe(14)
+    expect(hitCashBomb.state.hiddenTraps).toHaveLength(0)
+    expect(hitCashBomb.state.players[0].cash).toBe(750) // +25% of 1000 ($250)
+    expect(hitCashBomb.state.players[1].cash).toBe(750)
+    expect(hitCashBomb.events.some((e) => e.type === 'TRAP_TRIGGERED' && e.kind === 'cash_bomb')).toBe(
+      true,
+    )
+
+    // 2) teleport_owner bounces p2 onto p1's highest-rent property (#39) and charges rent ($420)
+    const stateTeleport: GameState = {
+      ...hitCashBomb.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      hiddenTraps: [{ id: 't-tele', tileId: 14, ownerId: 'p1', kind: 'teleport_owner' }],
+      players: hitCashBomb.state.players.map((p) =>
+        p.id === 'p2' ? { ...p, position: 10, cash: 800, angelCards: 0, heldAngelCards: [] } : p,
+      ),
+    }
+    const hitTeleport = gameReducer(stateTeleport, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [2, 4],
+    })
+    expect(hitTeleport.state.players[1].position).toBe(39)
+    expect(hitTeleport.state.players[1].cash).toBe(380) // paid $420 rent at #39
+    expect(hitTeleport.state.players[0].cash).toBe(1170)
+
+    // 3) steal_card steals p2's held Angel card to p1
+    const stateSteal: GameState = {
+      ...hitCashBomb.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      hiddenTraps: [{ id: 't-steal', tileId: 14, ownerId: 'p1', kind: 'steal_card' }],
+      players: hitCashBomb.state.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, angelCards: 0, heldAngelCards: [] }
+          : {
+              ...p,
+              position: 10,
+              angelCards: 1,
+              heldAngelCards: [{ deck: 'chance', cardIndex: 0 }],
+            },
+      ),
+    }
+    const hitSteal = gameReducer(stateSteal, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [2, 4],
+    })
+    expect(hitSteal.state.players[1].position).toBe(14)
+    expect(hitSteal.state.players[1].angelCards).toBe(0)
+    expect(hitSteal.state.players[0].angelCards).toBe(1)
+
+    // 4) jail_trap immediately sends p2 to jail on contact
+    const stateJailTrap: GameState = {
+      ...hitCashBomb.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      hiddenTraps: [{ id: 't-jail', tileId: 14, ownerId: 'p1', kind: 'jail_trap' }],
+      players: hitCashBomb.state.players.map((p) =>
+        p.id === 'p2' ? { ...p, position: 10, inJail: false } : p,
+      ),
+    }
+    const hitJail = gameReducer(stateJailTrap, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [2, 4],
+    })
+    expect(hitJail.state.players[1].inJail).toBe(true)
+    expect(hitJail.state.players[1].position).toBe(10)
+    expect(hitJail.state.phase).toBe('awaiting_end_turn')
+
+    // 5) Bot AI picks a valid trap tile & trapKind for place_trap
+    const botTrapAction = decideBotAction({
+      ...placed.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_card_target',
+      pendingCardAction: {
+        kind: 'place_trap',
+        playerId: 'p2',
+        cardTitle: 'Ranjau Rahasia',
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    })
+    expect(botTrapAction?.type).toBe('RESOLVE_CARD_TARGET')
+    if (botTrapAction?.type === 'RESOLVE_CARD_TARGET') {
+      expect(botTrapAction.targetTileId).toBeDefined()
+      expect(botTrapAction.trapKind).toBeDefined()
+    }
   })
 })

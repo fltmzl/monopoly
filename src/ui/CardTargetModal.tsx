@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
+  Ban,
+  Bomb,
   Building2,
+  Dices,
+  Hammer,
   Landmark,
   Maximize2,
   Minimize2,
   Navigation,
+  Plane,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, getTileById } from '../engine'
-import type { Tile } from '../engine'
+import { BOARD_TILES, COLOR_GROUP_HEX, getTileById, isOwnableTile } from '../engine'
+import type { ColorGroup, HiddenTrapKind, Tile } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameButton, GameModal, GamePanel } from './components'
 
@@ -32,6 +38,9 @@ export function CardTargetModal() {
   const [selectedSourceTileId, setSelectedSourceTileId] = useState<number | null>(null)
   const [selectedTargetTileId, setSelectedTargetTileId] = useState<number | null>(null)
   const [selectedTargetPlayerId, setSelectedTargetPlayerId] = useState<string | null>(null)
+  const [selectedTargetGroup, setSelectedTargetGroup] = useState<ColorGroup | null>(null)
+  const [selectedChoiceOption, setSelectedChoiceOption] = useState<'safe' | 'risk'>('risk')
+  const [selectedTrapKind, setSelectedTrapKind] = useState<HiddenTrapKind>('cash_bomb')
   const [minimized, setMinimized] = useState(false)
 
   const pendingRent = game.pendingRent
@@ -111,11 +120,54 @@ export function CardTargetModal() {
     })
   }, [cardPlayer, game.owners, game.players, game.mortgaged, game.houses])
 
+  const oppDemolishableTiles = useMemo(() => {
+    if (!cardPlayer) return []
+    return BOARD_TILES.filter((t) => {
+      const ownerId = game.owners[t.id]
+      const owner = game.players.find((p) => p.id === ownerId)
+      return Boolean(owner && !owner.bankrupt && owner.id !== cardPlayer.id && (game.houses[t.id] ?? 0) > 0)
+    })
+  }, [cardPlayer, game.owners, game.players, game.houses])
+
+  const oppEmbargoGroups = useMemo(() => {
+    if (!cardPlayer) return []
+    const groups = new Map<ColorGroup, { group: ColorGroup; ownerNames: string[]; totalHouses: number }>()
+    for (const t of BOARD_TILES) {
+      if (!t.group) continue
+      const ownerId = game.owners[t.id]
+      const owner = game.players.find((p) => p.id === ownerId)
+      if (!owner || owner.bankrupt || owner.id === cardPlayer.id) continue
+      const prev = groups.get(t.group) ?? { group: t.group, ownerNames: [], totalHouses: 0 }
+      if (!prev.ownerNames.includes(owner.name)) prev.ownerNames.push(owner.name)
+      prev.totalHouses += game.houses[t.id] ?? 0
+      groups.set(t.group, prev)
+    }
+    return Array.from(groups.values()).sort((a, b) => b.totalHouses - a.totalHouses)
+  }, [cardPlayer, game.owners, game.players, game.houses])
+
+  const charterFlightTiles = useMemo(() => {
+    if (!cardPlayer) return []
+    return BOARD_TILES.filter((t) => t.id !== 30 && t.id !== cardPlayer.position)
+  }, [cardPlayer])
+
+  const placeTrapTiles = useMemo(() => {
+    if (!cardPlayer) return []
+    const ownTrapIds = new Set(
+      (game.hiddenTraps ?? [])
+        .filter((tr) => tr.ownerId === cardPlayer.id)
+        .map((tr) => tr.tileId),
+    )
+    return BOARD_TILES.filter((t) => t.id !== 10 && t.id !== 30 && !ownTrapIds.has(t.id))
+  }, [cardPlayer, game.hiddenTraps])
+
   useEffect(() => {
     if (!showCardTarget || !pendingCard) {
       setSelectedSourceTileId(null)
       setSelectedTargetTileId(null)
       setSelectedTargetPlayerId(null)
+      setSelectedTargetGroup(null)
+      setSelectedChoiceOption('risk')
+      setSelectedTrapKind('cash_bomb')
       return
     }
     if (pendingCard.kind === 'forced_takeover') {
@@ -125,10 +177,22 @@ export function CardTargetModal() {
       setSelectedTargetTileId(oppNonHotelTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'free_upgrade') {
       setSelectedTargetTileId(myUpgradeableTiles[0]?.id ?? null)
-    } else if (pendingCard.kind === 'swap_position') {
+    } else if (pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'force_mortgage') {
       setSelectedTargetTileId(oppMortgageableTiles[0]?.id ?? null)
+    } else if (pendingCard.kind === 'demolish_house') {
+      setSelectedTargetTileId(oppDemolishableTiles[0]?.id ?? null)
+    } else if (pendingCard.kind === 'embargo_group') {
+      setSelectedTargetGroup(oppEmbargoGroups[0]?.group ?? null)
+    } else if (pendingCard.kind === 'charter_flight') {
+      const firstUnowned = charterFlightTiles.find((t) => isOwnableTile(t) && !game.owners[t.id])
+      setSelectedTargetTileId(firstUnowned?.id ?? charterFlightTiles[0]?.id ?? null)
+    } else if (pendingCard.kind === 'risk_choice') {
+      setSelectedChoiceOption('risk')
+    } else if (pendingCard.kind === 'place_trap') {
+      setSelectedTrapKind('cash_bomb')
+      setSelectedTargetTileId(placeTrapTiles[0]?.id ?? null)
     }
   }, [
     showCardTarget,
@@ -138,6 +202,11 @@ export function CardTargetModal() {
     myUpgradeableTiles,
     swappableOpponents,
     oppMortgageableTiles,
+    oppDemolishableTiles,
+    oppEmbargoGroups,
+    charterFlightTiles,
+    placeTrapTiles,
+    game.owners,
   ])
 
   useEffect(() => {
@@ -312,6 +381,18 @@ export function CardTargetModal() {
       <Building2 className="h-5 w-5" />
     ) : pendingCard.kind === 'force_mortgage' ? (
       <Landmark className="h-5 w-5" />
+    ) : pendingCard.kind === 'demolish_house' ? (
+      <Hammer className="h-5 w-5" />
+    ) : pendingCard.kind === 'embargo_group' ? (
+      <Ban className="h-5 w-5" />
+    ) : pendingCard.kind === 'deport_opponent' ? (
+      <ShieldAlert className="h-5 w-5" />
+    ) : pendingCard.kind === 'charter_flight' ? (
+      <Plane className="h-5 w-5" />
+    ) : pendingCard.kind === 'risk_choice' ? (
+      <Dices className="h-5 w-5" />
+    ) : pendingCard.kind === 'place_trap' ? (
+      <Bomb className="h-5 w-5" />
     ) : (
       <Navigation className="h-5 w-5" />
     )
@@ -323,7 +404,13 @@ export function CardTargetModal() {
       selectedTargetTileId !== null) ||
     (pendingCard.kind === 'free_upgrade' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'force_mortgage' && selectedTargetTileId !== null) ||
-    (pendingCard.kind === 'swap_position' && selectedTargetPlayerId !== null)
+    (pendingCard.kind === 'demolish_house' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'embargo_group' && selectedTargetGroup !== null) ||
+    (pendingCard.kind === 'charter_flight' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'place_trap' && selectedTargetTileId !== null) ||
+    ((pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') &&
+      selectedTargetPlayerId !== null) ||
+    pendingCard.kind === 'risk_choice'
 
   if (minimized) {
     return (
@@ -400,7 +487,19 @@ export function CardTargetModal() {
                       ? 'Pilih 1 properti milikmu untuk dibangun +1 Rumah/Hotel secara gratis:'
                       : pendingCard.kind === 'force_mortgage'
                         ? 'Pilih 1 properti tak berumah milik lawan untuk dipaksa tergadai (sewa jadi $0):'
-                        : 'Pilih pemain untuk bertukar posisi petak di papan:'}
+                        : pendingCard.kind === 'demolish_house'
+                          ? 'Pilih 1 properti berumah/berhotel milik lawan untuk dibongkar -1 level:'
+                          : pendingCard.kind === 'embargo_group'
+                            ? 'Pilih 1 grup negara milik lawan — seluruh sewanya jadi $0 selama 1 putaran:'
+                            : pendingCard.kind === 'deport_opponent'
+                              ? 'Pilih 1 lawan untuk langsung dideportasi masuk Penjara:'
+                              : pendingCard.kind === 'charter_flight'
+                                ? 'Pilih petak tujuan mana saja di papan untuk langsung terbang sekarang:'
+                                : pendingCard.kind === 'risk_choice'
+                                  ? 'Ambil uang aman atau bertaruh lemparan dadu untuk hadiah berlipat:'
+                                  : pendingCard.kind === 'place_trap'
+                                    ? 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
+                                    : 'Pilih pemain untuk bertukar posisi petak di papan:'}
               </p>
             </div>
           </div>
@@ -449,7 +548,12 @@ export function CardTargetModal() {
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0 text-[11px]" style={{ color: owner?.color }}>
+                  <span className="flex shrink-0 items-center gap-1.5 text-[11px]" style={{ color: owner?.color }}>
+                    {(owner?.takeoverShieldCards ?? 0) > 0 && (
+                      <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] text-violet-200">
+                        🛡️ Perisai
+                      </span>
+                    )}
                     {owner?.name}
                   </span>
                 </button>
@@ -614,12 +718,307 @@ export function CardTargetModal() {
                     />
                     <span className="truncate">{tile.name}</span>
                   </span>
-                  <span className="shrink-0 text-[11px]" style={{ color: owner?.color }}>
+                  <span className="flex shrink-0 items-center gap-1.5 text-[11px]" style={{ color: owner?.color }}>
+                    {(owner?.takeoverShieldCards ?? 0) > 0 && (
+                      <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] text-violet-200">
+                        🛡️ Perisai
+                      </span>
+                    )}
                     {owner?.name}
                   </span>
                 </button>
               )
             })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'demolish_house' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {oppDemolishableTiles.map((tile) => {
+              const owner = game.players.find((p) => p.id === game.owners[tile.id])
+              const lvl = game.houses[tile.id] ?? 0
+              const selected = selectedTargetTileId === tile.id
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => setSelectedTargetTileId(tile.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-rose-300 bg-rose-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-sm border border-white/50"
+                      style={{ backgroundColor: getTileColor(tile) }}
+                    />
+                    <span className="truncate">{tile.name}</span>
+                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] text-rose-200">
+                      {lvl >= 5 ? 'Hotel → 4 Rmh' : `${lvl} Rmh → ${lvl - 1}`}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-[11px]" style={{ color: owner?.color }}>
+                    {(owner?.takeoverShieldCards ?? 0) > 0 && (
+                      <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] text-violet-200">
+                        🛡️ Perisai
+                      </span>
+                    )}
+                    {owner?.name}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'embargo_group' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {oppEmbargoGroups.map((item) => {
+              const selected = selectedTargetGroup === item.group
+              return (
+                <button
+                  key={item.group}
+                  type="button"
+                  onClick={() => setSelectedTargetGroup(item.group)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-rose-300 bg-rose-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-4 w-4 shrink-0 rounded border border-white/60"
+                      style={{ backgroundColor: COLOR_GROUP_HEX[item.group] }}
+                    />
+                    <span className="uppercase">{item.group}</span>
+                    {item.totalHouses > 0 && (
+                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] text-amber-200">
+                        {item.totalHouses} Bangunan
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-slate-300">{item.ownerNames.join(', ')}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'deport_opponent' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {swappableOpponents.map((opp) => {
+              const oppTile = getTileById(opp.position)
+              const selected = selectedTargetPlayerId === opp.id
+              return (
+                <button
+                  key={opp.id}
+                  type="button"
+                  onClick={() => setSelectedTargetPlayerId(opp.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-rose-300 bg-rose-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-white/60"
+                      style={{ backgroundColor: opp.color }}
+                    />
+                    <span>{opp.name}</span>
+                  </span>
+                  <span className="text-[11px] text-sky-200">
+                    Posisi: {oppTile.shortName} • ${opp.cash.toLocaleString()}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'charter_flight' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {charterFlightTiles.map((tile) => {
+              const ownerId = game.owners[tile.id]
+              const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
+              const selected = selectedTargetTileId === tile.id
+              const passGo = tile.id < cardPlayer.position
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => setSelectedTargetTileId(tile.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-sky-300 bg-sky-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-sm border border-white/50"
+                      style={{ backgroundColor: getTileColor(tile) }}
+                    />
+                    <span className="truncate">
+                      #{tile.id} {tile.name}
+                    </span>
+                    {passGo && (
+                      <span className="rounded bg-emerald-500/25 px-1 py-0.5 text-[9px] text-emerald-200">
+                        +Lewat MULAI
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[11px]">
+                    {tile.type === 'free_parking' ? (
+                      <span className="text-amber-300">Pot ${game.freeParkingPot}</span>
+                    ) : isOwnableTile(tile) && !owner ? (
+                      <span className="text-emerald-300">Tersedia (${tile.price})</span>
+                    ) : owner ? (
+                      <span style={{ color: owner.color }}>Milik {owner.name}</span>
+                    ) : (
+                      <span className="text-slate-400">Petak Khusus</span>
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'risk_choice' && (
+          <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setSelectedChoiceOption('safe')}
+              className={`cursor-pointer rounded-2xl border-2 p-3.5 text-left transition ${
+                selectedChoiceOption === 'safe'
+                  ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                  : 'border-white/15 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+              }`}
+            >
+              <div className="font-display text-sm font-extrabold text-emerald-300">
+                Ambil Aman (+${pendingCard.safeCash ?? 100})
+              </div>
+              <p className="mt-1 text-[11px] font-semibold text-slate-300">
+                Pasti langsung masuk kas tanpa risiko rugi.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedChoiceOption('risk')}
+              className={`cursor-pointer rounded-2xl border-2 p-3.5 text-left transition ${
+                selectedChoiceOption === 'risk'
+                  ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                  : 'border-white/15 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+              }`}
+            >
+              <div className="font-display text-sm font-extrabold text-amber-300">
+                Taruhan Dadu (+${pendingCard.riskWinCash ?? 350})
+              </div>
+              <p className="mt-1 text-[11px] font-semibold text-slate-300">
+                Dadu {pendingCard.riskMinRoll ?? 4}–6 menang besar, selain itu bayar $
+                {pendingCard.riskLoseCash ?? 140}.
+              </p>
+            </button>
+          </div>
+        )}
+
+        {pendingCard.kind === 'place_trap' && (
+          <div className="mb-4 space-y-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    kind: 'cash_bomb',
+                    title: '💣 Bom Tunai',
+                    desc: 'Sedot 25% uang tunai lawan ($40–$350) langsung ke kasmu!',
+                  },
+                  {
+                    kind: 'teleport_owner',
+                    title: '🌀 Portal Sewa Paksa',
+                    desc: 'Lempar korban langsung ke properti termahalmu (atau mundur 6 petak)!',
+                  },
+                  {
+                    kind: 'steal_card',
+                    title: '🃏 Rampas Kartu',
+                    desc: 'Curi 1 kartu pegangan lawan (Angel/Perisai/Diskon/Penjara) atau $120!',
+                  },
+                  {
+                    kind: 'jail_trap',
+                    title: '🚔 Jebakan Penjara',
+                    desc: 'Hentikan langkah lawan & langsung jebloskan masuk Penjara!',
+                  },
+                ] as { kind: HiddenTrapKind; title: string; desc: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.kind}
+                  type="button"
+                  onClick={() => setSelectedTrapKind(opt.kind)}
+                  className={`cursor-pointer rounded-xl border-2 p-2.5 text-left transition ${
+                    selectedTrapKind === opt.kind
+                      ? 'border-rose-300 bg-rose-500/25 text-white shadow'
+                      : 'border-white/15 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <div className="font-display text-xs font-extrabold text-amber-200">
+                    {opt.title}
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-snug text-slate-300">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+              {placeTrapTiles.map((tile) => {
+                const ownerId = game.owners[tile.id]
+                const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
+                const selected = selectedTargetTileId === tile.id
+                const nearbyOpp = game.players.find((p) => {
+                  if (p.bankrupt || p.id === cardPlayer.id || p.inJail) return false
+                  const ahead = (tile.id - p.position + 40) % 40
+                  return ahead >= 1 && ahead <= 9
+                })
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    onClick={() => setSelectedTargetTileId(tile.id)}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-extrabold transition ${
+                      selected
+                        ? 'border-rose-300 bg-rose-500/20 text-white shadow'
+                        : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-sm border border-white/50"
+                        style={{ backgroundColor: getTileColor(tile) }}
+                      />
+                      <span className="truncate">
+                        #{tile.id} {tile.name}
+                      </span>
+                      {nearbyOpp && (
+                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] text-amber-200">
+                          Jalur {nearbyOpp.name}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-[11px]">
+                      {owner ? (
+                        <span style={{ color: owner.color }}>
+                          {owner.id === cardPlayer.id ? 'Milikmu' : `Milik ${owner.name}`}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">{tile.type === 'property' ? 'Properti' : 'Petak Papan'}</span>
+                      )}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         )}
 
@@ -645,6 +1044,10 @@ export function CardTargetModal() {
                 sourceTileId: selectedSourceTileId ?? undefined,
                 targetTileId: selectedTargetTileId ?? undefined,
                 targetPlayerId: selectedTargetPlayerId ?? undefined,
+                targetGroup: selectedTargetGroup ?? undefined,
+                choiceOption:
+                  pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
+                trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
               })
             }
           >

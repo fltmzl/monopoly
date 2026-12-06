@@ -78,6 +78,23 @@ export function isPlayerControlledLocally(
   return !player.isBot
 }
 
+export function canViewPlayerHiddenTraps(
+  playMode: PlayMode,
+  localPlayerId: string | null,
+  players: Player[],
+  currentPlayerId: string | undefined,
+  trapOwnerId: string,
+): boolean {
+  if (playMode === 'online') {
+    return Boolean(localPlayerId && trapOwnerId === localPlayerId)
+  }
+  const trapOwner = players.find((p) => p.id === trapOwnerId)
+  if (!trapOwner || trapOwner.isBot || trapOwner.bankrupt) return false
+  const activeHumans = players.filter((p) => !p.isBot && !p.bankrupt)
+  if (activeHumans.length <= 1) return true
+  return trapOwnerId === currentPlayerId
+}
+
 export interface GameBanner {
   id: number
   title: string
@@ -177,6 +194,65 @@ function pickBannerFromEvents(
     }
   }
 
+  const trapTriggered = events.find((e) => e.type === 'TRAP_TRIGGERED')
+  if (trapTriggered) {
+    const victim = state.players.find((pl) => pl.id === trapTriggered.victimId)
+    const owner = state.players.find((pl) => pl.id === trapTriggered.ownerId)
+    const tile = getTileById(trapTriggered.tileId)
+    if (trapTriggered.kind === 'cash_bomb') {
+      return {
+        title: '💣 BOM TUNAI MELEDAK!',
+        subtitle: `${victim?.name} membayar $${trapTriggered.cashDelta ?? 0} ke ${owner?.name} di ${tile.shortName}!`,
+        tone: 'red',
+      }
+    }
+    if (trapTriggered.kind === 'teleport_owner') {
+      const destTile =
+        trapTriggered.bouncedToTileId !== undefined
+          ? getTileById(trapTriggered.bouncedToTileId)
+          : null
+      return {
+        title: '🌀 PORTAL RANJAU AKTIF!',
+        subtitle: `${victim?.name} dilempar ${owner?.name} ke ${destTile?.shortName ?? tile.shortName}!`,
+        tone: 'red',
+      }
+    }
+    if (trapTriggered.kind === 'steal_card') {
+      return {
+        title: '🃏 KARTU DIRAMPAS RANJAU!',
+        subtitle: trapTriggered.stolenCardLabel
+          ? `${owner?.name} merampas 1 ${trapTriggered.stolenCardLabel} dari ${victim?.name}!`
+          : `${victim?.name} rugi $${trapTriggered.cashDelta ?? 0} ke ${owner?.name} di ${tile.shortName}!`,
+        tone: 'red',
+      }
+    }
+    return {
+      title: '🚔 JEBAKAN PENJARA!',
+      subtitle: `${victim?.name} kena ranjau ${owner?.name} di ${tile.shortName} & masuk Penjara!`,
+      tone: 'red',
+    }
+  }
+
+  const reverseRent = events.find((e) => e.type === 'REVERSE_RENT_ACTIVATED')
+  if (reverseRent) {
+    const caster = state.players.find((pl) => pl.id === reverseRent.playerId)
+    return {
+      title: '🔁 SEWA TERBALIK AKTIF!',
+      subtitle: `${caster?.name} membalik sewa 1 putaran — pemilik properti wajib bayar ke tamu!`,
+      tone: 'gold',
+    }
+  }
+
+  const trapPlaced = events.find((e) => e.type === 'TRAP_PLACED')
+  if (trapPlaced) {
+    const owner = state.players.find((pl) => pl.id === trapPlaced.playerId)
+    return {
+      title: '💣 RANJAU RAHASIA DITANAM!',
+      subtitle: `${owner?.name} diam-diam memasang ranjau di papan — hati-hati melangkah!`,
+      tone: 'red',
+    }
+  }
+
   const takeover = events.find((e) => e.type === 'PROPERTY_TAKEN_OVER')
   if (takeover) {
     const toP = state.players.find((pl) => pl.id === takeover.toPlayerId)
@@ -230,6 +306,84 @@ function pickBannerFromEvents(
       title: 'SABOTASE GADAI!',
       subtitle: `${attacker?.name} memaksa ${tile.shortName} milik ${owner?.name} tergadai ($0 sewa)!`,
       tone: 'red',
+    }
+  }
+
+  const shieldBlocked = events.find((e) => e.type === 'SHIELD_BLOCKED_SABOTAGE')
+  if (shieldBlocked) {
+    const def = state.players.find((pl) => pl.id === shieldBlocked.defenderId)
+    const atk = state.players.find((pl) => pl.id === shieldBlocked.attackerId)
+    return {
+      title: 'PERISAI ANTI-TAKEOVER AKTIF!',
+      subtitle: `${def?.name} menggagalkan ${shieldBlocked.cardTitle} dari ${atk?.name}!`,
+      tone: 'blue',
+    }
+  }
+
+  const demolished = events.find((e) => e.type === 'HOUSE_DEMOLISHED')
+  if (demolished) {
+    const atk = state.players.find((pl) => pl.id === demolished.playerId)
+    const owner = state.players.find((pl) => pl.id === demolished.ownerId)
+    const tile = getTileById(demolished.tileId)
+    return {
+      title: 'BONGKAR BANGUNAN!',
+      subtitle: `${atk?.name} membongkar 1 bangunan di ${tile.shortName} milik ${owner?.name}!`,
+      tone: 'red',
+    }
+  }
+
+  const embargoed = events.find((e) => e.type === 'GROUP_EMBARGOED')
+  if (embargoed) {
+    const p = state.players.find((pl) => pl.id === embargoed.playerId)
+    return {
+      title: `EMBARGO ${embargoed.group.toUpperCase()}!`,
+      subtitle: `${p?.name} membekukan seluruh sewa grup ini ($0) selama 1 putaran!`,
+      tone: 'red',
+    }
+  }
+
+  const extraTurn = events.find((e) => e.type === 'EXTRA_TURN_GRANTED')
+  if (extraTurn) {
+    const p = state.players.find((pl) => pl.id === extraTurn.playerId)
+    return {
+      title: 'GILIRAN EKSTRA!',
+      subtitle: `${p?.name} mendapat +1 lemparan dadu tambahan!`,
+      tone: 'gold',
+    }
+  }
+
+  const summon = events.find((e) => e.type === 'SUMMON_ALL_TRIGGERED')
+  if (summon) {
+    const p = state.players.find((pl) => pl.id === summon.playerId)
+    const tile = getTileById(summon.tileId)
+    return {
+      title: 'KTT WISATA (TARIK SEMUA)!',
+      subtitle: `Semua lawan ditarik ke ${tile.shortName} (+$${summon.totalFee} untuk ${p?.name})!`,
+      tone: 'gold',
+    }
+  }
+
+  const robin = events.find((e) => e.type === 'ROBIN_HOOD_TRIGGERED')
+  if (robin) {
+    return {
+      title: 'ROBIN HOOD: PEMERATAAN KAS!',
+      subtitle: `$${robin.poolAmount.toLocaleString()} dikumpulkan dari semua pemain & dibagi rata!`,
+      tone: 'green',
+    }
+  }
+
+  const risk = events.find((e) => e.type === 'RISK_CARD_RESOLVED')
+  if (risk) {
+    const p = state.players.find((pl) => pl.id === risk.playerId)
+    return {
+      title:
+        risk.choiceOption === 'safe'
+          ? 'PILIHAN AMAN!'
+          : risk.delta >= 0
+            ? `TARUHAN DADU ${risk.roll}: MENANG!`
+            : `TARUHAN DADU ${risk.roll}: RUGI!`,
+      subtitle: `${p?.name} ${risk.delta >= 0 ? `menerima +$${risk.delta}` : `membayar $${Math.abs(risk.delta)}`}!`,
+      tone: risk.delta >= 0 ? 'gold' : 'red',
     }
   }
 
@@ -601,6 +755,16 @@ function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<s
         emotes[ev.amnesty.debtorId] = 'Lunas! 🕊️'
         emotes[ev.amnesty.creditorId] = 'Deal! 🤝'
         break
+      case 'REVERSE_RENT_ACTIVATED':
+        emotes[ev.playerId] = 'Sewa Terbalik! 🔁'
+        break
+      case 'TRAP_PLACED':
+        emotes[ev.playerId] = 'Hehe jebakan! 💣'
+        break
+      case 'TRAP_TRIGGERED':
+        emotes[ev.victimId] = 'KENA RANJAU! 💥'
+        emotes[ev.ownerId] = 'Kena deh! 😈'
+        break
       case 'GAME_WON':
         emotes[ev.winnerId] = 'Juara! 🏆'
         break
@@ -899,12 +1063,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     )
     if (events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
+    } else if (events.some((e) => e.type === 'TRAP_TRIGGERED')) {
+      soundFX.playHeavyRentLoss()
     } else if (
       events.some(
         (e) =>
           e.type === 'ORDER_DETERMINED' ||
           e.type === 'ANGEL_CARD_USED' ||
-          e.type === 'RENT_BOOST_ACTIVATED',
+          e.type === 'RENT_BOOST_ACTIVATED' ||
+          e.type === 'REVERSE_RENT_ACTIVATED' ||
+          e.type === 'EXTRA_TURN_GRANTED' ||
+          e.type === 'SUMMON_ALL_TRIGGERED' ||
+          e.type === 'ROBIN_HOOD_TRIGGERED' ||
+          e.type === 'SHIELD_BLOCKED_SABOTAGE' ||
+          (e.type === 'RISK_CARD_RESOLVED' && e.delta > 0),
       )
     ) {
       soundFX.playDouble()
@@ -922,7 +1094,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           e.type === 'AMNESTY_COUNTERED' ||
           e.type === 'PROPERTY_TAKEN_OVER' ||
           e.type === 'PROPERTIES_SWAPPED' ||
-          e.type === 'POSITIONS_SWAPPED',
+          e.type === 'POSITIONS_SWAPPED' ||
+          e.type === 'TRAP_PLACED',
       )
     ) {
       soundFX.playAuctionBid()
@@ -931,7 +1104,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         (e) =>
           e.type === 'TRADE_REJECTED' ||
           e.type === 'AMNESTY_REJECTED' ||
-          e.type === 'PROPERTY_FORCED_MORTGAGED',
+          e.type === 'PROPERTY_FORCED_MORTGAGED' ||
+          e.type === 'HOUSE_DEMOLISHED' ||
+          e.type === 'GROUP_EMBARGOED' ||
+          (e.type === 'RISK_CARD_RESOLVED' && e.delta < 0),
       )
     ) {
       soundFX.playUiDeny()

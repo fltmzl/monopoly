@@ -1,4 +1,4 @@
-import { BOARD_TILES, getTileById, isOwnableTile } from './boardData'
+import { BOARD_SIZE, BOARD_TILES, JAIL_TILE_ID, getTileById, isOwnableTile } from './boardData'
 import {
   AUCTION_MIN_STEP,
   calculateMaxLiquidationCash,
@@ -8,7 +8,14 @@ import {
   canUnmortgageProperty,
   ownsFullColorGroup,
 } from './reducer'
-import type { AmnestyOffer, GameAction, GameState, TradeOffer } from './types'
+import type {
+  AmnestyOffer,
+  ColorGroup,
+  GameAction,
+  GameState,
+  HiddenTrapKind,
+  TradeOffer,
+} from './types'
 
 const SAFETY_CASH_RESERVE = 120
 const BUILD_CASH_RESERVE = 160
@@ -396,6 +403,180 @@ export function decideBotAction(state: GameState): GameAction | null {
       }
       return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
     }
+
+    if (kind === 'demolish_house') {
+      let bestTileId: number | null = null
+      let bestScore = -1
+      for (const [tidStr, ownerId] of Object.entries(state.owners)) {
+        const tid = Number(tidStr)
+        const lvl = state.houses[tid] ?? 0
+        if (lvl <= 0) continue
+        const owner = state.players.find((p) => p.id === ownerId)
+        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        const tile = getTileById(tid)
+        const shieldPenalty = (owner.takeoverShieldCards ?? 0) > 0 ? -400 : 0
+        const score = lvl * 120 + (tile.baseRent ?? 20) * 5 + shieldPenalty
+        if (score > bestScore) {
+          bestScore = score
+          bestTileId = tid
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'embargo_group') {
+      const groupScores = new Map<ColorGroup, number>()
+      for (const tile of BOARD_TILES) {
+        if (!tile.group) continue
+        const ownerId = state.owners[tile.id]
+        const owner = state.players.find((p) => p.id === ownerId)
+        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        const lvl = state.houses[tile.id] ?? 0
+        const val = (tile.baseRent ?? 15) * (1 + lvl * 4)
+        groupScores.set(tile.group, (groupScores.get(tile.group) ?? 0) + val)
+      }
+      let bestGroup: ColorGroup | null = null
+      let bestScore = -1
+      for (const [grp, score] of groupScores.entries()) {
+        if (score > bestScore) {
+          bestScore = score
+          bestGroup = grp
+        }
+      }
+      if (bestGroup) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetGroup: bestGroup,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'deport_opponent') {
+      const candidates = state.players.filter(
+        (p) => !p.bankrupt && p.id !== currentPlayer.id && !p.inJail,
+      )
+      if (candidates.length > 0) {
+        const richest = [...candidates].sort((a, b) => b.cash - a.cash)[0]
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetPlayerId: richest.id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'charter_flight') {
+      let bestTileId = 20
+      let bestScore = state.freeParkingPot >= 180 ? state.freeParkingPot + 60 : 50
+      for (const tile of BOARD_TILES) {
+        if (tile.id === 30 || tile.id === currentPlayer.position) continue
+        if (!isOwnableTile(tile) || state.owners[tile.id]) continue
+        const price = tile.price ?? 100
+        if (currentPlayer.cash < price) continue
+        const score = estimateTileStrategicValue(state, tile.id, currentPlayer.id)
+        if (score > bestScore) {
+          bestScore = score
+          bestTileId = tile.id
+        }
+      }
+      if (bestTileId === currentPlayer.position) {
+        bestTileId = currentPlayer.position === 0 ? 20 : 0
+      }
+      return {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: currentPlayer.id,
+        targetTileId: bestTileId,
+      }
+    }
+
+    if (kind === 'risk_choice') {
+      const loseCash = state.pendingCardAction.riskLoseCash ?? 150
+      const choiceOption = currentPlayer.cash >= loseCash + 180 ? 'risk' : 'safe'
+      return {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: currentPlayer.id,
+        choiceOption,
+      }
+    }
+
+    if (kind === 'place_trap') {
+      const ownTrapTileIds = new Set(
+        (state.hiddenTraps ?? [])
+          .filter((tr) => tr.ownerId === currentPlayer.id)
+          .map((tr) => tr.tileId),
+      )
+      const validTiles = BOARD_TILES.filter(
+        (t) => t.id !== JAIL_TILE_ID && t.id !== 30 && !ownTrapTileIds.has(t.id),
+      )
+      if (validTiles.length > 0) {
+        const opponents = state.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id)
+        const activeOnBoard = opponents.filter((p) => !p.inJail)
+        const sortedOpps = [...(activeOnBoard.length > 0 ? activeOnBoard : opponents)].sort(
+          (a, b) => b.cash - a.cash,
+        )
+        const primaryTarget = sortedOpps[0]
+
+        let bestTileId = validTiles[0].id
+        let bestScore = -1
+        for (const tile of validTiles) {
+          let score = 0
+          for (const opp of opponents) {
+            const ahead = (tile.id - opp.position + BOARD_SIZE) % BOARD_SIZE
+            if (ahead >= 4 && ahead <= 9) {
+              const weight = opp.id === primaryTarget?.id ? 3 : 1.5
+              const distanceBonus = ahead >= 6 && ahead <= 8 ? 25 : 14
+              score += distanceBonus * weight
+            }
+          }
+          if (state.owners[tile.id] === currentPlayer.id && !state.mortgaged[tile.id]) {
+            score += 18 + (state.houses[tile.id] ?? 0) * 10
+          }
+          if (score > bestScore) {
+            bestScore = score
+            bestTileId = tile.id
+          }
+        }
+
+        const botHasStrongProp = Object.entries(state.owners).some(
+          ([tidStr, ownerId]) =>
+            ownerId === currentPlayer.id &&
+            !state.mortgaged[Number(tidStr)] &&
+            (state.houses[Number(tidStr)] ?? 0) >= 1,
+        )
+        const oppHasHeldCards = opponents.some(
+          (p) =>
+            (p.angelCards ?? 0) > 0 ||
+            (p.takeoverShieldCards ?? 0) > 0 ||
+            (p.buildDiscountCards ?? 0) > 0,
+        )
+        let trapKind: HiddenTrapKind = 'jail_trap'
+        if (botHasStrongProp) {
+          trapKind = 'teleport_owner'
+        } else if ((primaryTarget?.cash ?? 0) >= 600) {
+          trapKind = 'cash_bomb'
+        } else if (oppHasHeldCards) {
+          trapKind = 'steal_card'
+        }
+
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+          trapKind,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
   }
 
   // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt
@@ -460,9 +641,16 @@ export function decideBotAction(state: GameState): GameAction | null {
     // 5b. Build houses/hotels evenly on complete color groups while keeping reserve
     for (const tile of BOARD_TILES) {
       if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
-        const check = canBuildHouse(state, currentPlayer.id, tile.id)
+        const useDiscount =
+          (currentPlayer.buildDiscountCards ?? 0) > 0 && (tile.houseCost ?? 100) >= 100
+        const check = canBuildHouse(state, currentPlayer.id, tile.id, useDiscount)
         if (check.ok && currentPlayer.cash - check.cost >= BUILD_CASH_RESERVE) {
-          return { type: 'BUILD_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
+          return {
+            type: 'BUILD_HOUSE',
+            playerId: currentPlayer.id,
+            tileId: tile.id,
+            useDiscount,
+          }
         }
       }
     }

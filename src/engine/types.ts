@@ -56,6 +56,15 @@ export interface HeldDeckCard {
   cardIndex: number
 }
 
+export type HiddenTrapKind = 'cash_bomb' | 'teleport_owner' | 'steal_card' | 'jail_trap'
+
+export interface HiddenTrap {
+  id: string
+  ownerId: string
+  tileId: number
+  kind: HiddenTrapKind
+}
+
 export type CardEffect =
   | { kind: 'cash'; delta: number }
   | { kind: 'collect_from_all'; amountPerPlayer: number }
@@ -66,6 +75,8 @@ export type CardEffect =
   | { kind: 'go_to_jail' }
   | { kind: 'get_out_of_jail_card' }
   | { kind: 'angel_card' }
+  | { kind: 'build_discount_card' }
+  | { kind: 'takeover_shield_card' }
   | { kind: 'forced_takeover' }
   | { kind: 'swap_property' }
   | { kind: 'tax_leader'; percent: number; minAmount: number }
@@ -73,7 +84,23 @@ export type CardEffect =
   | { kind: 'swap_position' }
   | { kind: 'free_unmortgage'; fallbackCash: number }
   | { kind: 'rent_boost' }
+  | { kind: 'reverse_rent' }
+  | { kind: 'place_trap' }
   | { kind: 'force_mortgage' }
+  | { kind: 'charter_flight' }
+  | { kind: 'demolish_house' }
+  | { kind: 'embargo_group' }
+  | { kind: 'deport_opponent' }
+  | {
+      kind: 'risk_choice'
+      safeCash: number
+      riskWinCash: number
+      riskLoseCash: number
+      riskMinRoll: number
+    }
+  | { kind: 'summon_all'; feePerPlayer: number }
+  | { kind: 'extra_turn' }
+  | { kind: 'robin_hood'; sharePercent: number }
   | { kind: 'steal_pot_percent'; percent: number; fallbackCash: number }
   | {
       kind: 'cash_per_property'
@@ -104,8 +131,12 @@ export interface Player {
   jailTurns: number
   jailCards: number
   angelCards: number
+  buildDiscountCards: number
+  takeoverShieldCards: number
   heldJailCards?: HeldDeckCard[]
   heldAngelCards?: HeldDeckCard[]
+  heldBuildDiscountCards?: HeldDeckCard[]
+  heldTakeoverShieldCards?: HeldDeckCard[]
   bankrupt: boolean
 }
 
@@ -147,12 +178,25 @@ export type CardTargetKind =
   | 'free_upgrade'
   | 'swap_position'
   | 'force_mortgage'
+  | 'charter_flight'
+  | 'demolish_house'
+  | 'embargo_group'
+  | 'deport_opponent'
+  | 'risk_choice'
+  | 'place_trap'
 
 export interface PendingCardAction {
   kind: CardTargetKind
   playerId: string
   cardTitle: string
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+  diceTotal?: number
+  allowDoubleRollAgain?: boolean
+  cardDepth?: number
+  safeCash?: number
+  riskWinCash?: number
+  riskLoseCash?: number
+  riskMinRoll?: number
 }
 
 export interface PendingDebt {
@@ -244,6 +288,10 @@ export interface GameState {
   pendingCardAction: PendingCardAction | null
   pendingDrawnCard: PendingDrawnCard | null
   rentBoostByPlayer: Record<string, boolean>
+  embargoedGroups?: Partial<Record<ColorGroup, string>>
+  reverseRentCasterId?: string | null
+  hiddenTraps?: HiddenTrap[]
+  bonusRolls?: number
   chanceOrder: number[]
   communityChestOrder: number[]
   chanceCursor: number
@@ -290,6 +338,7 @@ export type GameAction =
       type: 'BUILD_HOUSE'
       playerId: string
       tileId: number
+      useDiscount?: boolean
     }
   | {
       type: 'BUILD_GROUP_HOUSES'
@@ -391,6 +440,10 @@ export type GameAction =
       targetTileId?: number
       sourceTileId?: number
       targetPlayerId?: string
+      targetGroup?: ColorGroup
+      choiceOption?: 'safe' | 'risk'
+      forcedRiskRoll?: number
+      trapKind?: HiddenTrapKind
     }
   | {
       type: 'SKIP_CARD_ACTION'
@@ -625,6 +678,81 @@ export type GameEvent =
       ownerId: string
       tileId: number
       cardTitle: string
+    }
+  | {
+      type: 'HOUSE_DEMOLISHED'
+      playerId: string
+      ownerId: string
+      tileId: number
+      remainingLevel: number
+      cardTitle: string
+    }
+  | {
+      type: 'GROUP_EMBARGOED'
+      playerId: string
+      group: ColorGroup
+      cardTitle: string
+    }
+  | {
+      type: 'EXTRA_TURN_GRANTED'
+      playerId: string
+      cardTitle: string
+    }
+  | {
+      type: 'RISK_CARD_RESOLVED'
+      playerId: string
+      choiceOption: 'safe' | 'risk'
+      roll?: number
+      delta: number
+      cardTitle: string
+    }
+  | {
+      type: 'SUMMON_ALL_TRIGGERED'
+      playerId: string
+      tileId: number
+      movedCount: number
+      totalFee: number
+      cardTitle: string
+    }
+  | {
+      type: 'ROBIN_HOOD_TRIGGERED'
+      playerId: string
+      poolAmount: number
+      cardTitle: string
+    }
+  | {
+      type: 'SHIELD_BLOCKED_SABOTAGE'
+      defenderId: string
+      attackerId: string
+      cardTitle: string
+    }
+  | {
+      type: 'BUILD_DISCOUNT_USED'
+      playerId: string
+      tileId: number
+      savedAmount: number
+    }
+  | {
+      type: 'REVERSE_RENT_ACTIVATED'
+      playerId: string
+      cardTitle: string
+    }
+  | {
+      type: 'TRAP_PLACED'
+      playerId: string
+      tileId: number
+      kind: HiddenTrapKind
+      cardTitle: string
+    }
+  | {
+      type: 'TRAP_TRIGGERED'
+      victimId: string
+      ownerId: string
+      tileId: number
+      kind: HiddenTrapKind
+      cashDelta: number
+      stolenCardLabel?: string
+      bouncedToTileId?: number
     }
   | {
       type: 'ORDER_ROLL_RECORDED'

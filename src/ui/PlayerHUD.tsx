@@ -18,6 +18,9 @@ export function PlayerHUD() {
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
+  const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
+  const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
+  const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
   const orderRoll = useGameStore((s) => s.game.orderRoll)
   const firstRoundSafe = useGameStore((s) => s.game?.config?.firstRoundSafe ?? false)
   const playMode = useGameStore((s) => s.playMode)
@@ -104,6 +107,22 @@ export function PlayerHUD() {
                       </span>
                       {(player.angelCards ?? 0) > 0 && (
                         <span className="text-[10px]">😇{player.angelCards}</span>
+                      )}
+                      {(player.buildDiscountCards ?? 0) > 0 && (
+                        <span className="text-[10px]">🏷️{player.buildDiscountCards}</span>
+                      )}
+                      {(player.takeoverShieldCards ?? 0) > 0 && (
+                        <span className="text-[10px]">🛡️{player.takeoverShieldCards}</span>
+                      )}
+                      {isTurn && bonusRolls > 0 && !player.bankrupt && (
+                        <span className="rounded bg-cyan-500/30 px-1 text-[9px] font-black text-cyan-200">
+                          +1⚡
+                        </span>
+                      )}
+                      {reverseRentCasterId === player.id && !player.bankrupt && (
+                        <span className="rounded bg-purple-500/40 px-1 text-[9px] font-black text-purple-100">
+                          🔁
+                        </span>
                       )}
                     </div>
                   </div>
@@ -317,11 +336,37 @@ export function PlayerHUD() {
                         😇 {player.angelCards}
                       </GameBadge>
                     )}
+                    {(player.buildDiscountCards ?? 0) > 0 && (
+                      <GameBadge tone="emerald" className="rounded-lg px-1.5">
+                        🏷️ {player.buildDiscountCards}
+                      </GameBadge>
+                    )}
+                    {(player.takeoverShieldCards ?? 0) > 0 && (
+                      <GameBadge tone="sky" className="rounded-lg px-1.5">
+                        🛡️ {player.takeoverShieldCards}
+                      </GameBadge>
+                    )}
                     {rentBoostByPlayer[player.id] && !player.bankrupt && (
                       <GameBadge tone="gold" className="rounded-lg px-1.5 text-[10px] uppercase">
                         2× Sewa
                       </GameBadge>
                     )}
+                    {isTurn && bonusRolls > 0 && !player.bankrupt && (
+                      <GameBadge tone="sky" className="rounded-lg px-1.5 text-[10px] uppercase">
+                        +{bonusRolls} Giliran
+                      </GameBadge>
+                    )}
+                    {reverseRentCasterId === player.id && !player.bankrupt && (
+                      <GameBadge tone="amber" className="rounded-lg px-1.5 text-[10px] uppercase">
+                        🔁 Sewa Terbalik
+                      </GameBadge>
+                    )}
+                    {ownedTiles.some((t) => Boolean(t.group && embargoedGroups[t.group])) &&
+                      !player.bankrupt && (
+                        <GameBadge tone="rose" className="rounded-lg px-1.5 text-[10px] uppercase">
+                          🚫 Embargo
+                        </GameBadge>
+                      )}
                   </div>
 
                   {/* Mini Property Color Ownership Dots */}
@@ -410,6 +455,17 @@ export function PlayerHUD() {
         )
       })}
       </div>
+
+      {reverseRentCasterId && phase !== 'game_over' && (
+        <div className="pointer-events-none fixed top-24 left-1/2 z-20 -translate-x-1/2 md:top-16">
+          <div className="flex items-center gap-1.5 rounded-full border border-purple-300/80 bg-purple-950/90 px-3 py-1 font-display text-[11px] font-extrabold text-purple-100 shadow-lg backdrop-blur">
+            <span>🔁 SEWA TERBALIK AKTIF</span>
+            <span className="hidden text-amber-200 sm:inline">
+              — Pemilik properti justru bayar ke tamu!
+            </span>
+          </div>
+        </div>
+      )}
     </>
   )
 }

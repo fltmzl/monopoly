@@ -1,6 +1,7 @@
 import type { GameCard } from './types'
 
 export const CHANCE_CARDS: GameCard[] = [
+  // Indices 0..13 kept stable for deterministic test fixtures and core classics
   {
     id: 'chance-go',
     deck: 'chance',
@@ -99,7 +100,8 @@ export const CHANCE_CARDS: GameCard[] = [
     description: 'Semua propertimu mendapat tarif sewa 2× lipat hingga giliranmu berikutnya!',
     effect: { kind: 'rent_boost' },
   },
-  // +26 Kartu Undian tambahan (total 40)
+
+  // +26 Kartu Undian klasik tambahan (indices 14..39)
   {
     id: 'chance-angel-2',
     deck: 'chance',
@@ -282,9 +284,131 @@ export const CHANCE_CARDS: GameCard[] = [
     description: 'Izin tinggalmu lewat batas waktu. Langsung masuk Penjara tanpa melewati MULAI!',
     effect: { kind: 'go_to_jail' },
   },
+
+  // --- Strategic, Plot-Twist, Sewa Terbalik & Ranjau Rahasia Cards (+17 kartu baru, total 57) ---
+  {
+    id: 'chance-charter-flight',
+    deck: 'chance',
+    title: 'Charter Flight Bebas',
+    description: 'Pilih petak mana saja di papan (selain Masuk Penjara) untuk langsung terbang ke sana sekarang!',
+    effect: { kind: 'charter_flight' },
+  },
+  {
+    id: 'chance-charter-flight-2',
+    deck: 'chance',
+    title: 'Jet Pribadi Ekspres',
+    description: 'Arahkan jet pribadi ke petak strategis pilihanmu untuk beli komplek atau kejar Pot!',
+    effect: { kind: 'charter_flight' },
+  },
+  {
+    id: 'chance-demolish',
+    deck: 'chance',
+    title: 'Audit Tata Kota! (-1 Bangunan)',
+    description: 'Pilih 1 properti berumah atau berhotel milik lawan untuk dibongkar -1 level!',
+    effect: { kind: 'demolish_house' },
+  },
+  {
+    id: 'chance-demolish-2',
+    deck: 'chance',
+    title: 'Inspeksi Izin Bangunan',
+    description: 'Bongkar paksa 1 Rumah/Hotel pada properti lawan pilihanmu untuk meruntuhkan dominasinya!',
+    effect: { kind: 'demolish_house' },
+  },
+  {
+    id: 'chance-embargo',
+    deck: 'chance',
+    title: 'Embargo Wisata Negara!',
+    description: 'Pilih 1 grup negara milik lawan — semua sewanya jadi $0 hingga giliranmu berikutnya!',
+    effect: { kind: 'embargo_group' },
+  },
+  {
+    id: 'chance-deport-opponent',
+    deck: 'chance',
+    title: 'Surat Deportasi Kilat!',
+    description: 'Pilih 1 pemain lawan untuk langsung dijebloskan ke Penjara sekarang juga!',
+    effect: { kind: 'deport_opponent' },
+  },
+  {
+    id: 'chance-risk-dilemma',
+    deck: 'chance',
+    title: 'Dilema Investasi Berisiko',
+    description: 'Pilih aman terima $120, ATAU lempar dadu tantangan: 4–6 menang $380, 1–3 rugi $150!',
+    effect: { kind: 'risk_choice', safeCash: 120, riskWinCash: 380, riskLoseCash: 150, riskMinRoll: 4 },
+  },
+  {
+    id: 'chance-risk-highstakes',
+    deck: 'chance',
+    title: 'Taruhan Pasar Saham Asia',
+    description: 'Ambil untung pasti $100, ATAU uji hoki (5–6 dapat $480, selain itu setor $140 ke Pot)!',
+    effect: { kind: 'risk_choice', safeCash: 100, riskWinCash: 480, riskLoseCash: 140, riskMinRoll: 5 },
+  },
+  {
+    id: 'chance-summon-all',
+    deck: 'chance',
+    title: 'KTT Wisata Asia! (Tarik Semua)',
+    description: 'Seluruh lawan terseret ke posisimu sekarang dan menyetor $35 biaya delegasi ke kamu!',
+    effect: { kind: 'summon_all', feePerPlayer: 35 },
+  },
+  {
+    id: 'chance-extra-turn',
+    deck: 'chance',
+    title: 'Giliran Ekstra! (+1 Lempar)',
+    description: 'Energi penuh! Setelah giliran ini, kamu langsung mendapat 1× lemparan dadu tambahan!',
+    effect: { kind: 'extra_turn' },
+  },
+  {
+    id: 'chance-extra-turn-2',
+    deck: 'chance',
+    title: 'Tiket Fast-Track VIP',
+    description: 'Dapat hak jalan 1× lagi! Segera selesaikan aksimu dan lempar dadu lagi!',
+    effect: { kind: 'extra_turn' },
+  },
+  {
+    id: 'chance-robin-hood',
+    deck: 'chance',
+    title: 'Robin Hood: Pajak Kemakmuran',
+    description: 'Semua pemain menyetor 15% kas ke dana bersama lalu dibagi rata ke semua pemain aktif!',
+    effect: { kind: 'robin_hood', sharePercent: 15 },
+  },
+  {
+    id: 'chance-build-discount',
+    deck: 'chance',
+    title: 'Voucher Diskon Bangun 50%',
+    description: 'Simpan kartu ini! Potong biaya bangun 1 Rumah atau Hotel berikutnya hingga 50%!',
+    effect: { kind: 'build_discount_card' },
+  },
+  {
+    id: 'chance-takeover-shield',
+    deck: 'chance',
+    title: 'Perisai Anti-Takeover',
+    description: 'Simpan kartu ini untuk otomatis menggagalkan 1× Ambil Alih, Tukar, Gadai, atau Bongkar lawan!',
+    effect: { kind: 'takeover_shield_card' },
+  },
+  {
+    id: 'chance-reverse-rent',
+    deck: 'chance',
+    title: '🔁 SEWA TERBALIK! (1 Putaran)',
+    description: 'Kacau total! Selama 1 putaran penuh, pemilik properti wajib membayar sewa ke tamu yang singgah!',
+    effect: { kind: 'reverse_rent' },
+  },
+  {
+    id: 'chance-hidden-trap',
+    deck: 'chance',
+    title: '💣 Pasang Ranjau Rahasia!',
+    description: 'Tanam jebakan rahasia di petak pilihanmu (Bom Kas / Lontar ke Properti / Curi Kartu / Penjara)!',
+    effect: { kind: 'place_trap' },
+  },
+  {
+    id: 'chance-hidden-trap-2',
+    deck: 'chance',
+    title: '🕸️ Jebakan Rahasia: Sergap Lawan',
+    description: 'Pilih petak dan jenis ranjau tersembunyi — meledak saat lawan melewati atau mendarat!',
+    effect: { kind: 'place_trap' },
+  },
 ]
 
 export const COMMUNITY_CHEST_CARDS: GameCard[] = [
+  // Index 0 kept stable for deterministic tests
   {
     id: 'chest-bonus',
     deck: 'community_chest',
@@ -390,7 +514,8 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     description: 'Tebus gratis 1 propertimu yang sedang digadai (atau terima bonus $150 jika tidak ada)!',
     effect: { kind: 'free_unmortgage', fallbackCash: 150 },
   },
-  // +25 Paspor Traveling tambahan (total 40)
+
+  // +25 Paspor Traveling klasik tambahan (indices 15..39)
   {
     id: 'chest-angel-2',
     deck: 'community_chest',
@@ -565,5 +690,133 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     title: 'Masalah Bea Cukai!',
     description: 'Pemeriksaan barang bawaan bermasalah. Langsung masuk Penjara!',
     effect: { kind: 'go_to_jail' },
+  },
+
+  // --- Strategic, Plot-Twist, Sewa Terbalik & Ranjau Rahasia Cards (+18 kartu baru, total 58) ---
+  {
+    id: 'chest-charter-flight',
+    deck: 'community_chest',
+    title: 'Penerbangan Charter Bebas',
+    description: 'Pilih petak mana saja di papan (kecuali Masuk Penjara) dan langsung mendarat di sana!',
+    effect: { kind: 'charter_flight' },
+  },
+  {
+    id: 'chest-demolish',
+    deck: 'community_chest',
+    title: 'Sanksi Tata Ruang! (-1 Bangunan)',
+    description: 'Pilih 1 properti berumah/berhotel milik lawan untuk diturunkan -1 level sekarang!',
+    effect: { kind: 'demolish_house' },
+  },
+  {
+    id: 'chest-embargo',
+    deck: 'community_chest',
+    title: 'Boikot Pariwisata Negara!',
+    description: 'Pilih 1 negara lawan — seluruh sewanya dibekukan jadi $0 hingga giliranmu berikutnya!',
+    effect: { kind: 'embargo_group' },
+  },
+  {
+    id: 'chest-embargo-2',
+    deck: 'community_chest',
+    title: 'Lockdown Perbatasan Negara!',
+    description: 'Tutup sementara turis ke 1 grup warna pilihanmu ($0 sewa selama 1 putaran penuh)!',
+    effect: { kind: 'embargo_group' },
+  },
+  {
+    id: 'chest-deport-opponent',
+    deck: 'community_chest',
+    title: 'Cekal Imigrasi Lawan!',
+    description: 'Pilih 1 pemain lawan yang bebas untuk langsung dimasukkan ke Penjara!',
+    effect: { kind: 'deport_opponent' },
+  },
+  {
+    id: 'chest-risk-lottery',
+    deck: 'community_chest',
+    title: 'Dilema Undian Bandara',
+    description: 'Ambil kompensasi aman $110, ATAU putar dadu: angka 4–6 menang $360, 1–3 bayar $130!',
+    effect: { kind: 'risk_choice', safeCash: 110, riskWinCash: 360, riskLoseCash: 130, riskMinRoll: 4 },
+  },
+  {
+    id: 'chest-summon-all',
+    deck: 'community_chest',
+    title: 'Panggilan Rombongan Tur!',
+    description: 'Tarik seluruh pemain lain ke petakmu saat ini + pungut $30 biaya rombongan per pemain!',
+    effect: { kind: 'summon_all', feePerPlayer: 30 },
+  },
+  {
+    id: 'chest-extra-turn',
+    deck: 'community_chest',
+    title: 'Bonus Penerbangan Lanjutan (+1)',
+    description: 'Jadwal fleksibel! Kamu langsung mendapatkan 1× giliran lempar dadu ekstra!',
+    effect: { kind: 'extra_turn' },
+  },
+  {
+    id: 'chest-robin-hood',
+    deck: 'community_chest',
+    title: 'Dana Pemerataan Wisata',
+    description: 'Setiap pemain menyetor 15% uang tunai ke tengah lalu dibagi rata kembali ke semua pemain!',
+    effect: { kind: 'robin_hood', sharePercent: 15 },
+  },
+  {
+    id: 'chest-build-discount',
+    deck: 'community_chest',
+    title: 'Subsidi Kontraktor 50%',
+    description: 'Simpan voucher ini! Potong biaya pembangunan 1 Rumah atau Hotel berikutnya sampai 50%!',
+    effect: { kind: 'build_discount_card' },
+  },
+  {
+    id: 'chest-build-discount-2',
+    deck: 'community_chest',
+    title: 'Voucher Material Bangunan 50%',
+    description: 'Kartu simpanan! Hemat 50% biaya saat kamu membangun Rumah atau Hotel pilihanmu!',
+    effect: { kind: 'build_discount_card' },
+  },
+  {
+    id: 'chest-takeover-shield',
+    deck: 'community_chest',
+    title: 'Asuransi Anti-Takeover',
+    description: 'Simpan perisai ini! Otomatis gagalkan 1× Ambil Alih, Tukar Properti, Gadai, atau Bongkar lawan!',
+    effect: { kind: 'takeover_shield_card' },
+  },
+  {
+    id: 'chest-takeover-shield-2',
+    deck: 'community_chest',
+    title: 'Segel Hak Milik Abadi',
+    description: 'Kartu perisai simpanan: melindungimu 1× dari sabotase & akuisisi paksa lawan!',
+    effect: { kind: 'takeover_shield_card' },
+  },
+  {
+    id: 'chest-sabotage-mortgage',
+    deck: 'community_chest',
+    title: 'Pembekuan Aset Lawan!',
+    description: 'Paksa 1 properti tak berumah milik lawan tergadai seketika ($0 sewa)!',
+    effect: { kind: 'force_mortgage' },
+  },
+  {
+    id: 'chest-steal-pot',
+    deck: 'community_chest',
+    title: 'Klaim 40% Pot Transit',
+    description: 'Ambil 40% uang di Pot Transit Bebas (atau terima $120 jika Pot sedang kosong)!',
+    effect: { kind: 'steal_pot_percent', percent: 40, fallbackCash: 120 },
+  },
+  {
+    id: 'chest-reverse-rent',
+    deck: 'community_chest',
+    title: '🔁 Kiamat Properti: Sewa Terbalik!',
+    description: 'Selama 1 putaran penuh, semua pemilik hotel & rumah yang justru bayar sewa ke tamu!',
+    effect: { kind: 'reverse_rent' },
+  },
+  {
+    id: 'chest-hidden-trap',
+    deck: 'community_chest',
+    title: '💣 Ranjau Rahasia Wisata!',
+    description: 'Pasang jebakan rahasia di petak pilihanmu: Bom Kas, Lontar ke Hotelmu, Curi Kartu, atau Penjara!',
+    effect: { kind: 'place_trap' },
+  },
+  {
+    id: 'chest-hidden-trap-2',
+    deck: 'community_chest',
+    title: '🕸️ Sabotase Ranjau Tersembunyi',
+    description: 'Tanam ranjau rahasia di jalur lawan — langsung aktif saat lawan melintas atau berhenti!',
+    effect: { kind: 'place_trap' },
   },
 ]

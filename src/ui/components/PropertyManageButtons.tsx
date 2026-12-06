@@ -1,4 +1,5 @@
-import { Building2, Hammer, Landmark, Layers, Undo2 } from 'lucide-react'
+import { useState } from 'react'
+import { Building2, Hammer, Landmark, Layers, Tag, Undo2 } from 'lucide-react'
 import {
   canBuildGroupHouses,
   canBuildHouse,
@@ -22,6 +23,10 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
+  const discountCards = currentPlayer?.buildDiscountCards ?? 0
+  const [preferDiscount, setPreferDiscount] = useState(true)
+  const useDiscount = discountCards > 0 && preferDiscount
+
   const isDebtSettlement = game.phase === 'awaiting_debt_settlement'
   const canManage = Boolean(
     !isAnimating &&
@@ -34,7 +39,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
 
   if (!canManage || !currentPlayer) return null
 
-  const rawBuildCheck = canBuildHouse(game, currentPlayer.id, tile.id)
+  const rawBuildCheck = canBuildHouse(game, currentPlayer.id, tile.id, useDiscount)
   const buildCheck = isDebtSettlement
     ? { ...rawBuildCheck, ok: false, reason: 'Lunasi tagihan dulu sebelum membangun.' }
     : rawBuildCheck
@@ -66,6 +71,25 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
     <div className="space-y-2">
       {showBuildSection && (
         <>
+          {discountCards > 0 && currentLevel < 5 && (
+            <button
+              type="button"
+              onClick={() => setPreferDiscount((v) => !v)}
+              className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                useDiscount
+                  ? 'border-emerald-300/70 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/15 bg-slate-900/70 text-slate-300'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Tag className="h-3.5 w-3.5" />
+                Voucher Diskon 50% (Punya {discountCards})
+              </span>
+              <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">
+                {useDiscount ? 'AKTIF' : 'NONAKTIF'}
+              </span>
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <GameButton
               variant="green"
@@ -77,6 +101,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
                   type: 'BUILD_HOUSE',
                   playerId: currentPlayer.id,
                   tileId: tile.id,
+                  useDiscount,
                 })
               }
             >

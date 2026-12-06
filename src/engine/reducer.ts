@@ -15,12 +15,15 @@ import type {
   AmnestyOffer,
   AuctionState,
   CardDeckType,
+  ColorGroup,
   GameAction,
   GameCard,
   GameConfig,
   GameEvent,
   GameState,
   HeldDeckCard,
+  HiddenTrap,
+  HiddenTrapKind,
   PendingCardAction,
   PendingDebt,
   PendingDrawnCard,
@@ -37,6 +40,7 @@ export const AUCTION_MIN_STEP = 10
 
 let tradeCounter = 1
 let amnestyCounter = 1
+let trapCounter = 1
 
 function appendLog(logs: string[], entry: string): string[] {
   const next = [entry, ...logs]
@@ -93,9 +97,11 @@ export function calculateTileRent(
   houses: Record<number, number> = {},
   mortgaged: Record<number, boolean> = {},
   rentBoostByPlayer: Record<string, boolean> = {},
+  embargoedGroups: Partial<Record<ColorGroup, string>> = {},
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId || mortgaged[tile.id]) return 0
+  if (tile.group && embargoedGroups[tile.group]) return 0
 
   let rent = 0
   if (tile.type === 'property') {
@@ -129,10 +135,14 @@ export function canBuildHouse(
   state: GameState,
   playerId: string,
   tileId: number,
+  useDiscount = false,
 ): { ok: boolean; reason?: string; cost: number; nextLevel: number } {
   const tile = getTileById(tileId)
-  const cost = tile.houseCost ?? 100
+  const baseCost = tile.houseCost ?? 100
   const currLevel = state.houses[tileId] ?? 0
+  const player = state.players.find((p) => p.id === playerId)
+  const hasDiscount = Boolean(useDiscount && player && (player.buildDiscountCards ?? 0) > 0)
+  const cost = hasDiscount ? Math.floor(baseCost / 2) : baseCost
 
   if (tile.type !== 'property' || !tile.group) {
     return { ok: false, reason: 'Bukan petak properti.', cost, nextLevel: currLevel }
@@ -159,7 +169,6 @@ export function canBuildHouse(
       nextLevel: currLevel,
     }
   }
-  const player = state.players.find((p) => p.id === playerId)
   if (!player || player.cash < cost) {
     return { ok: false, reason: `Uang kurang ($${cost}).`, cost, nextLevel: currLevel }
   }
@@ -399,9 +408,15 @@ function settleBankruptcy(
   const bankruptPlayer = players.find((p) => p.id === bankruptPlayerId)
   const transferredJailCards = creditorId ? (bankruptPlayer?.jailCards ?? 0) : 0
   const transferredAngelCards = creditorId ? (bankruptPlayer?.angelCards ?? 0) : 0
+  const transferredDiscountCards = creditorId ? (bankruptPlayer?.buildDiscountCards ?? 0) : 0
+  const transferredShieldCards = creditorId ? (bankruptPlayer?.takeoverShieldCards ?? 0) : 0
   const heldJailEntries = bankruptPlayer?.heldJailCards ?? []
   const heldAngelEntries = bankruptPlayer?.heldAngelCards ?? []
-  const returnedCards: HeldDeckCard[] = creditorId ? [] : [...heldJailEntries, ...heldAngelEntries]
+  const heldDiscountEntries = bankruptPlayer?.heldBuildDiscountCards ?? []
+  const heldShieldEntries = bankruptPlayer?.heldTakeoverShieldCards ?? []
+  const returnedCards: HeldDeckCard[] = creditorId
+    ? []
+    : [...heldJailEntries, ...heldAngelEntries, ...heldDiscountEntries, ...heldShieldEntries]
 
   const nextPlayers = players.map((p) => {
     if (p.id === bankruptPlayerId) {
@@ -410,18 +425,33 @@ function settleBankruptcy(
         cash: 0,
         jailCards: 0,
         angelCards: 0,
+        buildDiscountCards: 0,
+        takeoverShieldCards: 0,
         heldJailCards: [],
         heldAngelCards: [],
+        heldBuildDiscountCards: [],
+        heldTakeoverShieldCards: [],
         bankrupt: true,
       }
     }
-    if (creditorId && p.id === creditorId && (transferredJailCards > 0 || transferredAngelCards > 0)) {
+    if (
+      creditorId &&
+      p.id === creditorId &&
+      (transferredJailCards > 0 ||
+        transferredAngelCards > 0 ||
+        transferredDiscountCards > 0 ||
+        transferredShieldCards > 0)
+    ) {
       return {
         ...p,
         jailCards: p.jailCards + transferredJailCards,
         angelCards: p.angelCards + transferredAngelCards,
+        buildDiscountCards: (p.buildDiscountCards ?? 0) + transferredDiscountCards,
+        takeoverShieldCards: (p.takeoverShieldCards ?? 0) + transferredShieldCards,
         heldJailCards: [...(p.heldJailCards ?? []), ...heldJailEntries],
         heldAngelCards: [...(p.heldAngelCards ?? []), ...heldAngelEntries],
+        heldBuildDiscountCards: [...(p.heldBuildDiscountCards ?? []), ...heldDiscountEntries],
+        heldTakeoverShieldCards: [...(p.heldTakeoverShieldCards ?? []), ...heldShieldEntries],
       }
     }
     return p
@@ -492,8 +522,12 @@ export function createInitialGameState(
       jailTurns: 0,
       jailCards: 0,
       angelCards: 0,
+      buildDiscountCards: 0,
+      takeoverShieldCards: 0,
       heldJailCards: [],
       heldAngelCards: [],
+      heldBuildDiscountCards: [],
+      heldTakeoverShieldCards: [],
       bankrupt: false,
     }
   })
@@ -527,6 +561,10 @@ export function createInitialGameState(
     pendingCardAction: null,
     pendingDrawnCard: null,
     rentBoostByPlayer: {},
+    embargoedGroups: {},
+    reverseRentCasterId: null,
+    hiddenTraps: [],
+    bonusRolls: 0,
     chanceOrder: createDeckOrder(CHANCE_CARDS.length, shuffle),
     communityChestOrder: createDeckOrder(COMMUNITY_CHEST_CARDS.length, shuffle),
     chanceCursor: 0,
@@ -600,6 +638,26 @@ export function normalizeGameState(
                 c.cardIndex >= 0,
             )
           : []
+        const heldBuildDiscountCards = Array.isArray(p.heldBuildDiscountCards)
+          ? p.heldBuildDiscountCards.filter(
+              (c): c is HeldDeckCard =>
+                Boolean(c) &&
+                (c.deck === 'chance' || c.deck === 'community_chest') &&
+                typeof c.cardIndex === 'number' &&
+                Number.isInteger(c.cardIndex) &&
+                c.cardIndex >= 0,
+            )
+          : []
+        const heldTakeoverShieldCards = Array.isArray(p.heldTakeoverShieldCards)
+          ? p.heldTakeoverShieldCards.filter(
+              (c): c is HeldDeckCard =>
+                Boolean(c) &&
+                (c.deck === 'chance' || c.deck === 'community_chest') &&
+                typeof c.cardIndex === 'number' &&
+                Number.isInteger(c.cardIndex) &&
+                c.cardIndex >= 0,
+            )
+          : []
         return {
           ...p,
           cash: typeof p.cash === 'number' && Number.isFinite(p.cash) ? p.cash : config.startingCash,
@@ -618,8 +676,18 @@ export function normalizeGameState(
             typeof p.angelCards === 'number' && Number.isFinite(p.angelCards)
               ? Math.max(0, p.angelCards)
               : heldAngelCards.length,
+          buildDiscountCards:
+            typeof p.buildDiscountCards === 'number' && Number.isFinite(p.buildDiscountCards)
+              ? Math.max(0, p.buildDiscountCards)
+              : heldBuildDiscountCards.length,
+          takeoverShieldCards:
+            typeof p.takeoverShieldCards === 'number' && Number.isFinite(p.takeoverShieldCards)
+              ? Math.max(0, p.takeoverShieldCards)
+              : heldTakeoverShieldCards.length,
           heldJailCards,
           heldAngelCards,
+          heldBuildDiscountCards,
+          heldTakeoverShieldCards,
           bankrupt: Boolean(p.bankrupt),
         }
       })
@@ -628,7 +696,12 @@ export function normalizeGameState(
   const heldChanceIndices = new Set<number>()
   const heldChestIndices = new Set<number>()
   for (const p of players) {
-    for (const c of [...(p.heldJailCards ?? []), ...(p.heldAngelCards ?? [])]) {
+    for (const c of [
+      ...(p.heldJailCards ?? []),
+      ...(p.heldAngelCards ?? []),
+      ...(p.heldBuildDiscountCards ?? []),
+      ...(p.heldTakeoverShieldCards ?? []),
+    ]) {
       if (c.deck === 'chance') heldChanceIndices.add(c.cardIndex)
       else heldChestIndices.add(c.cardIndex)
     }
@@ -670,6 +743,34 @@ export function normalizeGameState(
   const rawIdx = typeof raw.currentPlayerIndex === 'number' ? raw.currentPlayerIndex : 0
   const currentPlayerIndex = Math.max(0, Math.min(maxIdx, Math.trunc(rawIdx)))
 
+  const validTrapKinds = new Set<HiddenTrapKind>([
+    'cash_bomb',
+    'teleport_owner',
+    'steal_card',
+    'jail_trap',
+  ])
+  const activePlayerIds = new Set(players.filter((p) => !p.bankrupt).map((p) => p.id))
+  const hiddenTraps: HiddenTrap[] = Array.isArray(raw.hiddenTraps)
+    ? raw.hiddenTraps.filter(
+        (t): t is HiddenTrap =>
+          Boolean(t) &&
+          typeof t.id === 'string' &&
+          typeof t.tileId === 'number' &&
+          Number.isInteger(t.tileId) &&
+          t.tileId >= 0 &&
+          t.tileId < BOARD_SIZE &&
+          t.tileId !== JAIL_TILE_ID &&
+          t.tileId !== 30 &&
+          typeof t.ownerId === 'string' &&
+          activePlayerIds.has(t.ownerId) &&
+          validTrapKinds.has(t.kind),
+      )
+    : []
+  const reverseRentCasterId =
+    typeof raw.reverseRentCasterId === 'string' && activePlayerIds.has(raw.reverseRentCasterId)
+      ? raw.reverseRentCasterId
+      : null
+
   return {
     ...raw,
     config,
@@ -701,6 +802,14 @@ export function normalizeGameState(
     pendingDrawnCard,
     rentBoostByPlayer:
       raw.rentBoostByPlayer && typeof raw.rentBoostByPlayer === 'object' ? raw.rentBoostByPlayer : {},
+    embargoedGroups:
+      raw.embargoedGroups && typeof raw.embargoedGroups === 'object' ? raw.embargoedGroups : {},
+    reverseRentCasterId,
+    hiddenTraps,
+    bonusRolls:
+      typeof raw.bonusRolls === 'number' && Number.isFinite(raw.bonusRolls)
+        ? Math.max(0, Math.trunc(raw.bonusRolls))
+        : 0,
     chanceOrder,
     communityChestOrder,
     chanceCursor:
@@ -739,16 +848,35 @@ function finalizeTurnOrBankruptAdvance(
   let logs = state.logs
 
   let nextRentBoostByPlayer = state.rentBoostByPlayer
+  let nextEmbargoedGroups = state.embargoedGroups ?? {}
+  let nextReverseRentCasterId = state.reverseRentCasterId ?? null
+  let nextHiddenTraps = state.hiddenTraps ?? []
+  let nextBonusRolls = state.bonusRolls ?? 0
   if (currentAfter?.bankrupt && nextPhase !== 'game_over') {
     nextPlayerIndex = findNextActivePlayerIndex(state.players, currentPlayerIndex)
     nextTurnNumber += 1
     nextPhase = 'awaiting_roll'
     nextDoublesCount = 0
+    nextBonusRolls = 0
     const nextPlayer = state.players[nextPlayerIndex]
     if (nextRentBoostByPlayer[nextPlayer.id]) {
       nextRentBoostByPlayer = { ...nextRentBoostByPlayer }
       delete nextRentBoostByPlayer[nextPlayer.id]
     }
+    const cleanedEmbargoes: Partial<Record<ColorGroup, string>> = {}
+    for (const [grp, casterId] of Object.entries(nextEmbargoedGroups)) {
+      if (casterId && casterId !== nextPlayer.id && casterId !== currentAfter.id) {
+        cleanedEmbargoes[grp as ColorGroup] = casterId
+      }
+    }
+    nextEmbargoedGroups = cleanedEmbargoes
+    if (
+      nextReverseRentCasterId === nextPlayer.id ||
+      nextReverseRentCasterId === currentAfter.id
+    ) {
+      nextReverseRentCasterId = null
+    }
+    nextHiddenTraps = nextHiddenTraps.filter((t) => t.ownerId !== currentAfter.id)
     events.push({
       type: 'TURN_ENDED',
       fromPlayerId: currentAfter.id,
@@ -765,6 +893,10 @@ function finalizeTurnOrBankruptAdvance(
     phase: nextPhase,
     doublesCount: nextDoublesCount,
     rentBoostByPlayer: nextRentBoostByPlayer,
+    embargoedGroups: nextEmbargoedGroups,
+    reverseRentCasterId: nextReverseRentCasterId,
+    hiddenTraps: nextHiddenTraps,
+    bonusRolls: nextBonusRolls,
     logs,
   }
 }
@@ -837,7 +969,7 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
     case 'SKIP_PROPERTY':
       return handleSkipProperty(state, currentPlayer, action.tileId)
     case 'BUILD_HOUSE':
-      return handleBuildHouse(state, currentPlayer, action.tileId)
+      return handleBuildHouse(state, currentPlayer, action.tileId, Boolean(action.useDiscount))
     case 'BUILD_GROUP_HOUSES':
       return handleBuildGroupHouses(state, currentPlayer, action.group)
     case 'SELL_HOUSE':
@@ -1298,6 +1430,362 @@ function handleRollDice(
   )
 }
 
+function findFirstOpponentTrapAlongPath(
+  state: GameState,
+  player: Player,
+  from: number,
+  forwardSteps: number,
+): { trap: HiddenTrap; stepsTaken: number; passedGoUpToTrap: boolean } | null {
+  if (forwardSteps <= 0 || isPlayerBlockedFirstRound(state, player)) return null
+  const traps = state.hiddenTraps ?? []
+  if (traps.length === 0) return null
+  for (let step = 1; step <= forwardSteps; step += 1) {
+    const cand = (from + step) % BOARD_SIZE
+    const trap = traps.find((tr) => {
+      if (tr.tileId !== cand || tr.ownerId === player.id) return false
+      const owner = state.players.find((p) => p.id === tr.ownerId)
+      return Boolean(owner && !owner.bankrupt)
+    })
+    if (trap) {
+      return {
+        trap,
+        stepsTaken: step,
+        passedGoUpToTrap: from + step >= BOARD_SIZE,
+      }
+    }
+  }
+  return null
+}
+
+function stealOneHeldCardFromPlayer(
+  victim: Player,
+  owner: Player,
+): { nextVictim: Player; nextOwner: Player; label: string } | null {
+  const slots = [
+    { entriesKey: 'heldAngelCards', countKey: 'angelCards', label: 'Kartu Angel' },
+    {
+      entriesKey: 'heldTakeoverShieldCards',
+      countKey: 'takeoverShieldCards',
+      label: 'Perisai Anti-Takeover',
+    },
+    {
+      entriesKey: 'heldBuildDiscountCards',
+      countKey: 'buildDiscountCards',
+      label: 'Voucher Diskon Bangun',
+    },
+    { entriesKey: 'heldJailCards', countKey: 'jailCards', label: 'Kartu Bebas Penjara' },
+  ] as const
+
+  for (const slot of slots) {
+    const victimEntries = victim[slot.entriesKey] ?? []
+    const victimCount = victim[slot.countKey] ?? 0
+    if (victimEntries.length > 0 || victimCount > 0) {
+      const stolenEntry = victimEntries.length > 0 ? victimEntries[victimEntries.length - 1] : null
+      const restVictimEntries = victimEntries.length > 0 ? victimEntries.slice(0, -1) : []
+      const nextVictimCount = Math.max(0, victimCount - 1)
+      const ownerEntries = owner[slot.entriesKey] ?? []
+      const nextOwnerEntries = stolenEntry ? [...ownerEntries, stolenEntry] : ownerEntries
+      const nextOwnerCount = (owner[slot.countKey] ?? 0) + 1
+      return {
+        nextVictim: {
+          ...victim,
+          [slot.entriesKey]: restVictimEntries,
+          [slot.countKey]: nextVictimCount,
+        },
+        nextOwner: {
+          ...owner,
+          [slot.entriesKey]: nextOwnerEntries,
+          [slot.countKey]: nextOwnerCount,
+        },
+        label: slot.label,
+      }
+    }
+  }
+  return null
+}
+
+function triggerHiddenTrap(
+  state: GameState,
+  victimId: string,
+  trap: HiddenTrap,
+  diceTotal: number,
+  allowDoubleRollAgain: boolean,
+  events: GameEvent[],
+  cardDepth: number,
+): ReducerResult {
+  const victim = state.players.find((p) => p.id === victimId)
+  const owner = state.players.find((p) => p.id === trap.ownerId)
+  const remainingTraps = (state.hiddenTraps ?? []).filter((t) => t.id !== trap.id)
+  if (!victim || !owner || owner.bankrupt) {
+    return resolveTileLanding(
+      { ...state, hiddenTraps: remainingTraps },
+      victimId,
+      trap.tileId,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      cardDepth,
+    )
+  }
+
+  const trapTile = getTileById(trap.tileId)
+  const baseWithRemovedTrap: GameState = { ...state, hiddenTraps: remainingTraps }
+
+  if (trap.kind === 'cash_bomb') {
+    const cashDelta = Math.min(
+      victim.cash,
+      Math.max(40, Math.min(350, Math.round(victim.cash * 0.25))),
+    )
+    const players = baseWithRemovedTrap.players.map((p) => {
+      if (p.id === victim.id) return { ...p, cash: p.cash - cashDelta }
+      if (p.id === owner.id) return { ...p, cash: p.cash + cashDelta }
+      return p
+    })
+    events.push({
+      type: 'TRAP_TRIGGERED',
+      tileId: trap.tileId,
+      kind: trap.kind,
+      ownerId: owner.id,
+      victimId: victim.id,
+      cashDelta,
+    })
+    const logs = appendLog(
+      baseWithRemovedTrap.logs,
+      `💣 RANJAU BOM TUNAI meledak di ${trapTile.name}! ${victim.name} terpaksa menyerahkan $${cashDelta} ke ${owner.name}!`,
+    )
+    return resolveTileLanding(
+      { ...baseWithRemovedTrap, players, logs },
+      victimId,
+      trap.tileId,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      cardDepth,
+    )
+  }
+
+  if (trap.kind === 'jail_trap') {
+    const players = baseWithRemovedTrap.players.map((p) =>
+      p.id === victim.id ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+    )
+    events.push({
+      type: 'TRAP_TRIGGERED',
+      tileId: trap.tileId,
+      kind: trap.kind,
+      ownerId: owner.id,
+      victimId: victim.id,
+      cashDelta: 0,
+      bouncedToTileId: JAIL_TILE_ID,
+    })
+    events.push({
+      type: 'SENT_TO_JAIL',
+      playerId: victim.id,
+      fromTileId: trap.tileId,
+      reason: 'card',
+    })
+    return {
+      state: {
+        ...baseWithRemovedTrap,
+        players,
+        phase: 'awaiting_end_turn',
+        doublesCount: 0,
+        pendingPropertyTileId: null,
+        logs: appendLog(
+          baseWithRemovedTrap.logs,
+          `🚔 RANJAU PENJARA di ${trapTile.name}! ${victim.name} langsung dijebloskan ${owner.name} ke Imigrasi/Penjara!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (trap.kind === 'steal_card') {
+    const stolen = stealOneHeldCardFromPlayer(victim, owner)
+    if (stolen) {
+      const players = baseWithRemovedTrap.players.map((p) => {
+        if (p.id === victim.id) return stolen.nextVictim
+        if (p.id === owner.id) return stolen.nextOwner
+        return p
+      })
+      events.push({
+        type: 'TRAP_TRIGGERED',
+        tileId: trap.tileId,
+        kind: trap.kind,
+        ownerId: owner.id,
+        victimId: victim.id,
+        cashDelta: 0,
+        stolenCardLabel: stolen.label,
+      })
+      const logs = appendLog(
+        baseWithRemovedTrap.logs,
+        `🃏 RANJAU SABOTASE KARTU di ${trapTile.name}! ${owner.name} merampas 1 ${stolen.label} milik ${victim.name}!`,
+      )
+      return resolveTileLanding(
+        { ...baseWithRemovedTrap, players, logs },
+        victimId,
+        trap.tileId,
+        diceTotal,
+        allowDoubleRollAgain,
+        events,
+        cardDepth,
+      )
+    }
+
+    const cashDelta = Math.min(victim.cash, 120)
+    const players = baseWithRemovedTrap.players.map((p) => {
+      if (p.id === victim.id) return { ...p, cash: p.cash - cashDelta }
+      if (p.id === owner.id) return { ...p, cash: p.cash + cashDelta }
+      return p
+    })
+    events.push({
+      type: 'TRAP_TRIGGERED',
+      tileId: trap.tileId,
+      kind: trap.kind,
+      ownerId: owner.id,
+      victimId: victim.id,
+      cashDelta,
+    })
+    const logs = appendLog(
+      baseWithRemovedTrap.logs,
+      `🃏 RANJAU SABOTASE KARTU di ${trapTile.name}! ${victim.name} tidak punya kartu simpanan sehingga rugi $${cashDelta} ke ${owner.name}!`,
+    )
+    return resolveTileLanding(
+      { ...baseWithRemovedTrap, players, logs },
+      victimId,
+      trap.tileId,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      cardDepth,
+    )
+  }
+
+  // teleport_owner
+  let bestTileId: number | null = null
+  let bestRent = -1
+  for (const [tidStr, tidOwner] of Object.entries(baseWithRemovedTrap.owners)) {
+    if (tidOwner !== owner.id) continue
+    const tid = Number(tidStr)
+    if (baseWithRemovedTrap.mortgaged[tid]) continue
+    const t = getTileById(tid)
+    if (t.group && baseWithRemovedTrap.embargoedGroups?.[t.group]) continue
+    const rent = calculateTileRent(
+      t,
+      baseWithRemovedTrap.owners,
+      diceTotal,
+      baseWithRemovedTrap.houses,
+      baseWithRemovedTrap.mortgaged,
+      baseWithRemovedTrap.rentBoostByPlayer,
+      baseWithRemovedTrap.embargoedGroups,
+    )
+    if (rent > bestRent) {
+      bestRent = rent
+      bestTileId = tid
+    }
+  }
+
+  const destTileId =
+    bestTileId !== null ? bestTileId : ((trap.tileId - 6) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
+  const destTile = getTileById(destTileId)
+  const players = baseWithRemovedTrap.players.map((p) =>
+    p.id === victim.id ? { ...p, position: destTileId } : p,
+  )
+
+  events.push({
+    type: 'TRAP_TRIGGERED',
+    tileId: trap.tileId,
+    kind: trap.kind,
+    ownerId: owner.id,
+    victimId: victim.id,
+    cashDelta: 0,
+    bouncedToTileId: destTileId,
+  })
+
+  if (destTileId !== trap.tileId) {
+    events.push({
+      type: 'TOKEN_MOVED',
+      playerId: victim.id,
+      from: trap.tileId,
+      to: destTileId,
+      steps: bestTileId !== null ? (destTileId - trap.tileId + BOARD_SIZE) % BOARD_SIZE : -6,
+      passedGo: false,
+    })
+  }
+
+  const logs = appendLog(
+    baseWithRemovedTrap.logs,
+    bestTileId !== null
+      ? `🌀 RANJAU PORTAL di ${trapTile.name}! ${victim.name} dilempar ${owner.name} ke properti termahalnya: ${destTile.name}!`
+      : `🌀 RANJAU PORTAL di ${trapTile.name}! ${victim.name} terpental mundur 6 petak ke ${destTile.name}!`,
+  )
+
+  return resolveTileLanding(
+    { ...baseWithRemovedTrap, players, logs },
+    victimId,
+    destTileId,
+    diceTotal,
+    allowDoubleRollAgain,
+    events,
+    cardDepth,
+  )
+}
+
+function tryInterceptForwardMoveByTrap(
+  state: GameState,
+  player: Player,
+  from: number,
+  forwardSteps: number,
+  allowCollectGo: boolean,
+  diceTotal: number,
+  allowDoubleRollAgain: boolean,
+  events: GameEvent[],
+  cardDepth: number,
+  extraPatch?: Partial<GameState>,
+): ReducerResult | null {
+  const trapHit = findFirstOpponentTrapAlongPath(state, player, from, forwardSteps)
+  if (!trapHit) return null
+  const stopTileId = trapHit.trap.tileId
+  const passedGo = allowCollectGo && trapHit.passedGoUpToTrap
+  const goPayout = computeGoPayout(state.config, passedGo, stopTileId)
+  let logs = state.logs
+  const players = state.players.map((p) =>
+    p.id === player.id
+      ? {
+          ...p,
+          position: stopTileId,
+          laps: passedGo ? p.laps + 1 : p.laps,
+          cash: p.cash + goPayout,
+        }
+      : p,
+  )
+  events.push({
+    type: 'TOKEN_MOVED',
+    playerId: player.id,
+    from,
+    to: stopTileId,
+    steps: trapHit.stepsTaken,
+    passedGo,
+  })
+  if (passedGo && goPayout > 0) {
+    events.push({ type: 'PASSED_GO', playerId: player.id, amount: goPayout })
+    logs = appendLog(
+      logs,
+      state.config.doubleGoBonus && stopTileId === 0
+        ? `${player.name} mendarat tepat di MULAI dan mendapat bonus 2x ($${goPayout})!`
+        : `${player.name} melewati MULAI dan mendapat $${goPayout}!`,
+    )
+  }
+  return triggerHiddenTrap(
+    { ...state, ...(extraPatch ?? {}), players, logs },
+    player.id,
+    trapHit.trap,
+    diceTotal,
+    allowDoubleRollAgain,
+    events,
+    cardDepth,
+  )
+}
+
 function resolveBoardMovement(
   state: GameState,
   playerId: string,
@@ -1308,6 +1796,20 @@ function resolveBoardMovement(
 ): ReducerResult {
   const player = state.players[state.currentPlayerIndex]
   const from = player.position
+  const intercepted = tryInterceptForwardMoveByTrap(
+    state,
+    player,
+    from,
+    diceTotal,
+    true,
+    diceTotal,
+    allowDoubleRollAgain,
+    events,
+    0,
+    { lastDice: dice },
+  )
+  if (intercepted) return intercepted
+
   const rawNext = from + diceTotal
   const to = ((rawNext % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
   const passedGo = rawNext >= BOARD_SIZE
@@ -1423,7 +1925,12 @@ function applyBankDebitOrBankrupt(
 }
 
 function isHoldableCard(card: GameCard): boolean {
-  return card.effect.kind === 'get_out_of_jail_card' || card.effect.kind === 'angel_card'
+  return (
+    card.effect.kind === 'get_out_of_jail_card' ||
+    card.effect.kind === 'angel_card' ||
+    card.effect.kind === 'build_discount_card' ||
+    card.effect.kind === 'takeover_shield_card'
+  )
 }
 
 function drawCardFromDeck(
@@ -1662,6 +2169,19 @@ function resolveTileLanding(
       }
     }
 
+    if (landedTile.group && state.embargoedGroups?.[landedTile.group]) {
+      const message = `${landedTile.name} sedang dalam Embargo Wisata — sewa $0!`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `🚫 ${player.name}: ${message}`),
+        },
+        events,
+      }
+    }
+
     const rent = calculateTileRent(
       landedTile,
       state.owners,
@@ -1669,13 +2189,44 @@ function resolveTileLanding(
       state.houses,
       state.mortgaged,
       state.rentBoostByPlayer,
+      state.embargoedGroups,
     )
     const owner = state.players.find((p) => p.id === ownerId)
     if (owner && !owner.bankrupt && rent > 0) {
+      if (state.reverseRentCasterId) {
+        const reversedPaid = Math.min(owner.cash, rent)
+        const players = state.players.map((p) => {
+          if (p.id === owner.id) return { ...p, cash: p.cash - reversedPaid }
+          if (p.id === player.id) return { ...p, cash: p.cash + reversedPaid }
+          return p
+        })
+        events.push({
+          type: 'RENT_PAID',
+          fromPlayerId: owner.id,
+          toPlayerId: player.id,
+          tileId: landedTile.id,
+          amount: reversedPaid,
+        })
+        return {
+          state: {
+            ...state,
+            players,
+            phase: fallbackPhase,
+            logs: appendLog(
+              state.logs,
+              `🔁 SEWA TERBALIK! ${owner.name} justru membayar $${reversedPaid} ke ${player.name} di ${landedTile.name}!`,
+            ),
+          },
+          events,
+        }
+      }
+
       const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
         fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
 
-      if (player.angelCards > 0) {
+      const hasBuildings = (state.houses[landedTile.id] ?? 0) > 0
+      const cannotAffordRent = player.cash < rent
+      if (player.angelCards > 0 && (hasBuildings || cannotAffordRent)) {
         const pendingRent: PendingRent = {
           playerId,
           ownerId: owner.id,
@@ -1889,6 +2440,22 @@ function handleFreeParkingTeleport(
 
   const from = currentPlayer.position
   const steps = (targetTileId - from + BOARD_SIZE) % BOARD_SIZE
+  const diceTotal = state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7
+  const allowDoubleRollAgain = state.doublesCount > 0
+  const events: GameEvent[] = []
+  const intercepted = tryInterceptForwardMoveByTrap(
+    state,
+    currentPlayer,
+    from,
+    steps,
+    true,
+    diceTotal,
+    allowDoubleRollAgain,
+    events,
+    0,
+  )
+  if (intercepted) return intercepted
+
   const passedGo = targetTileId < from
   const goPayout = computeGoPayout(state.config, passedGo, targetTileId)
   const targetTile = getTileById(targetTileId)
@@ -1904,16 +2471,14 @@ function handleFreeParkingTeleport(
       : p,
   )
 
-  const events: GameEvent[] = [
-    {
-      type: 'TOKEN_MOVED',
-      playerId: currentPlayer.id,
-      from,
-      to: targetTileId,
-      steps,
-      passedGo,
-    },
-  ]
+  events.push({
+    type: 'TOKEN_MOVED',
+    playerId: currentPlayer.id,
+    from,
+    to: targetTileId,
+    steps,
+    passedGo,
+  })
 
   let logs = appendLog(
     state.logs,
@@ -1928,9 +2493,6 @@ function handleFreeParkingTeleport(
         : `${currentPlayer.name} melewati MULAI dan mendapat $${goPayout}!`,
     )
   }
-
-  const diceTotal = state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7
-  const allowDoubleRollAgain = state.doublesCount > 0
 
   return resolveTileLanding(
     { ...state, players, logs },
@@ -2192,39 +2754,84 @@ function handlePassAuction(state: GameState, playerId: string): ReducerResult {
   return finalizeOrAdvanceAuction(state, { ...auction, passedPlayerIds }, [], logs)
 }
 
-function handleBuildHouse(state: GameState, currentPlayer: Player, tileId: number): ReducerResult {
+function handleBuildHouse(
+  state: GameState,
+  currentPlayer: Player,
+  tileId: number,
+  useDiscount = false,
+): ReducerResult {
   if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') {
     return { state, events: [] }
   }
-  const check = canBuildHouse(state, currentPlayer.id, tileId)
+  const willUseDiscount = Boolean(useDiscount && (currentPlayer.buildDiscountCards ?? 0) > 0)
+  const check = canBuildHouse(state, currentPlayer.id, tileId, willUseDiscount)
   if (!check.ok) return { state, events: [] }
 
   const tile = getTileById(tileId)
+  const baseCost = tile.houseCost ?? 100
+  const savedAmount = willUseDiscount ? Math.max(0, baseCost - check.cost) : 0
+
+  let nextChanceOrder = state.chanceOrder
+  let nextChestOrder = state.communityChestOrder
+  let nextHeldDiscounts = currentPlayer.heldBuildDiscountCards ?? []
+  if (willUseDiscount) {
+    const [usedEntry, ...rest] = nextHeldDiscounts
+    nextHeldDiscounts = rest
+    const decks = returnCardsToDeckBottom(
+      state.chanceOrder,
+      state.communityChestOrder,
+      usedEntry ? [usedEntry] : [],
+    )
+    nextChanceOrder = decks.chanceOrder
+    nextChestOrder = decks.communityChestOrder
+  }
+
   const players = state.players.map((p) =>
-    p.id === currentPlayer.id ? { ...p, cash: p.cash - check.cost } : p,
+    p.id === currentPlayer.id
+      ? {
+          ...p,
+          cash: p.cash - check.cost,
+          buildDiscountCards: willUseDiscount
+            ? Math.max(0, (p.buildDiscountCards ?? 0) - 1)
+            : p.buildDiscountCards,
+          heldBuildDiscountCards: willUseDiscount ? nextHeldDiscounts : p.heldBuildDiscountCards,
+        }
+      : p,
   )
   const houses = { ...state.houses, [tileId]: check.nextLevel }
   const label = check.nextLevel >= 5 ? 'Hotel' : `${check.nextLevel} Rumah`
+  const events: GameEvent[] = []
+  if (willUseDiscount && savedAmount > 0) {
+    events.push({
+      type: 'BUILD_DISCOUNT_USED',
+      playerId: currentPlayer.id,
+      tileId,
+      savedAmount,
+    })
+  }
+  events.push({
+    type: 'HOUSE_BUILT',
+    playerId: currentPlayer.id,
+    tileId,
+    level: check.nextLevel,
+    cost: check.cost,
+  })
 
   return {
     state: {
       ...state,
       players,
       houses,
+      chanceOrder: nextChanceOrder,
+      communityChestOrder: nextChestOrder,
       logs: appendLog(
         state.logs,
-        `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost}).`,
+        willUseDiscount
+          ? `🏷️ ${currentPlayer.name} pakai Voucher Diskon 50% membangun ${label} di ${tile.name} ($${check.cost}, hemat $${savedAmount})!`
+          : `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost}).`,
       ),
     },
-    events: [
-      {
-        type: 'HOUSE_BUILT',
-        playerId: currentPlayer.id,
-        tileId,
-        level: check.nextLevel,
-        cost: check.cost,
-      },
-    ],
+    events,
   }
 }
 
@@ -3207,6 +3814,66 @@ function handlePayNormalRent(state: GameState, currentPlayer: Player): ReducerRe
   )
 }
 
+function tryConsumeDefenderShield(
+  state: GameState,
+  attacker: Player,
+  defender: Player,
+  cardAct: PendingCardAction,
+): ReducerResult | null {
+  if ((defender.takeoverShieldCards ?? 0) <= 0) return null
+
+  const heldShields = defender.heldTakeoverShieldCards ?? []
+  const [usedShield, ...restShields] = heldShields
+  const decks = returnCardsToDeckBottom(
+    state.chanceOrder,
+    state.communityChestOrder,
+    usedShield ? [usedShield] : [],
+  )
+  const consolation = 60
+  const players = state.players.map((p) => {
+    if (p.id === defender.id) {
+      return {
+        ...p,
+        takeoverShieldCards: Math.max(0, (p.takeoverShieldCards ?? 0) - 1),
+        heldTakeoverShieldCards: restShields,
+      }
+    }
+    if (p.id === attacker.id) {
+      return { ...p, cash: p.cash + consolation }
+    }
+    return p
+  })
+
+  return {
+    state: {
+      ...state,
+      players,
+      chanceOrder: decks.chanceOrder,
+      communityChestOrder: decks.communityChestOrder,
+      pendingCardAction: null,
+      phase: cardAct.nextPhaseAfter,
+      logs: appendLog(
+        state.logs,
+        `🛡️ Perisai ${defender.name} AKTIF! Membatalkan ${cardAct.cardTitle} dari ${attacker.name} (+$${consolation} kompensasi).`,
+      ),
+    },
+    events: [
+      {
+        type: 'SHIELD_BLOCKED_SABOTAGE',
+        defenderId: defender.id,
+        attackerId: attacker.id,
+        cardTitle: cardAct.cardTitle,
+      },
+      {
+        type: 'CASH_ADJUSTED',
+        playerId: attacker.id,
+        delta: consolation,
+        reason: `${cardAct.cardTitle} (Diblokir Perisai)`,
+      },
+    ],
+  }
+}
+
 function handleResolveCardTarget(
   state: GameState,
   currentPlayer: Player,
@@ -3234,6 +3901,8 @@ function handleResolveCardTarget(
     ) {
       return { state, events: [] }
     }
+    const blocked = tryConsumeDefenderShield(state, currentPlayer, fromOwner, cardAct)
+    if (blocked) return blocked
     const tile = getTileById(tid)
     const nextOwners = { ...state.owners, [tid]: currentPlayer.id }
     return {
@@ -3273,6 +3942,8 @@ function handleResolveCardTarget(
     if (!opp || opp.id === currentPlayer.id || opp.bankrupt || (state.houses[targetId] ?? 0) >= 5) {
       return { state, events: [] }
     }
+    const blocked = tryConsumeDefenderShield(state, currentPlayer, opp, cardAct)
+    if (blocked) return blocked
     const nextOwners = {
       ...state.owners,
       [sourceId]: opp.id,
@@ -3353,6 +4024,8 @@ function handleResolveCardTarget(
       ? getColorGroupTiles(tile.group).some((gt) => (state.houses[gt.id] ?? 0) > 0)
       : (state.houses[tid] ?? 0) > 0
     if (hasBuildings) return { state, events: [] }
+    const blocked = tryConsumeDefenderShield(state, currentPlayer, owner, cardAct)
+    if (blocked) return blocked
 
     return {
       state: {
@@ -3375,6 +4048,375 @@ function handleResolveCardTarget(
         },
       ],
     }
+  }
+
+  if (cardAct.kind === 'demolish_house') {
+    const tid = action.targetTileId
+    if (tid === undefined) return { state, events: [] }
+    const ownerId = state.owners[tid]
+    const owner = state.players.find((p) => p.id === ownerId)
+    const currLevel = state.houses[tid] ?? 0
+    if (!owner || owner.id === currentPlayer.id || owner.bankrupt || currLevel <= 0) {
+      return { state, events: [] }
+    }
+    const blocked = tryConsumeDefenderShield(state, currentPlayer, owner, cardAct)
+    if (blocked) return blocked
+
+    const tile = getTileById(tid)
+    const nextLevel = Math.max(0, currLevel - 1)
+    const nextHouses = { ...state.houses, [tid]: nextLevel }
+    if (nextLevel === 0) delete nextHouses[tid]
+
+    return {
+      state: {
+        ...state,
+        houses: nextHouses,
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `🏚️ ${cardAct.cardTitle}: ${currentPlayer.name} membongkar 1 bangunan di ${tile.name} milik ${owner.name} (sisa ${nextLevel >= 5 ? 'Hotel' : `${nextLevel} Rumah`})!`,
+        ),
+      },
+      events: [
+        {
+          type: 'HOUSE_DEMOLISHED',
+          playerId: currentPlayer.id,
+          ownerId: owner.id,
+          tileId: tid,
+          remainingLevel: nextLevel,
+          cardTitle: cardAct.cardTitle,
+        },
+      ],
+    }
+  }
+
+  if (cardAct.kind === 'embargo_group') {
+    const group = action.targetGroup
+    if (!group) return { state, events: [] }
+    const groupTiles = getColorGroupTiles(group)
+    const hasOppOwner = groupTiles.some((t) => {
+      const o = state.owners[t.id]
+      return Boolean(o && o !== currentPlayer.id)
+    })
+    if (!hasOppOwner) return { state, events: [] }
+
+    return {
+      state: {
+        ...state,
+        embargoedGroups: { ...(state.embargoedGroups ?? {}), [group]: currentPlayer.id },
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `🚫 ${cardAct.cardTitle}: ${currentPlayer.name} meng-embargo grup ${group.toUpperCase()} — seluruh sewanya $0 selama 1 putaran!`,
+        ),
+      },
+      events: [
+        {
+          type: 'GROUP_EMBARGOED',
+          playerId: currentPlayer.id,
+          group,
+          cardTitle: cardAct.cardTitle,
+        },
+      ],
+    }
+  }
+
+  if (cardAct.kind === 'deport_opponent') {
+    const targetPid = action.targetPlayerId
+    if (!targetPid || targetPid === currentPlayer.id) return { state, events: [] }
+    const targetPlayer = state.players.find((p) => p.id === targetPid)
+    if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.inJail) {
+      return { state, events: [] }
+    }
+    const fromTileId = targetPlayer.position
+    const players = state.players.map((p) =>
+      p.id === targetPlayer.id
+        ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 }
+        : p,
+    )
+    return {
+      state: {
+        ...state,
+        players,
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `🚔 ${cardAct.cardTitle}: ${currentPlayer.name} mendeportasi ${targetPlayer.name} langsung ke Penjara!`,
+        ),
+      },
+      events: [
+        {
+          type: 'SENT_TO_JAIL',
+          playerId: targetPlayer.id,
+          fromTileId,
+          reason: 'card',
+        },
+      ],
+    }
+  }
+
+  if (cardAct.kind === 'charter_flight') {
+    const rawTarget = action.targetTileId
+    if (rawTarget === undefined) return { state, events: [] }
+    const targetTileId = Math.round(rawTarget)
+    if (
+      !Number.isInteger(targetTileId) ||
+      targetTileId < 0 ||
+      targetTileId >= BOARD_SIZE ||
+      targetTileId === 30 ||
+      targetTileId === currentPlayer.position
+    ) {
+      return { state, events: [] }
+    }
+
+    const from = currentPlayer.position
+    const steps = (targetTileId - from + BOARD_SIZE) % BOARD_SIZE
+    const diceTotal = cardAct.diceTotal ?? (state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7)
+    const allowDoubleRollAgain = cardAct.allowDoubleRollAgain ?? state.doublesCount > 0
+    const events: GameEvent[] = []
+    const intercepted = tryInterceptForwardMoveByTrap(
+      state,
+      currentPlayer,
+      from,
+      steps,
+      true,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      (cardAct.cardDepth ?? 0) + 1,
+      { pendingCardAction: null },
+    )
+    if (intercepted) return intercepted
+
+    const passedGo = targetTileId < from
+    const goPayout = computeGoPayout(state.config, passedGo, targetTileId)
+    const targetTile = getTileById(targetTileId)
+
+    const players = state.players.map((p) =>
+      p.id === currentPlayer.id
+        ? {
+            ...p,
+            position: targetTileId,
+            laps: passedGo ? p.laps + 1 : p.laps,
+            cash: p.cash + goPayout,
+          }
+        : p,
+    )
+
+    events.push({
+      type: 'TOKEN_MOVED',
+      playerId: currentPlayer.id,
+      from,
+      to: targetTileId,
+      steps,
+      passedGo,
+    })
+
+    let logs = appendLog(
+      state.logs,
+      `🛩️ ${cardAct.cardTitle}: ${currentPlayer.name} terbang ke ${targetTile.name}!`,
+    )
+    if (passedGo && goPayout > 0) {
+      events.push({ type: 'PASSED_GO', playerId: currentPlayer.id, amount: goPayout })
+      logs = appendLog(
+        logs,
+        state.config.doubleGoBonus && targetTileId === 0
+          ? `${currentPlayer.name} mendarat tepat di MULAI dan mendapat bonus 2x ($${goPayout})!`
+          : `${currentPlayer.name} melewati MULAI dan mendapat $${goPayout}!`,
+      )
+    }
+
+    const baseState: GameState = {
+      ...state,
+      players,
+      pendingCardAction: null,
+      logs,
+    }
+
+    return resolveTileLanding(
+      baseState,
+      currentPlayer.id,
+      targetTileId,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      (cardAct.cardDepth ?? 0) + 1,
+    )
+  }
+
+  if (cardAct.kind === 'place_trap') {
+    const rawTarget = action.targetTileId
+    const trapKind: HiddenTrapKind = action.trapKind ?? 'cash_bomb'
+    const validKinds = new Set<HiddenTrapKind>([
+      'cash_bomb',
+      'teleport_owner',
+      'steal_card',
+      'jail_trap',
+    ])
+    if (rawTarget === undefined || !validKinds.has(trapKind)) {
+      return { state, events: [] }
+    }
+    const targetTileId = Math.round(rawTarget)
+    if (
+      !Number.isInteger(targetTileId) ||
+      targetTileId < 0 ||
+      targetTileId >= BOARD_SIZE ||
+      targetTileId === JAIL_TILE_ID ||
+      targetTileId === 30
+    ) {
+      return { state, events: [] }
+    }
+    const existingOwn = (state.hiddenTraps ?? []).some(
+      (tr) => tr.tileId === targetTileId && tr.ownerId === currentPlayer.id,
+    )
+    if (existingOwn) return { state, events: [] }
+
+    const newTrap: HiddenTrap = {
+      id: `trap-${trapCounter++}`,
+      tileId: targetTileId,
+      ownerId: currentPlayer.id,
+      kind: trapKind,
+    }
+    return {
+      state: {
+        ...state,
+        hiddenTraps: [...(state.hiddenTraps ?? []), newTrap],
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `💣 ${cardAct.cardTitle}: ${currentPlayer.name} menanam 1 Ranjau Rahasia di papan!`,
+        ),
+      },
+      events: [
+        {
+          type: 'TRAP_PLACED',
+          playerId: currentPlayer.id,
+          tileId: targetTileId,
+          kind: trapKind,
+          cardTitle: cardAct.cardTitle,
+        },
+      ],
+    }
+  }
+
+  if (cardAct.kind === 'risk_choice') {
+    const choice = action.choiceOption ?? 'safe'
+    const safeCash = cardAct.safeCash ?? 100
+    const riskWinCash = cardAct.riskWinCash ?? 350
+    const riskLoseCash = cardAct.riskLoseCash ?? 140
+    const riskMinRoll = cardAct.riskMinRoll ?? 4
+
+    if (choice === 'safe') {
+      const players = state.players.map((p) =>
+        p.id === currentPlayer.id ? { ...p, cash: p.cash + safeCash } : p,
+      )
+      return {
+        state: {
+          ...state,
+          players,
+          pendingCardAction: null,
+          phase: cardAct.nextPhaseAfter,
+          logs: appendLog(
+            state.logs,
+            `💼 ${cardAct.cardTitle}: ${currentPlayer.name} memilih opsi aman dan menerima $${safeCash}.`,
+          ),
+        },
+        events: [
+          {
+            type: 'RISK_CARD_RESOLVED',
+            playerId: currentPlayer.id,
+            choiceOption: 'safe',
+            delta: safeCash,
+            cardTitle: cardAct.cardTitle,
+          },
+          {
+            type: 'CASH_ADJUSTED',
+            playerId: currentPlayer.id,
+            delta: safeCash,
+            reason: cardAct.cardTitle,
+          },
+        ],
+      }
+    }
+
+    const roll =
+      typeof action.forcedRiskRoll === 'number' && Number.isFinite(action.forcedRiskRoll)
+        ? Math.max(1, Math.min(6, Math.round(action.forcedRiskRoll)))
+        : rollSingleDie()
+
+    if (roll >= riskMinRoll) {
+      const players = state.players.map((p) =>
+        p.id === currentPlayer.id ? { ...p, cash: p.cash + riskWinCash } : p,
+      )
+      return {
+        state: {
+          ...state,
+          players,
+          pendingCardAction: null,
+          phase: cardAct.nextPhaseAfter,
+          logs: appendLog(
+            state.logs,
+            `🎲 ${cardAct.cardTitle}: ${currentPlayer.name} bertaruh & melempar ${roll}! MENANG BESAR +$${riskWinCash}!`,
+          ),
+        },
+        events: [
+          {
+            type: 'RISK_CARD_RESOLVED',
+            playerId: currentPlayer.id,
+            choiceOption: 'risk',
+            roll,
+            delta: riskWinCash,
+            cardTitle: cardAct.cardTitle,
+          },
+          {
+            type: 'CASH_ADJUSTED',
+            playerId: currentPlayer.id,
+            delta: riskWinCash,
+            reason: `${cardAct.cardTitle} (Dadu ${roll})`,
+          },
+        ],
+      }
+    }
+
+    const events: GameEvent[] = [
+      {
+        type: 'RISK_CARD_RESOLVED',
+        playerId: currentPlayer.id,
+        choiceOption: 'risk',
+        roll,
+        delta: -riskLoseCash,
+        cardTitle: cardAct.cardTitle,
+      },
+    ]
+    const cleanState: GameState = { ...state, pendingCardAction: null }
+    const debitRes = applyBankDebitOrBankrupt(
+      cleanState,
+      currentPlayer.id,
+      riskLoseCash,
+      `${cardAct.cardTitle} (Dadu ${roll})`,
+      null,
+      cardAct.nextPhaseAfter,
+      events,
+    )
+    const finalState = finalizeTurnOrBankruptAdvance(
+      {
+        ...debitRes.state,
+        logs: appendLog(
+          debitRes.state.logs,
+          `🎲 ${cardAct.cardTitle}: ${currentPlayer.name} melempar ${roll} — gagal & rugi $${riskLoseCash}!`,
+        ),
+      },
+      events,
+      state.currentPlayerIndex,
+      state.turnNumber,
+      debitRes.state.phase,
+      state.doublesCount,
+    )
+    return { state: finalState, events }
   }
 
   if (cardAct.kind === 'swap_position') {
@@ -3587,6 +4629,200 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         players,
         phase: fallbackPhase,
         logs: appendLog(baseState.logs, `${player.name} menyimpan 1 Kartu Angel Pelindung!`),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'build_discount_card') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            buildDiscountCards: (p.buildDiscountCards ?? 0) + 1,
+            heldBuildDiscountCards: [...(p.heldBuildDiscountCards ?? []), { deck, cardIndex }],
+          }
+        : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🏷️ ${player.name} menyimpan 1 Voucher Diskon Bangun 50%!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'takeover_shield_card') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            takeoverShieldCards: (p.takeoverShieldCards ?? 0) + 1,
+            heldTakeoverShieldCards: [...(p.heldTakeoverShieldCards ?? []), { deck, cardIndex }],
+          }
+        : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🛡️ ${player.name} menyimpan 1 Perisai Anti-Takeover!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'reverse_rent') {
+    events.push({
+      type: 'REVERSE_RENT_ACTIVATED',
+      playerId,
+      cardTitle: card.title,
+    })
+    return {
+      state: {
+        ...baseState,
+        reverseRentCasterId: playerId,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🔁 ${card.title}: ${player.name} mengaktifkan SEWA TERBALIK selama 1 putaran penuh — pemilik properti wajib membayar sewa ke tamu!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'extra_turn') {
+    events.push({ type: 'EXTRA_TURN_GRANTED', playerId, cardTitle: card.title })
+    if (!allowDoubleRollAgain) {
+      return {
+        state: {
+          ...baseState,
+          phase: 'awaiting_roll',
+          doublesCount: 0,
+          logs: appendLog(
+            baseState.logs,
+            `⚡ ${card.title}: ${player.name} langsung mendapat 1× lemparan dadu ekstra!`,
+          ),
+        },
+        events,
+      }
+    }
+    return {
+      state: {
+        ...baseState,
+        bonusRolls: (baseState.bonusRolls ?? 0) + 1,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `⚡ ${card.title}: ${player.name} menyimpan +1 Giliran Ekstra setelah selesai!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'summon_all') {
+    let totalFee = 0
+    let movedCount = 0
+    const playersAfterPull = baseState.players.map((p) => {
+      if (p.bankrupt || p.id === playerId || p.inJail) return p
+      const fee = Math.min(p.cash, effect.feePerPlayer)
+      totalFee += fee
+      if (p.position !== tileId) {
+        movedCount += 1
+        const steps = (tileId - p.position + BOARD_SIZE) % BOARD_SIZE
+        events.push({
+          type: 'TOKEN_MOVED',
+          playerId: p.id,
+          from: p.position,
+          to: tileId,
+          steps,
+          passedGo: false,
+        })
+      }
+      return { ...p, position: tileId, cash: p.cash - fee }
+    })
+    const players = playersAfterPull.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + totalFee } : p,
+    )
+    if (totalFee > 0) {
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: totalFee,
+        reason: card.title,
+      })
+    }
+    events.push({
+      type: 'SUMMON_ALL_TRIGGERED',
+      playerId,
+      tileId,
+      movedCount,
+      totalFee,
+      cardTitle: card.title,
+    })
+    const tile = getTileById(tileId)
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🧲 ${card.title}: Semua lawan terseret ke ${tile.name}! ${player.name} memungut total $${totalFee}.`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'robin_hood') {
+    const activePlayers = baseState.players.filter((p) => !p.bankrupt)
+    if (activePlayers.length <= 1) {
+      return { state: { ...baseState, phase: fallbackPhase }, events }
+    }
+    let pool = 0
+    const contributions = new Map<string, number>()
+    for (const p of activePlayers) {
+      const cut = Math.floor((p.cash * effect.sharePercent) / 100)
+      contributions.set(p.id, cut)
+      pool += cut
+    }
+    const baseShare = Math.floor(pool / activePlayers.length)
+    const remainder = pool - baseShare * activePlayers.length
+    const poorest = [...activePlayers].sort((a, b) => a.cash - b.cash)[0]
+    const players = baseState.players.map((p) => {
+      if (p.bankrupt) return p
+      const cut = contributions.get(p.id) ?? 0
+      const extra = p.id === poorest.id ? remainder : 0
+      return { ...p, cash: p.cash - cut + baseShare + extra }
+    })
+    events.push({
+      type: 'ROBIN_HOOD_TRIGGERED',
+      playerId,
+      poolAmount: pool,
+      cardTitle: card.title,
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `⚖️ ${card.title}: $${pool} dikumpulkan (${effect.sharePercent}% kas) & dibagi rata $${baseShare} ke setiap pemain!`,
+        ),
       },
       events,
     }
@@ -3842,7 +5078,13 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     effect.kind === 'swap_property' ||
     effect.kind === 'free_upgrade' ||
     effect.kind === 'swap_position' ||
-    effect.kind === 'force_mortgage'
+    effect.kind === 'force_mortgage' ||
+    effect.kind === 'charter_flight' ||
+    effect.kind === 'demolish_house' ||
+    effect.kind === 'embargo_group' ||
+    effect.kind === 'deport_opponent' ||
+    effect.kind === 'risk_choice' ||
+    effect.kind === 'place_trap'
   ) {
     const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
       fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
@@ -3885,6 +5127,21 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         return (baseState.houses[tid] ?? 0) === 0
       })
       .map(([tidStr]) => Number(tidStr))
+    const oppDemolishableTiles = Object.entries(baseState.owners)
+      .filter(([tidStr, owner]) => activeOpponentIds.has(owner) && (baseState.houses[Number(tidStr)] ?? 0) > 0)
+      .map(([tidStr]) => Number(tidStr))
+    const oppEmbargoGroups = new Set<ColorGroup>()
+    for (const [tidStr, owner] of Object.entries(baseState.owners)) {
+      if (!activeOpponentIds.has(owner)) continue
+      const t = getTileById(Number(tidStr))
+      if (t.group) oppEmbargoGroups.add(t.group)
+    }
+    const validTrapTiles = BOARD_TILES.filter(
+      (t) =>
+        t.id !== JAIL_TILE_ID &&
+        t.id !== 30 &&
+        !(baseState.hiddenTraps ?? []).some((tr) => tr.tileId === t.id && tr.ownerId === playerId),
+    )
 
     const hasValidTargets =
       (effect.kind === 'forced_takeover' && oppNonHotelTiles.length > 0) ||
@@ -3893,7 +5150,13 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         oppNonHotelTiles.length > 0) ||
       (effect.kind === 'free_upgrade' && myUpgradeableTiles.length > 0) ||
       (effect.kind === 'swap_position' && swappableOpponents.length > 0) ||
-      (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0)
+      (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0) ||
+      (effect.kind === 'demolish_house' && oppDemolishableTiles.length > 0) ||
+      (effect.kind === 'embargo_group' && oppEmbargoGroups.size > 0) ||
+      (effect.kind === 'deport_opponent' && swappableOpponents.length > 0) ||
+      (effect.kind === 'place_trap' && validTrapTiles.length > 0) ||
+      effect.kind === 'charter_flight' ||
+      effect.kind === 'risk_choice'
 
     if (!hasValidTargets) {
       const consolation = 100
@@ -3925,6 +5188,17 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       playerId,
       cardTitle: card.title,
       nextPhaseAfter,
+      ...(effect.kind === 'charter_flight'
+        ? { diceTotal, allowDoubleRollAgain, cardDepth }
+        : {}),
+      ...(effect.kind === 'risk_choice'
+        ? {
+            safeCash: effect.safeCash,
+            riskWinCash: effect.riskWinCash,
+            riskLoseCash: effect.riskLoseCash,
+            riskMinRoll: effect.riskMinRoll,
+          }
+        : {}),
     }
     return {
       state: {
@@ -3986,6 +5260,27 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     } else {
       steps = effect.steps
       targetTileId = ((tileId + steps) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
+    }
+
+    if (steps > 0) {
+      const allowCollectGoOnPath =
+        effect.kind === 'move_steps'
+          ? false
+          : effect.kind === 'move_to'
+            ? Boolean(effect.collectGo)
+            : true
+      const intercepted = tryInterceptForwardMoveByTrap(
+        baseState,
+        player,
+        tileId,
+        steps,
+        allowCollectGoOnPath,
+        diceTotal,
+        allowDoubleRollAgain,
+        events,
+        cardDepth + 1,
+      )
+      if (intercepted) return intercepted
     }
 
     const goPayout = computeGoPayout(baseState.config, passedGo, targetTileId)
@@ -4057,6 +5352,24 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
     return { state, events: [] }
   }
 
+  if ((state.bonusRolls ?? 0) > 0 && !currentPlayer.bankrupt) {
+    const nextBonusRolls = Math.max(0, (state.bonusRolls ?? 0) - 1)
+    return {
+      state: {
+        ...state,
+        phase: 'awaiting_roll',
+        doublesCount: 0,
+        bonusRolls: nextBonusRolls,
+        pendingPropertyTileId: null,
+        logs: appendLog(
+          state.logs,
+          `⚡ Giliran Ekstra! ${currentPlayer.name} melempar dadu lagi.`,
+        ),
+      },
+      events: [],
+    }
+  }
+
   const nextIndex = findNextActivePlayerIndex(state.players, state.currentPlayerIndex)
   const nextPlayer = state.players[nextIndex]
   const nextTurnNumber = state.turnNumber + 1
@@ -4068,6 +5381,16 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
       })()
     : state.rentBoostByPlayer
 
+  const prevEmbargoes = state.embargoedGroups ?? {}
+  const nextEmbargoedGroups: Partial<Record<ColorGroup, string>> = {}
+  for (const [grp, casterId] of Object.entries(prevEmbargoes)) {
+    if (casterId && casterId !== nextPlayer.id) {
+      nextEmbargoedGroups[grp as ColorGroup] = casterId
+    }
+  }
+  const reverseRentExpired = state.reverseRentCasterId === nextPlayer.id
+  const nextReverseRentCasterId = reverseRentExpired ? null : (state.reverseRentCasterId ?? null)
+
   const events: GameEvent[] = [
     {
       type: 'TURN_ENDED',
@@ -4077,7 +5400,10 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
     },
   ]
 
-  const logs = appendLog(state.logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+  let logs = appendLog(state.logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+  if (reverseRentExpired) {
+    logs = appendLog(logs, `🔁 Efek Sewa Terbalik ${nextPlayer.name} telah berakhir.`)
+  }
 
   return {
     state: {
@@ -4088,6 +5414,8 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
       doublesCount: 0,
       pendingPropertyTileId: null,
       rentBoostByPlayer: nextRentBoostByPlayer,
+      embargoedGroups: nextEmbargoedGroups,
+      reverseRentCasterId: nextReverseRentCasterId,
       logs,
     },
     events,
