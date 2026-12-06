@@ -14,6 +14,7 @@ import { DebtModal } from './ui/DebtModal'
 import { DevPanel } from './ui/DevPanel'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
+import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
@@ -157,12 +158,28 @@ export function App() {
 
   const savedReconnect = playMode === 'online' && onlineError ? getSavedReconnectInfo() : null
 
-  // Auto-reconnect into previous online room on browser refresh / accidental reload
+  // Auto-join via QR handoff query params OR reconnect into previous online room on refresh
   useEffect(() => {
-    const saved = getSavedReconnectInfo()
-    if (!saved) return
     const state = useGameStore.getState()
     if (state.onlineRoomId || state.onlineConnecting || state.playMode === 'online') return
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search)
+      const handoffRoom = params.get('handoffRoom')?.trim()
+      const handoffToken = params.get('handoffToken')?.trim()
+      if (handoffRoom && handoffToken) {
+        params.delete('handoffRoom')
+        params.delete('handoffToken')
+        const nextQuery = params.toString()
+        const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+        window.history.replaceState({}, '', cleanUrl)
+        void state.joinOnlineRoomByHandoff(handoffRoom, handoffToken)
+        return
+      }
+    }
+
+    const saved = getSavedReconnectInfo()
+    if (!saved) return
     void state.attemptReconnectOnline(saved)
   }, [])
 
@@ -243,6 +260,8 @@ export function App() {
       )}
 
       <LobbyModal />
+      <HandoffQRModal />
+      <DeviceHandedOffOverlay />
     </main>
   )
 }

@@ -115,6 +115,19 @@ export interface RoomActionResultPayload {
   rollPower?: number
 }
 
+export interface RoomHandoffTokenPayload {
+  roomId: string
+  playerId: string
+  handoffToken: string
+  expiresAt: number
+}
+
+export interface RoomHandedOffPayload {
+  roomId: string
+  playerId: string
+  message: string
+}
+
 export interface ClientJoinOptions {
   name?: string
   color?: string
@@ -124,6 +137,7 @@ export interface ClientJoinOptions {
   config?: Partial<GameConfig>
   resumeKey?: string
   resumeSaveId?: string
+  handoffToken?: string
 }
 
 export const DEFAULT_SEAT_COLORS = PLAYER_COLORS.slice(0, 8)

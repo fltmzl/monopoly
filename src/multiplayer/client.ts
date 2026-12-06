@@ -6,8 +6,18 @@ import type {
 } from './protocol'
 
 const RECONNECT_STORAGE_KEY = 'polyville_reconnect_v1'
+const HANDOFF_RETURN_STORAGE_KEY = 'polyville_handed_off_v1'
 const IDENTITY_STORAGE_KEY = 'polyville_identity_key_v1'
 const RECONNECT_MAX_AGE_MS = 60 * 60 * 1000 // 60 minutes
+const HANDOFF_RETURN_MAX_AGE_MS = 6 * 60 * 60 * 1000 // 6 hours
+
+export interface HandedOffReturnInfo {
+  roomId: string
+  playerId: string
+  playerName: string
+  message: string
+  savedAt: number
+}
 
 export interface SavedReconnectInfo {
   reconnectionToken: string
@@ -154,6 +164,44 @@ export function clearSavedReconnectInfo(expectedToken?: string) {
       }
     }
     window.localStorage.removeItem(RECONNECT_STORAGE_KEY)
+  } catch {
+    // Ignore
+  }
+}
+
+export function saveHandedOffRoomInfo(info: Omit<HandedOffReturnInfo, 'savedAt'>) {
+  if (typeof window === 'undefined') return
+  try {
+    const payload: HandedOffReturnInfo = {
+      ...info,
+      savedAt: Date.now(),
+    }
+    window.localStorage.setItem(HANDOFF_RETURN_STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getHandedOffRoomInfo(): HandedOffReturnInfo | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(HANDOFF_RETURN_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as HandedOffReturnInfo
+    if (!parsed?.roomId || Date.now() - parsed.savedAt > HANDOFF_RETURN_MAX_AGE_MS) {
+      window.localStorage.removeItem(HANDOFF_RETURN_STORAGE_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function clearHandedOffRoomInfo() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(HANDOFF_RETURN_STORAGE_KEY)
   } catch {
     // Ignore
   }

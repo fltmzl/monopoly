@@ -9,8 +9,10 @@ import {
   Download,
   Loader2,
   Play,
+  QrCode,
   RefreshCw,
   Save,
+  Smartphone,
   Sparkles,
   Trash2,
   Trophy,
@@ -28,8 +30,10 @@ import {
   type PlayerSetupConfig,
 } from '../engine'
 import {
+  clearHandedOffRoomInfo,
   clearSavedReconnectInfo,
   fetchSavedSessionPayload,
+  getHandedOffRoomInfo,
   getSavedReconnectInfo,
 } from '../multiplayer/client'
 import {
@@ -131,11 +135,16 @@ export function LobbyModal() {
   const claimSavedSeat = useGameStore((s) => s.claimSavedSeat)
   const releaseSavedSeat = useGameStore((s) => s.releaseSavedSeat)
   const resumeOnlineMatch = useGameStore((s) => s.resumeOnlineMatch)
+  const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
+  const reclaimHandedOffSession = useGameStore((s) => s.reclaimHandedOffSession)
+  const dismissDeviceHandedOffNotice = useGameStore((s) => s.dismissDeviceHandedOffNotice)
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const [downloadingSaveId, setDownloadingSaveId] = useState<string | null>(null)
 
-  const [tab, setTab] = useState<LobbyTab>(() => (getSavedReconnectInfo() ? 'online' : 'local'))
+  const [tab, setTab] = useState<LobbyTab>(() =>
+    getSavedReconnectInfo() || getHandedOffRoomInfo() ? 'online' : 'local',
+  )
   const [playerCount, setPlayerCount] = useState<number>(4)
   const [setups, setSetups] = useState<PlayerSetupConfig[]>(DEFAULT_PLAYER_PRESETS)
   const [openColorPicker, setOpenColorPicker] = useState<string | null>(null)
@@ -152,8 +161,10 @@ export function LobbyModal() {
   const [joinCode, setJoinCode] = useState('')
   const [copiedCode, setCopiedCode] = useState(false)
   const [reconnectDismissed, setReconnectDismissed] = useState(false)
+  const [handedOffDismissed, setHandedOffDismissed] = useState(false)
 
   const savedReconnect = reconnectDismissed ? null : getSavedReconnectInfo()
+  const handedOffReturn = handedOffDismissed ? null : getHandedOffRoomInfo()
 
   const activeSetups = setups.slice(0, playerCount)
   const updateSeat = (index: number, patch: Partial<PlayerSetupConfig>) => {
@@ -461,6 +472,43 @@ export function LobbyModal() {
                     onClick={() => {
                       clearSavedReconnectInfo()
                       setReconnectDismissed(true)
+                    }}
+                    className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!savedReconnect && handedOffReturn && !onlineConnecting && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-400/50 bg-sky-950/45 px-3.5 py-2.5 text-xs">
+                <div>
+                  <div className="font-display font-extrabold text-sky-300">
+                    Sesi Aktif di Perangkat Lain
+                  </div>
+                  <div className="font-semibold text-slate-200">
+                    Room <span className="font-mono text-white">{handedOffReturn.roomId}</span> (
+                    {handedOffReturn.playerName})
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    disabled={onlineConnecting}
+                    onClick={() => void reclaimHandedOffSession(handedOffReturn.roomId)}
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    LANJUT DI SINI
+                  </GameButton>
+                  <button
+                    type="button"
+                    title="Hapus pengingat pindah perangkat"
+                    onClick={() => {
+                      clearHandedOffRoomInfo()
+                      dismissDeviceHandedOffNotice()
+                      setHandedOffDismissed(true)
                     }}
                     className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
                   >
@@ -785,7 +833,7 @@ export function LobbyModal() {
         {inWaitingRoom && (
           <div className="mt-4 space-y-3">
             {/* Room Code Banner */}
-            <div className="flex items-center justify-between rounded-2xl border-2 border-emerald-400/50 bg-emerald-950/35 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/50 bg-emerald-950/35 px-4 py-3">
               <div>
                 <div className="text-[10px] font-extrabold tracking-widest text-emerald-300 uppercase">
                   Kode Room Online
@@ -794,15 +842,28 @@ export function LobbyModal() {
                   {onlineRoomId}
                 </div>
               </div>
-              <GamePillButton
-                tone="emerald"
-                onClick={handleCopyRoomCode}
-                title="Salin kode room"
-                className="rounded-xl px-3 py-1.5"
-              >
-                {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copiedCode ? 'TERSALIN' : 'SALIN KODE'}
-              </GamePillButton>
+              <div className="flex items-center gap-1.5">
+                {Boolean(localPlayerId) && (
+                  <GamePillButton
+                    tone="sky"
+                    onClick={openHandoffQrModal}
+                    title="Scan QR untuk pindah bermain ke HP"
+                    className="rounded-xl px-2.5 py-1.5"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    <span className="hidden sm:inline">QR PINDAH HP</span>
+                  </GamePillButton>
+                )}
+                <GamePillButton
+                  tone="emerald"
+                  onClick={handleCopyRoomCode}
+                  title="Salin kode room"
+                  className="rounded-xl px-3 py-1.5"
+                >
+                  {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  {copiedCode ? 'TERSALIN' : 'SALIN KODE'}
+                </GamePillButton>
+              </div>
             </div>
 
             {onlineError && (

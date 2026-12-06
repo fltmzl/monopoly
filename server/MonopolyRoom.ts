@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { CloseCode, Room, type Client } from 'colyseus'
 import {
   DEFAULT_GAME_CONFIG,
@@ -24,6 +25,8 @@ import {
   type PendingClaimant,
   type PublicSavedSeatBinding,
   type RoomActionResultPayload,
+  type RoomHandedOffPayload,
+  type RoomHandoffTokenPayload,
   type RoomSeat,
   type RoomSessionPausedPayload,
   type RoomSnapshot,
@@ -63,6 +66,8 @@ export class MonopolyRoom extends Room {
   private chatSeq = 0
   private botTimer: ReturnType<typeof setTimeout> | null = null
   private seatResumeKeys = new Map<string, string>()
+  private seatAuthorizedKeys = new Map<string, Set<string>>()
+  private handoffTokens = new Map<string, { playerId: string; expiresAt: number }>()
   private originalSavedResumeKeys = new Map<string, string | null>()
   private botTakeoverTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -173,7 +178,7 @@ export class MonopolyRoom extends Room {
         claimedPlayerIds.add(binding.playerId)
         this.originalSavedResumeKeys.set(binding.playerId, binding.resumeKey ?? null)
         if (binding.resumeKey) {
-          this.seatResumeKeys.set(binding.playerId, binding.resumeKey)
+          this.authorizeSeatResumeKey(binding.playerId, binding.resumeKey)
         }
         return {
           seatIndex: idx,
@@ -338,7 +343,7 @@ export class MonopolyRoom extends Room {
         seat.name = `Bot ${BOT_NAMES[seat.seatIndex] ?? seat.seatIndex + 1}`
         seat.color = pickUnusedColor(this.getUsedColors(seat.playerId), seat.color)
       }
-      this.seatResumeKeys.delete(seat.playerId)
+      this.clearSeatResumeKeys(seat.playerId)
       this.broadcastSnapshot()
     })
 
@@ -436,7 +441,7 @@ export class MonopolyRoom extends Room {
       }
 
       if (claimantResumeKey) {
-        this.seatResumeKeys.set(targetSeat.playerId, claimantResumeKey)
+        this.authorizeSeatResumeKey(targetSeat.playerId, claimantResumeKey)
       }
       this.savedSeatBindings = this.savedSeatBindings.map((b) =>
         b.playerId === targetSeat.playerId
@@ -497,9 +502,10 @@ export class MonopolyRoom extends Room {
       const origSavedKey = this.originalSavedResumeKeys.get(seat.playerId) ?? null
 
       if (origSavedKey && origSavedKey !== claimantResumeKey) {
-        this.seatResumeKeys.set(seat.playerId, origSavedKey)
+        this.clearSeatResumeKeys(seat.playerId)
+        this.authorizeSeatResumeKey(seat.playerId, origSavedKey)
       } else {
-        this.seatResumeKeys.delete(seat.playerId)
+        this.clearSeatResumeKeys(seat.playerId)
       }
       this.savedSeatBindings = this.savedSeatBindings.map((b) =>
         b.playerId === seat.playerId
@@ -687,6 +693,66 @@ export class MonopolyRoom extends Room {
       }
       client.send('room_snapshot', this.getSnapshot())
     })
+
+    this.onMessage('create_handoff_token', (client) => {
+      if (this.pausedByHost || this.supersededByResumedRoom) return
+      const seat = this.seats.find(
+        (s) => s.seatIndex < this.maxSeats && s.sessionId === client.sessionId,
+      )
+      if (!seat) return
+
+      const now = Date.now()
+      for (const [tok, info] of this.handoffTokens.entries()) {
+        if (info.expiresAt <= now || info.playerId === seat.playerId) {
+          this.handoffTokens.delete(tok)
+        }
+      }
+
+      const handoffToken = randomBytes(18).toString('base64url')
+      const expiresAt = now + 5 * 60 * 1000
+      this.handoffTokens.set(handoffToken, { playerId: seat.playerId, expiresAt })
+
+      const payload: RoomHandoffTokenPayload = {
+        roomId: this.roomId,
+        playerId: seat.playerId,
+        handoffToken,
+        expiresAt,
+      }
+      client.send('handoff_token', payload)
+    })
+  }
+
+  private authorizeSeatResumeKey(playerId: string, resumeKey: string) {
+    for (const [otherPid, keySet] of this.seatAuthorizedKeys.entries()) {
+      if (otherPid !== playerId) {
+        keySet.delete(resumeKey)
+      }
+    }
+    this.seatResumeKeys.set(playerId, resumeKey)
+    let set = this.seatAuthorizedKeys.get(playerId)
+    if (!set) {
+      set = new Set<string>()
+      this.seatAuthorizedKeys.set(playerId, set)
+    }
+    set.add(resumeKey)
+  }
+
+  private clearSeatResumeKeys(playerId: string) {
+    this.seatResumeKeys.delete(playerId)
+    this.seatAuthorizedKeys.delete(playerId)
+  }
+
+  private findSeatByResumeKey(resumeKey: string): RoomSeat | undefined {
+    const primaryEntry = [...this.seatResumeKeys.entries()].find(([, key]) => key === resumeKey)
+    if (primaryEntry) {
+      return this.seats.find((s) => s.seatIndex < this.maxSeats && s.playerId === primaryEntry[0])
+    }
+    for (const [playerId, keySet] of this.seatAuthorizedKeys.entries()) {
+      if (keySet.has(resumeKey)) {
+        return this.seats.find((s) => s.seatIndex < this.maxSeats && s.playerId === playerId)
+      }
+    }
+    return undefined
   }
 
   private clearBotTakeoverTimer(playerId: string) {
@@ -700,14 +766,29 @@ export class MonopolyRoom extends Room {
   private restoreHumanSeat(
     seat: RoomSeat,
     client: Client,
-    options?: { skipLog?: boolean },
+    options?: { skipLog?: boolean; handoffMethod?: 'qr' | 'reclaim' },
   ) {
     this.clearBotTakeoverTimer(seat.playerId)
     const prevSession = seat.sessionId
     if (prevSession && prevSession !== client.sessionId) {
       const staleClient = this.clients.find((c) => c.sessionId === prevSession)
       if (staleClient) {
-        staleClient.leave(CloseCode.CONSENTED)
+        const handedOffPayload: RoomHandedOffPayload = {
+          roomId: this.roomId,
+          playerId: seat.playerId,
+          message:
+            options?.handoffMethod === 'qr'
+              ? 'Permainan dipindahkan via QR ke perangkat lain.'
+              : 'Akunmu aktif di perangkat/tab lain.',
+        }
+        staleClient.send('device_handed_off', handedOffPayload)
+        setTimeout(() => {
+          try {
+            staleClient.leave(CloseCode.CONSENTED)
+          } catch {
+            // Ignore if already closed
+          }
+        }, 80)
       }
     }
     seat.sessionId = client.sessionId
@@ -716,14 +797,16 @@ export class MonopolyRoom extends Room {
     seat.connected = true
 
     if (this.gameState) {
+      const logEntry =
+        options?.handoffMethod === 'qr'
+          ? `${seat.name} berpindah bermain ke perangkat lain via QR.`
+          : `${seat.name} tersambung kembali!`
       this.gameState = {
         ...this.gameState,
         players: this.gameState.players.map((p) =>
           p.id === seat.playerId ? { ...p, isBot: false } : p,
         ),
-        logs: options?.skipLog
-          ? this.gameState.logs
-          : [`${seat.name} tersambung kembali!`, ...this.gameState.logs].slice(0, 40),
+        logs: options?.skipLog ? this.gameState.logs : [logEntry, ...this.gameState.logs].slice(0, 40),
       }
     }
 
@@ -772,21 +855,52 @@ export class MonopolyRoom extends Room {
       throw new Error('Sesi room ini telah disimpan & dijeda. Lanjutkan dari daftar Sesi Tersimpan.')
     }
 
-    // 1. Check resumeKey first (handles F5 refresh, active match reclaim, or auto-matching saved seat)
+    // 0. Check one-time QR Handoff Token (allows switching to phone & authorizing return back later)
+    if (options.handoffToken) {
+      const tokenData = this.handoffTokens.get(options.handoffToken)
+      this.handoffTokens.delete(options.handoffToken)
+      if (!tokenData || Date.now() > tokenData.expiresAt) {
+        throw new Error('Kode QR handoff sudah kedaluwarsa atau sudah digunakan. Buat ulang QR baru.')
+      }
+      const qrSeat = this.seats.find(
+        (s) => s.seatIndex < this.maxSeats && s.playerId === tokenData.playerId,
+      )
+      if (!qrSeat) {
+        throw new Error('Kursi pemain tidak ditemukan.')
+      }
+      if (options.resumeKey) {
+        this.authorizeSeatResumeKey(qrSeat.playerId, options.resumeKey)
+      }
+      this.savedSeatBindings = this.savedSeatBindings.map((b) =>
+        b.playerId === qrSeat.playerId
+          ? { ...b, wasBot: false, resumeKey: options.resumeKey || b.resumeKey }
+          : b,
+      )
+      this.restoreHumanSeat(qrSeat, client, { handoffMethod: 'qr' })
+      client.send('welcome', {
+        roomId: this.roomId,
+        sessionId: client.sessionId,
+        playerId: qrSeat.playerId,
+      })
+      if (this.status === 'playing') {
+        this.persistSession('autosave')
+      }
+      this.broadcastSnapshot()
+      if (this.status === 'playing') {
+        this.scheduleNextBotStep(700)
+      }
+      return
+    }
+
+    // 1. Check resumeKey (handles F5 refresh, active match reclaim, or Desktop<->Phone return)
     let matchedSeat: RoomSeat | undefined
     if (options.resumeKey) {
-      const matchedEntry = [...this.seatResumeKeys.entries()].find(
-        ([, key]) => key === options.resumeKey,
-      )
-      if (matchedEntry) {
-        matchedSeat = this.seats.find(
-          (s) => s.seatIndex < this.maxSeats && s.playerId === matchedEntry[0],
-        )
-      }
+      matchedSeat = this.findSeatByResumeKey(options.resumeKey)
     }
 
     if (matchedSeat) {
-      this.restoreHumanSeat(matchedSeat, client)
+      this.authorizeSeatResumeKey(matchedSeat.playerId, options.resumeKey ?? '')
+      this.restoreHumanSeat(matchedSeat, client, { handoffMethod: 'reclaim' })
       client.send('welcome', {
         roomId: this.roomId,
         sessionId: client.sessionId,
@@ -853,7 +967,7 @@ export class MonopolyRoom extends Room {
     seat.filled = true
     seat.connected = true
     if (options.resumeKey) {
-      this.seatResumeKeys.set(seat.playerId, options.resumeKey)
+      this.authorizeSeatResumeKey(seat.playerId, options.resumeKey)
     }
 
     if (typeof options.name === 'string' && options.name.trim()) {
@@ -1008,7 +1122,7 @@ export class MonopolyRoom extends Room {
         seat.filled = binding?.wasBot ?? false
       } else {
         if (code === CloseCode.CONSENTED) {
-          this.seatResumeKeys.delete(seat.playerId)
+          this.clearSeatResumeKeys(seat.playerId)
         }
         seat.isBot = false
         seat.filled = false
@@ -1046,7 +1160,7 @@ export class MonopolyRoom extends Room {
 
     // Other humans are still playing -> hand control to Bot AI so match isn't soft-locked
     if (code === CloseCode.CONSENTED) {
-      this.seatResumeKeys.delete(seat.playerId)
+      this.clearSeatResumeKeys(seat.playerId)
     }
     seat.sessionId = null
     seat.isBot = true
@@ -1070,6 +1184,8 @@ export class MonopolyRoom extends Room {
 
   onDispose() {
     this.stopAllTimers()
+    this.handoffTokens.clear()
+    this.seatAuthorizedKeys.clear()
     if (this.saveId && MonopolyRoom.activeRoomsBySaveId.get(this.saveId) === this) {
       MonopolyRoom.activeRoomsBySaveId.delete(this.saveId)
     }

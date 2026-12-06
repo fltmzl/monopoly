@@ -18,6 +18,7 @@ import {
   LockOpen,
   Menu,
   Orbit,
+  QrCode,
   RotateCcw,
   Save,
   ScrollText,
@@ -45,9 +46,11 @@ function useSpacebarBlocked(disabled: boolean): boolean {
   const settingsModalOpen = useGameStore((s) => s.settingsModalOpen)
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen)
   const amnestyModalOpen = useGameStore((s) => s.amnestyModalOpen)
+  const handoffModalOpen = useGameStore((s) => s.handoffModalOpen)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
+  const deviceHandedOffNotice = useGameStore((s) => s.deviceHandedOffNotice)
   const hasPendingTrade = useGameStore((s) => Boolean(s.game.pendingTrade))
   const hasPendingAmnesty = useGameStore((s) => Boolean(s.game.pendingAmnesty))
   return (
@@ -55,9 +58,11 @@ function useSpacebarBlocked(disabled: boolean): boolean {
     settingsModalOpen ||
     tradeModalOpen ||
     amnestyModalOpen ||
+    handoffModalOpen ||
     Boolean(walletPlayerId) ||
     Boolean(drawnCardPopup) ||
     Boolean(sessionPausedNotice) ||
+    Boolean(deviceHandedOffNotice) ||
     hasPendingTrade ||
     hasPendingAmnesty
   )
@@ -332,6 +337,8 @@ export function TopControls() {
   const soundMuted = useGameStore((s) => s.soundMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
+  const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const pauseAndSaveOnlineGame = useGameStore((s) => s.pauseAndSaveOnlineGame)
@@ -475,6 +482,20 @@ export function TopControls() {
                     <span>Pengaturan Grafis &amp; BGM</span>
                   </GamePillButton>
 
+                  {playMode === 'online' && Boolean(localPlayerId) && (
+                    <GamePillButton
+                      tone="sky"
+                      onClick={() => {
+                        setMobileMenuOpen(false)
+                        openHandoffQrModal()
+                      }}
+                      className="w-full justify-center py-1.5"
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      <span>Pindah Perangkat (QR)</span>
+                    </GamePillButton>
+                  )}
+
                   {isOnlineHost && (
                     <GamePillButton
                       tone="amber"
@@ -611,6 +632,18 @@ export function TopControls() {
         >
           <Settings className="h-3.5 w-3.5" />
         </GamePillButton>
+
+        {playMode === 'online' && Boolean(localPlayerId) && (
+          <GamePillButton
+            tone="sky"
+            title="Scan QR untuk pindah bermain di HP lalu lanjut lagi di Desktop"
+            onClick={openHandoffQrModal}
+            className="px-2.5"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>PINDAH HP</span>
+          </GamePillButton>
+        )}
 
         {isOnlineHost && (
           <GamePillButton

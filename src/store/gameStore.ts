@@ -2,15 +2,19 @@ import { create } from 'zustand'
 import type { Room } from '@colyseus/sdk'
 import { soundFX } from '../audio/soundEffects'
 import {
+  clearHandedOffRoomInfo,
   clearSavedReconnectInfo,
   createOnlineRoom,
   deleteSavedSession,
   fetchSavedSessions,
+  getHandedOffRoomInfo,
   getSavedReconnectInfo,
   importSavedSessionFile,
   joinOnlineRoom,
   reconnectOnlineRoom,
+  saveHandedOffRoomInfo,
   saveReconnectInfo,
+  type HandedOffReturnInfo,
   type SavedReconnectInfo,
 } from '../multiplayer/client'
 import type {
@@ -19,6 +23,8 @@ import type {
   PendingClaimant,
   PublicSavedSeatBinding,
   RoomActionResultPayload,
+  RoomHandedOffPayload,
+  RoomHandoffTokenPayload,
   RoomSeat,
   RoomSessionPausedPayload,
   RoomSnapshot,
@@ -657,6 +663,11 @@ interface GameStoreState {
   savedSessionsLoading: boolean
   sessionPausedNotice: RoomSessionPausedPayload | null
   onlineTradeComposingPlayerId: string | null
+  handoffModalOpen: boolean
+  handoffTokenInfo: RoomHandoffTokenPayload | null
+  handoffLoading: boolean
+  handoffError: string | null
+  deviceHandedOffNotice: Omit<HandedOffReturnInfo, 'savedAt'> | null
 
   startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
@@ -702,6 +713,12 @@ interface GameStoreState {
   resumeOnlineMatch: () => void
   pauseAndSaveOnlineGame: () => void
   dismissSessionPausedNotice: () => void
+  openHandoffQrModal: () => void
+  refreshHandoffQrToken: () => void
+  closeHandoffQrModal: () => void
+  joinOnlineRoomByHandoff: (roomId: string, handoffToken: string) => Promise<void>
+  reclaimHandedOffSession: (roomIdOverride?: string) => Promise<void>
+  dismissDeviceHandedOffNotice: () => void
 
   // Development-only helpers
   devSetCash: (playerId: string, cash: number) => void
@@ -724,6 +741,7 @@ let activeRoomInstance: Room | null = null
 let incomingQueuePromise: Promise<void> = Promise.resolve()
 let lastSyncedActionSeq = 0
 let stateSyncRevision = 0
+let handoffRequestNonce = 0
 
 function syncDrawnCardPopupFromState(
   state: GameState | null,
@@ -1266,13 +1284,75 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     room.onMessage<RoomSessionPausedPayload>('session_paused', (payload) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
       clearSavedReconnectInfo(room.reconnectionToken)
+      clearHandedOffRoomInfo()
       stateSyncRevision += 1
       set({
         isAnimating: false,
         isRollingDice: false,
+        handoffModalOpen: false,
+        handoffTokenInfo: null,
         onlinePausedByHost: true,
         sessionPausedNotice: payload,
       })
+    })
+
+    room.onMessage<RoomHandoffTokenPayload>('handoff_token', (payload) => {
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      handoffRequestNonce += 1
+      set({
+        handoffTokenInfo: payload,
+        handoffLoading: false,
+        handoffError: null,
+      })
+    })
+
+    room.onMessage<RoomHandedOffPayload>('device_handed_off', (payload) => {
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      const curr = get()
+      const seat = curr.onlineSeats.find((s) => s.playerId === payload.playerId)
+      const player = curr.game.players.find((p) => p.id === payload.playerId)
+      const playerName = seat?.name ?? player?.name ?? 'Pemain'
+      const notice = {
+        roomId: payload.roomId,
+        playerId: payload.playerId,
+        playerName,
+        message: payload.message,
+      }
+      saveHandedOffRoomInfo(notice)
+      clearSavedReconnectInfo(room.reconnectionToken)
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      void leaveActiveRoomSafely()
+      set((s) => ({
+        screen: 'lobby',
+        playMode: 'local',
+        onlineConnecting: false,
+        onlineError: null,
+        onlineRoomId: null,
+        onlineRoomStatus: null,
+        onlineHostSessionId: null,
+        onlineSessionId: null,
+        localPlayerId: null,
+        onlineSeats: [],
+        onlineSaveId: null,
+        onlineIsResumedRoom: false,
+        onlinePausedByHost: false,
+        onlineSavedSeatBindings: [],
+        onlinePendingClaimants: [],
+        onlineTradeComposingPlayerId: null,
+        isAnimating: false,
+        isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
+        handoffModalOpen: false,
+        handoffTokenInfo: null,
+        handoffLoading: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+        deviceHandedOffNotice: notice,
+        sessionToken: s.sessionToken + 1,
+      }))
     })
 
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
@@ -1482,10 +1562,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     savedSessionsLoading: false,
     sessionPausedNotice: null,
     onlineTradeComposingPlayerId: null,
+    handoffModalOpen: false,
+    handoffTokenInfo: null,
+    handoffLoading: false,
+    handoffError: null,
+    deviceHandedOffNotice: null,
 
     startGame: (setups, config) => {
       void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      clearHandedOffRoomInfo()
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       const nextGame = createInitialGameState(setups, { config })
@@ -1503,6 +1589,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineSeats: [],
         chatMessages: [],
         liveChatToasts: [],
+        handoffModalOpen: false,
+        handoffTokenInfo: null,
+        handoffLoading: false,
+        deviceHandedOffNotice: null,
         game: nextGame,
         visualPositions: buildVisualPositions(nextGame),
         isAnimating: false,
@@ -1700,6 +1790,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     leaveOnlineRoom: async () => {
       await leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      clearHandedOffRoomInfo()
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       set((s) => ({
@@ -1725,6 +1816,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         isRollingDice: false,
         tradeModalOpen: false,
         amnestyModalOpen: false,
+        handoffModalOpen: false,
+        handoffTokenInfo: null,
+        handoffLoading: false,
+        deviceHandedOffNotice: null,
         drawnCardPopup: null,
         activeDiceSim: null,
         pathTrailTileIds: [],
@@ -1862,6 +1957,72 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     dismissSessionPausedNotice: () => set({ sessionPausedNotice: null }),
+
+    openHandoffQrModal: () => {
+      const room = activeRoomInstance
+      if (!room || get().playMode !== 'online' || !get().localPlayerId) return
+      const reqId = ++handoffRequestNonce
+      set({
+        handoffModalOpen: true,
+        handoffLoading: true,
+        handoffError: null,
+        handoffTokenInfo: null,
+      })
+      room.send('create_handoff_token')
+      setTimeout(() => {
+        if (
+          handoffRequestNonce === reqId &&
+          get().handoffModalOpen &&
+          get().handoffLoading &&
+          !get().handoffTokenInfo
+        ) {
+          set({
+            handoffLoading: false,
+            handoffError:
+              'Server tidak merespons permintaan QR. Pastikan server backend terbaru aktif (restart npm run server / rebuild container).',
+          })
+        }
+      }, 4500)
+    },
+
+    refreshHandoffQrToken: () => {
+      const room = activeRoomInstance
+      if (!room || get().playMode !== 'online' || !get().localPlayerId) return
+      const reqId = ++handoffRequestNonce
+      set({ handoffLoading: true, handoffError: null })
+      room.send('create_handoff_token')
+      setTimeout(() => {
+        if (handoffRequestNonce === reqId && get().handoffModalOpen && get().handoffLoading) {
+          set({
+            handoffLoading: false,
+            handoffError:
+              'Server tidak merespons permintaan QR. Pastikan server backend terbaru aktif (restart npm run server / rebuild container).',
+          })
+        }
+      }, 4500)
+    },
+
+    closeHandoffQrModal: () => set({ handoffModalOpen: false }),
+
+    joinOnlineRoomByHandoff: async (roomId, handoffToken) => {
+      clearHandedOffRoomInfo()
+      set({ deviceHandedOffNotice: null })
+      await get().joinOnlineRoomByCode(roomId, { handoffToken })
+    },
+
+    reclaimHandedOffSession: async (roomIdOverride) => {
+      const targetRoomId =
+        roomIdOverride ?? get().deviceHandedOffNotice?.roomId ?? getHandedOffRoomInfo()?.roomId
+      if (!targetRoomId) return
+      clearHandedOffRoomInfo()
+      set({ deviceHandedOffNotice: null })
+      await get().joinOnlineRoomByCode(targetRoomId, {})
+    },
+
+    dismissDeviceHandedOffNotice: () => {
+      clearHandedOffRoomInfo()
+      set({ deviceHandedOffNotice: null })
+    },
 
   setAnimationSpeed: (speed) => set({ animationSpeed: speed }),
   setGraphicsQuality: (quality) => set({ graphicsQuality: quality }),
