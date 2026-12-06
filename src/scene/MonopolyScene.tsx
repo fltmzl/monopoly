@@ -22,15 +22,16 @@ export function MonopolyScene() {
   const shadowMapSize = graphicsQuality === 'high' ? 2048 : 1024
 
   return (
-    <div className="absolute inset-0 h-full w-full">
+    <div className="absolute inset-0 h-full w-full touch-none">
       <Canvas
         key={`canvas-${graphicsQuality}`}
+        style={{ touchAction: 'none' }}
         shadows={enableShadows}
         dpr={dpr}
-        camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 90 }}
+        camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 100 }}
       >
         <color attach="background" args={['#2b1b10']} />
-        <fog attach="fog" args={['#2b1b10', 22, 46]} />
+        <fog attach="fog" args={['#2b1b10', 28, 60]} />
 
         <hemisphereLight args={['#fff7ed', '#2a180d', 1.05]} />
         <directionalLight

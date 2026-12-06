@@ -125,7 +125,7 @@ export function DeedCard({
             setIsFlipped((v) => !v)
           }
         }}
-        className="group relative h-[460px] w-full cursor-pointer select-none [perspective:1200px] sm:h-[495px]"
+        className="group relative h-[380px] w-full cursor-pointer select-none [perspective:1200px] sm:h-[475px]"
       >
         <motion.div
           animate={{ rotateY: isFlipped ? 180 : 0 }}
@@ -155,26 +155,26 @@ export function DeedCard({
 
               {/* Top Card Typography (mirrors physical card layout) */}
               <div
-                className={`relative z-10 p-5 ${
+                className={`relative z-10 p-4 sm:p-5 ${
                   useDarkTextOnFront ? 'text-slate-900' : 'text-white'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <h2
-                      className={`font-display text-2xl leading-tight font-extrabold tracking-wide sm:text-3xl ${
+                      className={`font-display text-xl leading-tight font-extrabold tracking-wide sm:text-3xl ${
                         useDarkTextOnFront ? '' : 'game-text-shadow'
                       }`}
                     >
                       {tile.name}
                     </h2>
                     <div
-                      className={`my-2 h-[1.5px] w-32 ${
+                      className={`my-1.5 h-[1.5px] w-28 sm:my-2 sm:w-32 ${
                         useDarkTextOnFront ? 'bg-slate-900/35' : 'bg-white/45'
                       }`}
                     />
                     <div
-                      className={`text-xs font-bold tracking-wide lowercase ${
+                      className={`text-[11px] font-bold tracking-wide lowercase sm:text-xs ${
                         useDarkTextOnFront ? 'text-slate-800/85' : 'text-white/90'
                       }`}
                     >
@@ -182,7 +182,7 @@ export function DeedCard({
                     </div>
                     <div className="mt-0.5">
                       <span
-                        className={`font-display text-4xl leading-none font-extrabold sm:text-5xl ${
+                        className={`font-display text-3xl leading-none font-extrabold sm:text-5xl ${
                           useDarkTextOnFront ? 'text-slate-950' : 'text-white game-text-shadow'
                         }`}
                       >

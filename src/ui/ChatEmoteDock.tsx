@@ -60,10 +60,10 @@ export function ChatEmoteDock() {
   }
 
   return (
-    <div className="pointer-events-none fixed top-16 right-3 z-30 flex flex-col items-end gap-2 sm:top-16 sm:right-5">
+    <div className="pointer-events-none fixed top-2 left-2 z-30 flex flex-col items-start gap-2 md:top-16 md:right-5 md:left-auto md:items-end">
       {/* Top Bar: Quick Taunt Strip + Chat Toggle Button (always visible & never blocked by ActionDeck) */}
       <div className="pointer-events-auto flex items-center gap-1.5">
-        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/90 px-2 py-1 shadow-lg backdrop-blur-md sm:flex">
+        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/90 px-2 py-1 shadow-lg backdrop-blur-md md:flex">
           {QUICK_REACTIONS.slice(0, 6).map((item) => (
             <button
               key={item.emoji}
@@ -97,7 +97,7 @@ export function ChatEmoteDock() {
 
       {/* Live Toast Feed when chat drawer is closed so friends ALWAYS notice chat & taunts */}
       {!open && liveChatToasts.length > 0 && (
-        <div className="pointer-events-none flex w-80 flex-col items-end gap-2 sm:w-96">
+        <div className="pointer-events-none mt-14 flex w-[min(86vw,310px)] flex-col items-start gap-2 md:mt-0 md:w-96 md:items-end">
           <AnimatePresence initial={false}>
             {liveChatToasts.map(({ id, msg }) => (
               <motion.button
@@ -111,18 +111,18 @@ export function ChatEmoteDock() {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 24, scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                className="pointer-events-auto flex w-full cursor-pointer items-center gap-3 rounded-2xl border-2 border-white/30 bg-slate-950/95 px-4 py-3 text-left text-white shadow-2xl ring-2 ring-amber-300/35 backdrop-blur-md transition hover:brightness-110"
+                className="pointer-events-auto flex w-full cursor-pointer items-center gap-2.5 rounded-2xl border-2 border-white/30 bg-slate-950/95 px-3 py-2 text-left text-white shadow-2xl ring-2 ring-amber-300/35 backdrop-blur-md transition hover:brightness-110 sm:gap-3 sm:px-4 sm:py-3"
                 style={{ borderLeftWidth: '5px', borderLeftColor: msg.senderColor }}
               >
-                <span className="shrink-0 text-3xl leading-none">{msg.emote || '💬'}</span>
+                <span className="shrink-0 text-2xl leading-none sm:text-3xl">{msg.emote || '💬'}</span>
                 <div className="min-w-0 flex-1">
                   <div
-                    className="truncate text-xs font-extrabold tracking-wide uppercase"
+                    className="truncate text-[10px] font-extrabold tracking-wide uppercase sm:text-xs"
                     style={{ color: msg.senderColor }}
                   >
                     {msg.senderName}
                   </div>
-                  <div className="truncate font-display text-sm font-black text-slate-50">
+                  <div className="truncate font-display text-xs font-black text-slate-50 sm:text-sm">
                     {msg.text || `Mengirim reaksi ${msg.emote}`}
                   </div>
                 </div>
@@ -139,7 +139,7 @@ export function ChatEmoteDock() {
             initial={{ opacity: 0, y: -10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
-            className="pointer-events-auto w-76 sm:w-84"
+            className="pointer-events-auto w-[min(92vw,320px)] sm:w-84"
           >
             <GamePanel className="overflow-hidden border-2 border-sky-400/50 p-3 text-white shadow-2xl">
               <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">

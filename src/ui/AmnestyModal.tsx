@@ -370,7 +370,7 @@ export function AmnestyModal() {
 
   if (minimized) {
     return (
-      <div className="pointer-events-auto fixed top-1/2 right-3 z-40 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+      <div className="pointer-events-auto fixed inset-x-2 bottom-28 z-40 w-auto sm:inset-x-auto sm:top-1/2 sm:right-5 sm:bottom-auto sm:w-84 sm:-translate-y-1/2">
         <GamePanel glow="gold" className="border-2 border-amber-400/75 p-3.5 text-white shadow-2xl">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">

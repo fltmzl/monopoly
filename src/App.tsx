@@ -167,7 +167,7 @@ export function App() {
   }, [])
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#102036]">
+    <main className="relative h-dvh w-screen overflow-hidden bg-[#102036]">
       <MonopolyScene />
 
       {screen === 'playing' && (

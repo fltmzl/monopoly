@@ -20,7 +20,7 @@ export function EventBanner() {
   }, [activeBanner, clearBanner])
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4 sm:top-5">
+    <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-3 md:top-5 md:px-4">
       <AnimatePresence mode="wait">
         {activeBanner && (
           <motion.div
@@ -35,12 +35,12 @@ export function EventBanner() {
             }
             exit={{ opacity: 0, y: -16, scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className={`rounded-2xl border-2 border-b-[5px] bg-gradient-to-b px-5 py-2 text-center shadow-2xl ${
+            className={`max-w-[92vw] rounded-2xl border-2 border-b-[5px] bg-gradient-to-b px-3.5 py-1.5 text-center shadow-2xl sm:max-w-lg sm:px-5 sm:py-2 ${
               TONE_STYLES[activeBanner.tone]
             } ${activeBanner.emphasis ? 'ring-4 ring-white/45' : ''}`}
           >
             <div
-              className={`font-display text-base font-extrabold tracking-wide uppercase sm:text-lg ${
+              className={`font-display text-sm font-extrabold tracking-wide uppercase sm:text-lg ${
                 activeBanner.tone === 'gold' ? '' : 'game-text-shadow'
               }`}
             >
@@ -48,7 +48,7 @@ export function EventBanner() {
             </div>
             {activeBanner.subtitle && (
               <div
-                className={`text-xs font-bold ${
+                className={`text-[11px] font-bold sm:text-xs ${
                   activeBanner.tone === 'gold' ? 'text-slate-900/85' : 'text-white/90'
                 }`}
               >

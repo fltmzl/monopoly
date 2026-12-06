@@ -41,7 +41,7 @@ export function BuyPropertyModal() {
 
   if (show && minimized && tile && currentPlayer) {
     return (
-      <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+      <div className="pointer-events-auto fixed inset-x-2 bottom-28 z-30 w-auto sm:inset-x-auto sm:top-1/2 sm:right-5 sm:bottom-auto sm:w-84 sm:-translate-y-1/2">
         <GamePanel
           glow="gold"
           className="border-2 border-amber-300/75 p-3.5 text-white shadow-2xl"
@@ -364,7 +364,7 @@ export function TileInspector() {
             initial={{ opacity: 0, y: 12, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10 }}
-            className="fixed bottom-24 left-3 z-20 w-60 sm:bottom-28 sm:left-4"
+            className="fixed bottom-28 left-2 z-20 w-56 sm:bottom-28 sm:left-4 sm:w-60"
           >
             <GamePanel className="overflow-hidden rounded-2xl p-0 text-xs text-white">
               {tile.image && (

@@ -150,7 +150,7 @@ export function CardTargetModal() {
 
     if (minimized) {
       return (
-        <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+        <div className="pointer-events-auto fixed inset-x-2 bottom-28 z-30 w-auto sm:inset-x-auto sm:top-1/2 sm:right-5 sm:bottom-auto sm:w-84 sm:-translate-y-1/2">
           <GamePanel
             glow="gold"
             className="border-2 border-amber-300/80 p-3.5 text-white shadow-2xl"
@@ -327,7 +327,7 @@ export function CardTargetModal() {
 
   if (minimized) {
     return (
-      <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+      <div className="pointer-events-auto fixed inset-x-2 bottom-28 z-30 w-auto sm:inset-x-auto sm:top-1/2 sm:right-5 sm:bottom-auto sm:w-84 sm:-translate-y-1/2">
         <GamePanel
           glow="gold"
           className="border-2 border-amber-300/80 p-3.5 text-white shadow-2xl"

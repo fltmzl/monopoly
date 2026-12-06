@@ -16,6 +16,7 @@ import {
   Home,
   KeyRound,
   LockOpen,
+  Menu,
   Orbit,
   RotateCcw,
   Save,
@@ -26,6 +27,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from 'lucide-react'
 import { DEFAULT_GAME_CONFIG, getTileById } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
@@ -253,7 +255,7 @@ function ChargeRollButton({
             : { duration: 0.1 }
         }
         title="Klik atau tekan [Spasi] cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
-        className="game-btn-3d relative inline-flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-7 py-3 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45"
+        className="game-btn-3d relative inline-flex w-full cursor-pointer touch-none flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-5 py-2.5 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:px-7 sm:py-3"
       >
         <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
         {isCharging && (
@@ -262,13 +264,14 @@ function ChargeRollButton({
             style={{ width: `${pct}%` }}
           />
         )}
-        <span className="relative z-10 flex items-center gap-2 text-lg">
-          <Dices className="h-6 w-6" />
+        <span className="relative z-10 flex items-center gap-2 text-base sm:text-lg">
+          <Dices className="h-5 w-5 sm:h-6 sm:w-6" />
           <span>{isCharging ? 'TAHAN...' : label}</span>
         </span>
         {!disabled && !isCharging && (
           <span className="relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75">
-            TAHAN KLIK / [SPASI] UNTUK POWER
+            <span className="md:hidden">TEKAN &amp; TAHAN UNTUK POWER</span>
+            <span className="hidden md:inline">TAHAN KLIK / [SPASI] UNTUK POWER</span>
           </span>
         )}
       </motion.button>
@@ -315,6 +318,7 @@ const CAMERA_MODE_BUTTONS: {
 
 export function TopControls() {
   const [copiedRoom, setCopiedRoom] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
   const freeParkingJackpot = useGameStore((s) => s.game?.config?.freeParkingJackpot ?? true)
   const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
@@ -345,134 +349,298 @@ export function TopControls() {
   }
 
   return (
-    <div className="pointer-events-none fixed top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 sm:top-4 sm:right-4">
-      {playMode === 'online' && onlineRoomId && (
-        <GamePillButton
-          tone="emerald"
-          title="Salin kode room untuk mengajak teman"
-          onClick={handleCopyCode}
-        >
-          <Wifi className="h-3.5 w-3.5 text-emerald-300" />
-          <span>ROOM: {onlineRoomId}</span>
-          {copiedRoom ? (
-            <Check className="h-3.5 w-3.5 text-emerald-200" />
-          ) : (
-            <Copy className="h-3 w-3 opacity-75" />
-          )}
-        </GamePillButton>
-      )}
-
-      <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-amber-300">
-        <span>PUTARAN</span>
-        <GameBadge tone="gold" className="rounded-lg px-1.5 py-0.5 text-xs">
-          #{turnNumber}
-        </GameBadge>
-      </GamePanel>
-
-      {freeParkingJackpot && (
-        <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-emerald-300">
-          <span title="Akumulasi Jackpot di Petak Transit Bebas">🅿️ POT</span>
-          <GameBadge tone="emerald" className="rounded-lg px-1.5 py-0.5 text-xs">
-            ${freeParkingPot.toLocaleString()}
-          </GameBadge>
-        </GamePanel>
-      )}
-
-      <GamePillButton
-        tone="amber"
-        active={animationSpeed === 2}
-        title="Ubah kecepatan animasi"
-        onClick={() => setAnimationSpeed(animationSpeed === 1 ? 2 : 1)}
-      >
-        <FastForward className="h-3.5 w-3.5" />
-        {animationSpeed}x
-      </GamePillButton>
-
-      <div
-        role="group"
-        aria-label="Mode Kamera"
-        className="pointer-events-auto inline-flex items-center gap-0.5 rounded-2xl border-2 border-b-4 border-white/20 bg-slate-900/85 p-0.5 shadow-[0_3px_0_rgba(15,23,42,0.75)] backdrop-blur-md"
-      >
-        {CAMERA_MODE_BUTTONS.map(({ mode, label, title, icon: Icon, activeClass }) => {
-          const isActive = cameraMode === mode
-          return (
-            <button
-              key={mode}
-              type="button"
-              title={title}
-              aria-label={label}
-              aria-pressed={isActive}
-              onClick={() => setCameraMode(mode)}
-              className={`inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-xl transition active:scale-95 ${
-                isActive
-                  ? activeClass
-                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
-              }`}
+    <>
+      {/* Mobile Compact Top Strip (< md) */}
+      <div className="pointer-events-none fixed top-2 right-2 z-30 flex flex-col items-end gap-1.5 md:hidden">
+        <div className="pointer-events-auto flex items-center gap-1">
+          {playMode === 'online' && onlineRoomId && (
+            <GamePillButton
+              tone="emerald"
+              title="Salin kode room"
+              onClick={handleCopyCode}
+              className="px-2 py-1 text-[11px]"
             >
-              <Icon className="h-3.5 w-3.5" />
-            </button>
-          )
-        })}
+              <Wifi className="h-3 w-3 text-emerald-300" />
+              <span className="font-mono">{onlineRoomId}</span>
+              {copiedRoom && <Check className="h-3 w-3 text-emerald-200" />}
+            </GamePillButton>
+          )}
+
+          <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold text-amber-300">
+            <span>#{turnNumber}</span>
+          </GamePanel>
+
+          {freeParkingJackpot && (
+            <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold text-emerald-300">
+              <span>🅿️</span>
+              <span>${freeParkingPot.toLocaleString()}</span>
+            </GamePanel>
+          )}
+
+          <GamePillButton
+            tone="slate"
+            active={mobileMenuOpen}
+            title="Menu Kamera, Audio & Aksi"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="px-2 py-1"
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </GamePillButton>
+        </div>
+
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -8, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.95 }}
+              className="pointer-events-auto w-60"
+            >
+              <GamePanel className="space-y-2 border-2 border-white/25 p-3 text-xs text-white shadow-2xl">
+                <div>
+                  <div className="mb-1 text-[10px] font-extrabold text-sky-300 uppercase">
+                    Mode Kamera
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {CAMERA_MODE_BUTTONS.map(({ mode, label, icon: Icon, activeClass }) => {
+                      const isActive = cameraMode === mode
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setCameraMode(mode)}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-bold transition ${
+                            isActive
+                              ? activeClass
+                              : 'bg-slate-900/80 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{label.replace('Kamera ', '')}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {cameraMode === 'free' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerCameraReset()
+                        setMobileMenuOpen(false)
+                      }}
+                      className="mt-1 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-slate-900 px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reset Sudut Kamera</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <GamePillButton
+                    tone="amber"
+                    active={animationSpeed === 2}
+                    onClick={() => setAnimationSpeed(animationSpeed === 1 ? 2 : 1)}
+                    className="justify-center py-1.5"
+                  >
+                    <FastForward className="h-3.5 w-3.5" />
+                    <span>{animationSpeed}x Speed</span>
+                  </GamePillButton>
+
+                  <GamePillButton
+                    tone={soundMuted ? 'rose' : 'slate'}
+                    active={soundMuted}
+                    onClick={toggleSound}
+                    className="justify-center py-1.5"
+                  >
+                    {soundMuted ? (
+                      <VolumeX className="h-3.5 w-3.5" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>{soundMuted ? 'Muted' : 'Suara'}</span>
+                  </GamePillButton>
+                </div>
+
+                <div className="space-y-1.5 border-t border-white/10 pt-2">
+                  <GamePillButton
+                    tone="slate"
+                    onClick={() => {
+                      setMobileMenuOpen(false)
+                      setSettingsModalOpen(true)
+                    }}
+                    className="w-full justify-center py-1.5"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    <span>Pengaturan Grafis &amp; BGM</span>
+                  </GamePillButton>
+
+                  {isOnlineHost && (
+                    <GamePillButton
+                      tone="amber"
+                      onClick={() => {
+                        setMobileMenuOpen(false)
+                        pauseAndSaveOnlineGame()
+                      }}
+                      className="w-full justify-center py-1.5"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>Simpan &amp; Jeda Sesi</span>
+                    </GamePillButton>
+                  )}
+
+                  <GamePillButton
+                    tone="rose"
+                    onClick={() => {
+                      setMobileMenuOpen(false)
+                      if (playMode === 'online') {
+                        void leaveOnlineRoom()
+                      } else {
+                        returnToLobby()
+                      }
+                    }}
+                    className="w-full justify-center py-1.5 text-rose-200"
+                  >
+                    <Home className="h-3.5 w-3.5" />
+                    <span>{playMode === 'online' ? 'Keluar Room' : 'Kembali ke Lobi'}</span>
+                  </GamePillButton>
+                </div>
+              </GamePanel>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {cameraMode === 'free' && (
-        <GamePillButton
-          tone="slate"
-          title="Reset sudut kamera"
-          onClick={triggerCameraReset}
-          className="px-2.5"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </GamePillButton>
-      )}
+      {/* Desktop Full Top Controls (md+) */}
+      <div className="pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 md:flex">
+        {playMode === 'online' && onlineRoomId && (
+          <GamePillButton
+            tone="emerald"
+            title="Salin kode room untuk mengajak teman"
+            onClick={handleCopyCode}
+          >
+            <Wifi className="h-3.5 w-3.5 text-emerald-300" />
+            <span>ROOM: {onlineRoomId}</span>
+            {copiedRoom ? (
+              <Check className="h-3.5 w-3.5 text-emerald-200" />
+            ) : (
+              <Copy className="h-3 w-3 opacity-75" />
+            )}
+          </GamePillButton>
+        )}
 
-      <GamePillButton
-        tone={soundMuted ? 'rose' : 'slate'}
-        active={soundMuted}
-        title={soundMuted ? 'Nyalakan efek suara' : 'Matikan efek suara'}
-        onClick={toggleSound}
-        className="px-2.5"
-      >
-        {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-      </GamePillButton>
+        <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-amber-300">
+          <span>PUTARAN</span>
+          <GameBadge tone="gold" className="rounded-lg px-1.5 py-0.5 text-xs">
+            #{turnNumber}
+          </GameBadge>
+        </GamePanel>
 
-      <GamePillButton
-        tone="slate"
-        title="Pengaturan Grafis, Audio & Kecepatan"
-        onClick={() => setSettingsModalOpen(true)}
-        className="px-2.5"
-      >
-        <Settings className="h-3.5 w-3.5" />
-      </GamePillButton>
+        {freeParkingJackpot && (
+          <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-emerald-300">
+            <span title="Akumulasi Jackpot di Petak Transit Bebas">🅿️ POT</span>
+            <GameBadge tone="emerald" className="rounded-lg px-1.5 py-0.5 text-xs">
+              ${freeParkingPot.toLocaleString()}
+            </GameBadge>
+          </GamePanel>
+        )}
 
-      {isOnlineHost && (
         <GamePillButton
           tone="amber"
-          title="Simpan progres ke server dan jeda sesi untuk dilanjutkan lain hari"
-          onClick={pauseAndSaveOnlineGame}
+          active={animationSpeed === 2}
+          title="Ubah kecepatan animasi"
+          onClick={() => setAnimationSpeed(animationSpeed === 1 ? 2 : 1)}
+        >
+          <FastForward className="h-3.5 w-3.5" />
+          {animationSpeed}x
+        </GamePillButton>
+
+        <div
+          role="group"
+          aria-label="Mode Kamera"
+          className="pointer-events-auto inline-flex items-center gap-0.5 rounded-2xl border-2 border-b-4 border-white/20 bg-slate-900/85 p-0.5 shadow-[0_3px_0_rgba(15,23,42,0.75)] backdrop-blur-md"
+        >
+          {CAMERA_MODE_BUTTONS.map(({ mode, label, title, icon: Icon, activeClass }) => {
+            const isActive = cameraMode === mode
+            return (
+              <button
+                key={mode}
+                type="button"
+                title={title}
+                aria-label={label}
+                aria-pressed={isActive}
+                onClick={() => setCameraMode(mode)}
+                className={`inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-xl transition active:scale-95 ${
+                  isActive
+                    ? activeClass
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </button>
+            )
+          })}
+        </div>
+
+        {cameraMode === 'free' && (
+          <GamePillButton
+            tone="slate"
+            title="Reset sudut kamera"
+            onClick={triggerCameraReset}
+            className="px-2.5"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </GamePillButton>
+        )}
+
+        <GamePillButton
+          tone={soundMuted ? 'rose' : 'slate'}
+          active={soundMuted}
+          title={soundMuted ? 'Nyalakan efek suara' : 'Matikan efek suara'}
+          onClick={toggleSound}
           className="px-2.5"
         >
-          <Save className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">SIMPAN &amp; JEDA</span>
+          {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
         </GamePillButton>
-      )}
 
-      <GamePillButton
-        tone="rose"
-        title={playMode === 'online' ? 'Keluar dari room online' : 'Kembali ke lobi'}
-        onClick={() => {
-          if (playMode === 'online') {
-            void leaveOnlineRoom()
-          } else {
-            returnToLobby()
-          }
-        }}
-        className="px-2.5 text-rose-200"
-      >
-        <Home className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">{playMode === 'online' ? 'KELUAR' : 'LOBI'}</span>
-      </GamePillButton>
-    </div>
+        <GamePillButton
+          tone="slate"
+          title="Pengaturan Grafis, Audio & Kecepatan"
+          onClick={() => setSettingsModalOpen(true)}
+          className="px-2.5"
+        >
+          <Settings className="h-3.5 w-3.5" />
+        </GamePillButton>
+
+        {isOnlineHost && (
+          <GamePillButton
+            tone="amber"
+            title="Simpan progres ke server dan jeda sesi untuk dilanjutkan lain hari"
+            onClick={pauseAndSaveOnlineGame}
+            className="px-2.5"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>SIMPAN &amp; JEDA</span>
+          </GamePillButton>
+        )}
+
+        <GamePillButton
+          tone="rose"
+          title={playMode === 'online' ? 'Keluar dari room online' : 'Kembali ke lobi'}
+          onClick={() => {
+            if (playMode === 'online') {
+              void leaveOnlineRoom()
+            } else {
+              returnToLobby()
+            }
+          }}
+          className="px-2.5 text-rose-200"
+        >
+          <Home className="h-3.5 w-3.5" />
+          <span>{playMode === 'online' ? 'KELUAR' : 'LOBI'}</span>
+        </GamePillButton>
+      </div>
+    </>
   )
 }
 
@@ -505,10 +673,309 @@ export function ActionDeck() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [endTurnSpaceBlocked, currentPlayer, dispatchAction])
 
+  const orderRollPanel =
+    game.phase === 'determining_order' && game.orderRoll ? (
+      <GamePanel className="pointer-events-auto w-full rounded-2xl border-amber-300/50 p-2.5 shadow-xl sm:p-3 md:w-72">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
+            Adu Dadu Urutan
+          </span>
+          <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+            Ronde #{game.orderRoll.round}
+          </span>
+        </div>
+        <div className="max-h-28 space-y-1 overflow-y-auto md:max-h-none">
+          {game.orderRoll.contenderIds.map((pid) => {
+            const p = game.players.find((pl) => pl.id === pid)
+            const entry = game.orderRoll?.rolls[pid]
+            const isRollingNow = p?.id === currentPlayer?.id
+            return (
+              <div
+                key={pid}
+                className={`flex items-center justify-between rounded-xl px-2 py-1 text-xs ${
+                  isRollingNow
+                    ? 'border border-amber-300/50 bg-amber-400/15 font-extrabold text-white'
+                    : 'bg-slate-900/60 font-semibold text-slate-200'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/50"
+                    style={{ backgroundColor: p?.color ?? '#94a3b8' }}
+                  />
+                  <span className="truncate">{p?.name ?? pid}</span>
+                </span>
+                <span className="ml-2 shrink-0 font-display text-xs">
+                  {entry ? (
+                    <span className="text-amber-300">
+                      {entry.dice[0]}+{entry.dice[1]} = {entry.total}
+                    </span>
+                  ) : isRollingNow ? (
+                    <span className="text-sky-300">Giliran!</span>
+                  ) : (
+                    <span className="text-slate-400">Menunggu</span>
+                  )}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </GamePanel>
+    ) : null
+
+  const activeTurnPanel = (
+    <GamePanel
+      className={`pointer-events-auto flex items-center gap-2 rounded-2xl px-2.5 py-1.5 sm:gap-3 sm:px-3.5 sm:py-2 ${
+        currentPlayer &&
+        !currentPlayer.bankrupt &&
+        ((game.phase === 'awaiting_debt_settlement' &&
+          game.pendingDebt?.playerId === currentPlayer.id) ||
+          currentPlayer.cash <= 150)
+          ? 'border-rose-400/75'
+          : ''
+      }`}
+    >
+      {currentPlayer && (
+        <div
+          className={`rounded-xl border px-2 py-0.5 font-display text-sm font-black tracking-tight shadow-inner sm:px-2.5 sm:py-1 sm:text-lg ${
+            currentPlayer.bankrupt
+              ? 'border-white/10 bg-slate-900/70 text-slate-400'
+              : (game.phase === 'awaiting_debt_settlement' &&
+                    game.pendingDebt?.playerId === currentPlayer.id) ||
+                  currentPlayer.cash <= 150
+                ? 'border-rose-300/80 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]'
+                : currentPlayer.cash <= 300
+                  ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                  : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
+          }`}
+        >
+          ${currentPlayer.cash.toLocaleString()}
+        </div>
+      )}
+      <div className="min-w-0 text-right">
+        <div className="truncate text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
+          {currentPlayer?.name}
+        </div>
+        <div className="truncate font-display text-[11px] font-bold text-white sm:text-xs">
+          {game.phase === 'determining_order' ? (
+            <span className="text-amber-300">Undi Giliran</span>
+          ) : (
+            <>
+              Posisi: <span className="text-amber-300">{currentTile?.shortName ?? 'MULAI'}</span>
+            </>
+          )}
+        </div>
+        {game.phase !== 'determining_order' &&
+          game.config?.firstRoundSafe &&
+          currentPlayer &&
+          (currentPlayer.laps ?? 0) < 1 && (
+            <div className="hidden text-[10px] font-bold text-sky-300 sm:block">
+              Putaran 1 Aman: Bebas beli, pajak &amp; efek
+            </div>
+          )}
+      </div>
+    </GamePanel>
+  )
+
+  const actionControls =
+    game.phase === 'game_over' ? null : !isHumanTurn ? (
+      <GamePanel className="flex items-center justify-center gap-2 rounded-2xl border-sky-400/50 px-4 py-2.5 font-display text-xs font-bold text-sky-200 sm:px-5 sm:py-3 sm:text-sm">
+        {currentPlayer?.isBot ? (
+          <Bot className="h-4 w-4 shrink-0 animate-bounce text-sky-400 sm:h-5 sm:w-5" />
+        ) : (
+          <User className="h-4 w-4 shrink-0 animate-pulse text-emerald-300 sm:h-5 sm:w-5" />
+        )}
+        <span className="truncate">
+          {currentPlayer?.isBot
+            ? `${currentPlayer.name} sedang bermain...`
+            : game.phase === 'awaiting_debt_settlement' && game.pendingDebt
+              ? `${currentPlayer?.name ?? 'Pemain'} melunasi $${game.pendingDebt.amount.toLocaleString()}...`
+              : `Menunggu ${currentPlayer?.name ?? 'pemain'}...`}
+        </span>
+      </GamePanel>
+    ) : game.phase === 'determining_order' ? (
+      <ChargeRollButton
+        disabled={isAnimating}
+        label={isAnimating ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
+        onRoll={(rollPower) =>
+          void dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id }, { rollPower })
+        }
+      />
+    ) : game.phase === 'awaiting_roll' ? (
+      <div className="flex w-full flex-wrap items-end justify-end gap-1.5 sm:w-auto sm:gap-2">
+        {!currentPlayer.inJail && (
+          <GameButton
+            size="md"
+            variant="slate"
+            disabled={isAnimating}
+            onClick={() => setTradeModalOpen(true)}
+            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+          >
+            <ArrowLeftRight className="h-4 w-4 text-sky-300 sm:h-5 sm:w-5" />
+            TRADE
+          </GameButton>
+        )}
+        {currentPlayer.inJail && currentPlayer.jailCards > 0 && (
+          <GameButton
+            size="md"
+            variant="green"
+            disabled={isAnimating}
+            onClick={() => dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })}
+            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+          >
+            <KeyRound className="h-4 w-4 sm:h-5 sm:w-5" />
+            KARTU BEBAS
+          </GameButton>
+        )}
+        {currentPlayer.inJail && (
+          <GameButton
+            size="md"
+            variant="blue"
+            disabled={
+              isAnimating ||
+              currentPlayer.cash < (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
+            }
+            onClick={() => dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })}
+            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+          >
+            <LockOpen className="h-4 w-4 sm:h-5 sm:w-5" />
+            DENDA ${game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost}
+          </GameButton>
+        )}
+        <div className="min-w-[160px] flex-1 sm:flex-initial">
+          <ChargeRollButton
+            disabled={isAnimating}
+            label={
+              isAnimating
+                ? 'MENGOCOK...'
+                : currentPlayer.inJail
+                  ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
+                  : game.doublesCount > 0
+                    ? 'KEMBAR! LEMPAR LAGI'
+                    : 'LEMPAR DADU!'
+            }
+            onRoll={(rollPower) =>
+              void dispatchAction(
+                { type: 'ROLL_DICE', playerId: currentPlayer.id },
+                { rollPower },
+              )
+            }
+          />
+        </div>
+      </div>
+    ) : game.phase === 'awaiting_end_turn' ? (
+      <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto sm:gap-2">
+        <GameButton
+          size="md"
+          variant="slate"
+          disabled={isAnimating}
+          onClick={() => setTradeModalOpen(true)}
+          className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+        >
+          <ArrowLeftRight className="h-4 w-4 text-sky-300 sm:h-5 sm:w-5" />
+          TRADE
+        </GameButton>
+        <GameButton
+          size="md"
+          variant="green"
+          disabled={isAnimating}
+          title="Akhiri giliran [Spasi]"
+          onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
+          className="min-h-[44px] flex-1 sm:flex-initial sm:px-6 sm:py-3 sm:text-base"
+        >
+          <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6" />
+          <span>AKHIRI GILIRAN</span>
+          <span className="hidden rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider md:inline">
+            SPASI
+          </span>
+        </GameButton>
+      </div>
+    ) : game.phase === 'awaiting_debt_settlement' && game.pendingDebt ? (
+      <GamePanel className="rounded-2xl border-rose-400/70 px-3.5 py-2 font-display text-xs font-bold text-rose-200 sm:px-4 sm:py-2.5 sm:text-sm">
+        {game.pendingAmnesty
+          ? `Negosiasi Amnesti ($${game.pendingDebt.amount.toLocaleString()})...`
+          : `Pelunasan Tagihan $${game.pendingDebt.amount.toLocaleString()} (Jual / Trade / Amnesti)`}
+      </GamePanel>
+    ) : game.phase === 'awaiting_card_reveal' && game.pendingDrawnCard ? (
+      <GameButton
+        size="md"
+        variant="gold"
+        disabled={isAnimating}
+        onClick={() => dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id })}
+        className="min-h-[44px] w-full sm:w-auto sm:px-6 sm:py-3 sm:text-base"
+      >
+        <CheckCircle2 className="h-5 w-5" />
+        LANJUTKAN KARTU ({game.pendingDrawnCard.card.title})
+      </GameButton>
+    ) : (
+      <GamePanel className="rounded-2xl border-amber-300/60 px-3.5 py-2 font-display text-xs font-bold text-amber-200 sm:px-4 sm:py-2.5 sm:text-sm">
+        {game.phase === 'awaiting_free_parking'
+          ? 'Pilih aksi Transit Bebas...'
+          : game.phase === 'awaiting_auction'
+            ? 'Lelang sedang berlangsung...'
+            : game.phase === 'awaiting_card_reveal'
+              ? 'Membuka kartu yang ditarik...'
+              : game.phase === 'awaiting_rent_decision'
+                ? 'Pilih Bayar Sewa atau Kartu Angel...'
+                : game.phase === 'awaiting_card_target'
+                  ? 'Pilih target aksi kartu...'
+                  : 'Pilih Beli atau Lewati...'}
+      </GamePanel>
+    )
+
   return (
     <>
-      {/* Bottom-left lightweight floating log feed with upward fade-out */}
-      <div className="pointer-events-none fixed bottom-3 left-3 z-20 flex max-w-[270px] flex-col items-start gap-1.5 sm:bottom-4 sm:left-4 sm:max-w-[340px]">
+      {/* Mobile Unified Non-Overlapping Bottom Dock (< md) */}
+      <div className="pointer-events-none fixed inset-x-2 bottom-2 z-20 flex flex-col gap-1.5 pb-[env(safe-area-inset-bottom)] md:hidden">
+        <AnimatePresence>
+          {logExpanded && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              className="pointer-events-auto max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/90 p-2 shadow-2xl backdrop-blur-md"
+            >
+              {recentChronological.map((entry, idx) => (
+                <div
+                  key={`m-${entry}-${idx}`}
+                  className={`rounded-lg px-2 py-1 text-[11px] leading-snug ${
+                    idx === recentChronological.length - 1
+                      ? 'bg-amber-400/15 font-bold text-amber-200'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  {entry}
+                </div>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {orderRollPanel}
+
+        <div className="flex items-end justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setLogExpanded((v) => !v)}
+            className="pointer-events-auto inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-white/20 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-sky-200 uppercase backdrop-blur-sm"
+          >
+            <ScrollText className="h-3.5 w-3.5 text-amber-400" />
+            <span>{logExpanded ? 'Tutup' : 'Riwayat'}</span>
+            {logExpanded ? (
+              <ChevronDown className="h-3 w-3" />
+            ) : (
+              <ChevronUp className="h-3 w-3" />
+            )}
+          </button>
+
+          <div className="min-w-0 flex-1 flex justify-end">{activeTurnPanel}</div>
+        </div>
+
+        <div className="pointer-events-auto w-full">{actionControls}</div>
+      </div>
+
+      {/* Desktop Bottom-Left Log Feed (md+) */}
+      <div className="pointer-events-none fixed bottom-4 left-4 z-20 hidden max-w-[340px] flex-col items-start gap-1.5 md:flex">
         <div
           className="flex w-full flex-col gap-1"
           style={{
@@ -552,257 +1019,11 @@ export function ActionDeck() {
         </button>
       </div>
 
-      {/* Bottom-right chunky arcade action deck */}
-      <div className="pointer-events-none fixed right-3 bottom-3 z-20 flex flex-col items-end gap-2.5 sm:right-5 sm:bottom-5">
-        {game.phase === 'determining_order' && game.orderRoll && (
-          <GamePanel className="pointer-events-auto w-64 rounded-2xl border-amber-300/50 p-3 shadow-xl sm:w-72">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
-                Adu Dadu Urutan
-              </span>
-              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
-                Ronde #{game.orderRoll.round}
-              </span>
-            </div>
-            <div className="space-y-1">
-              {game.orderRoll.contenderIds.map((pid) => {
-                const p = game.players.find((pl) => pl.id === pid)
-                const entry = game.orderRoll?.rolls[pid]
-                const isRollingNow = p?.id === currentPlayer?.id
-                return (
-                  <div
-                    key={pid}
-                    className={`flex items-center justify-between rounded-xl px-2 py-1 text-xs ${
-                      isRollingNow
-                        ? 'border border-amber-300/50 bg-amber-400/15 font-extrabold text-white'
-                        : 'bg-slate-900/60 font-semibold text-slate-200'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/50"
-                        style={{ backgroundColor: p?.color ?? '#94a3b8' }}
-                      />
-                      <span className="truncate">{p?.name ?? pid}</span>
-                    </span>
-                    <span className="ml-2 shrink-0 font-display text-xs">
-                      {entry ? (
-                        <span className="text-amber-300">
-                          {entry.dice[0]}+{entry.dice[1]} = {entry.total}
-                        </span>
-                      ) : isRollingNow ? (
-                        <span className="text-sky-300">Giliran!</span>
-                      ) : (
-                        <span className="text-slate-400">Menunggu</span>
-                      )}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </GamePanel>
-        )}
-
-        <GamePanel
-          className={`pointer-events-auto flex items-center gap-3 rounded-2xl px-3.5 py-2 ${
-            currentPlayer &&
-            !currentPlayer.bankrupt &&
-            ((game.phase === 'awaiting_debt_settlement' &&
-              game.pendingDebt?.playerId === currentPlayer.id) ||
-              currentPlayer.cash <= 150)
-              ? 'border-rose-400/75'
-              : ''
-          }`}
-        >
-          {currentPlayer && (
-            <div
-              className={`rounded-xl border px-2.5 py-1 font-display text-base font-black tracking-tight shadow-inner sm:text-lg ${
-                currentPlayer.bankrupt
-                  ? 'border-white/10 bg-slate-900/70 text-slate-400'
-                  : (game.phase === 'awaiting_debt_settlement' &&
-                        game.pendingDebt?.playerId === currentPlayer.id) ||
-                      currentPlayer.cash <= 150
-                    ? 'border-rose-300/80 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]'
-                    : currentPlayer.cash <= 300
-                      ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
-                      : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
-              }`}
-            >
-              ${currentPlayer.cash.toLocaleString()}
-            </div>
-          )}
-          <div className="text-right">
-            <div className="text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
-              {currentPlayer?.name}
-            </div>
-            <div className="font-display text-xs font-bold text-white">
-              {game.phase === 'determining_order' ? (
-                <span className="text-amber-300">Undi Giliran Pertama</span>
-              ) : (
-                <>
-                  Posisi: <span className="text-amber-300">{currentTile?.shortName ?? 'MULAI'}</span>
-                </>
-              )}
-            </div>
-            {game.phase !== 'determining_order' &&
-              game.config?.firstRoundSafe &&
-              currentPlayer &&
-              (currentPlayer.laps ?? 0) < 1 && (
-                <div className="text-[10px] font-bold text-sky-300">
-                  Putaran 1 Aman: Bebas beli, pajak &amp; efek
-                </div>
-              )}
-          </div>
-        </GamePanel>
-
-        <div className="pointer-events-auto">
-          {game.phase === 'game_over' ? null : !isHumanTurn ? (
-            <GamePanel className="flex items-center gap-2 rounded-2xl border-sky-400/50 px-5 py-3 font-display text-sm font-bold text-sky-200">
-              {currentPlayer?.isBot ? (
-                <Bot className="h-5 w-5 animate-bounce text-sky-400" />
-              ) : (
-                <User className="h-5 w-5 animate-pulse text-emerald-300" />
-              )}
-              <span>
-                {currentPlayer?.isBot
-                  ? `${currentPlayer.name} sedang bermain...`
-                  : game.phase === 'awaiting_debt_settlement' && game.pendingDebt
-                    ? `${currentPlayer?.name ?? 'Pemain'} sedang melunasi tagihan $${game.pendingDebt.amount.toLocaleString()}...`
-                    : `Menunggu giliran ${currentPlayer?.name ?? 'pemain'}...`}
-              </span>
-            </GamePanel>
-          ) : game.phase === 'determining_order' ? (
-            <ChargeRollButton
-              disabled={isAnimating}
-              label={isAnimating ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
-              onRoll={(rollPower) =>
-                void dispatchAction(
-                  { type: 'ROLL_DICE', playerId: currentPlayer.id },
-                  { rollPower },
-                )
-              }
-            />
-          ) : game.phase === 'awaiting_roll' ? (
-            <div className="flex flex-wrap items-end justify-end gap-2">
-              {!currentPlayer.inJail && (
-                <GameButton
-                  size="lg"
-                  variant="slate"
-                  disabled={isAnimating}
-                  onClick={() => setTradeModalOpen(true)}
-                >
-                  <ArrowLeftRight className="h-5 w-5 text-sky-300" />
-                  TRADE
-                </GameButton>
-              )}
-              {currentPlayer.inJail && currentPlayer.jailCards > 0 && (
-                <GameButton
-                  size="lg"
-                  variant="green"
-                  disabled={isAnimating}
-                  onClick={() =>
-                    dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })
-                  }
-                >
-                  <KeyRound className="h-5 w-5" />
-                  PAKAI KARTU BEBAS
-                </GameButton>
-              )}
-              {currentPlayer.inJail && (
-                <GameButton
-                  size="lg"
-                  variant="blue"
-                  disabled={
-                    isAnimating ||
-                    currentPlayer.cash <
-                      (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
-                  }
-                  onClick={() =>
-                    dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })
-                  }
-                >
-                  <LockOpen className="h-5 w-5" />
-                  BAYAR DENDA ${game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost}
-                </GameButton>
-              )}
-              <ChargeRollButton
-                disabled={isAnimating}
-                label={
-                  isAnimating
-                    ? 'MENGOCOK...'
-                    : currentPlayer.inJail
-                      ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
-                      : game.doublesCount > 0
-                        ? 'KEMBAR! LEMPAR LAGI'
-                        : 'LEMPAR DADU!'
-                }
-                onRoll={(rollPower) =>
-                  void dispatchAction(
-                    { type: 'ROLL_DICE', playerId: currentPlayer.id },
-                    { rollPower },
-                  )
-                }
-              />
-            </div>
-          ) : game.phase === 'awaiting_end_turn' ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <GameButton
-                size="lg"
-                variant="slate"
-                disabled={isAnimating}
-                onClick={() => setTradeModalOpen(true)}
-              >
-                <ArrowLeftRight className="h-5 w-5 text-sky-300" />
-                TRADE
-              </GameButton>
-              <GameButton
-                size="lg"
-                variant="green"
-                disabled={isAnimating}
-                title="Akhiri giliran [Spasi]"
-                onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
-              >
-                <CheckCircle2 className="h-6 w-6" />
-                <span>AKHIRI GILIRAN</span>
-                <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider">
-                  SPASI
-                </span>
-              </GameButton>
-            </div>
-          ) : game.phase === 'awaiting_debt_settlement' && game.pendingDebt ? (
-            <GamePanel className="rounded-2xl border-rose-400/70 px-4 py-2.5 font-display text-sm font-bold text-rose-200">
-              {game.pendingAmnesty
-                ? `Negosiasi Amnesti ($${game.pendingDebt.amount.toLocaleString()})...`
-                : `Pelunasan Tagihan $${game.pendingDebt.amount.toLocaleString()} (Jual Aset / Trade / Amnesti)`}
-            </GamePanel>
-          ) : game.phase === 'awaiting_card_reveal' && game.pendingDrawnCard ? (
-            <GameButton
-              size="lg"
-              variant="gold"
-              disabled={isAnimating}
-              onClick={() =>
-                dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id })
-              }
-            >
-              <CheckCircle2 className="h-5 w-5" />
-              LANJUTKAN KARTU ({game.pendingDrawnCard.card.title})
-            </GameButton>
-          ) : (
-            <GamePanel className="rounded-2xl border-amber-300/60 px-4 py-2.5 font-display text-sm font-bold text-amber-200">
-              {game.phase === 'awaiting_free_parking'
-                ? 'Pilih aksi Transit Bebas...'
-                : game.phase === 'awaiting_auction'
-                  ? 'Lelang sedang berlangsung...'
-                  : game.phase === 'awaiting_card_reveal'
-                    ? 'Membuka kartu yang ditarik...'
-                    : game.phase === 'awaiting_rent_decision'
-                      ? 'Pilih Bayar Sewa atau Kartu Angel...'
-                      : game.phase === 'awaiting_card_target'
-                        ? 'Pilih target aksi kartu...'
-                        : 'Pilih Beli atau Lewati...'}
-            </GamePanel>
-          )}
-        </div>
+      {/* Desktop Bottom-Right Action Deck (md+) */}
+      <div className="pointer-events-none fixed right-5 bottom-5 z-20 hidden flex-col items-end gap-2.5 md:flex">
+        {orderRollPanel}
+        {activeTurnPanel}
+        <div className="pointer-events-auto">{actionControls}</div>
       </div>
     </>
   )

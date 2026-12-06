@@ -244,7 +244,7 @@ export function LobbyModal() {
 
   return (
     <GameModal open={screen === 'lobby'} maxWidthClass="max-w-lg" zIndexClass="z-50">
-      <GamePanel className="max-h-[92vh] overflow-y-auto p-5 sm:p-6">
+      <GamePanel className="max-h-[90dvh] overflow-y-auto p-3.5 sm:p-6">
         <div className="text-center">
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             <GameBadge tone="amber" className="rounded-full px-3 py-1 tracking-widest uppercase">
@@ -252,7 +252,7 @@ export function LobbyModal() {
               Edisi Jelajah Asia 3D
             </GameBadge>
           </div>
-          <h1 className="mt-2 bg-gradient-to-r from-yellow-300 via-orange-300 to-rose-400 bg-clip-text font-display text-4xl font-extrabold tracking-wide text-transparent drop-shadow-[0_3px_0_rgba(15,23,42,0.9)] sm:text-5xl">
+          <h1 className="mt-2 bg-gradient-to-r from-yellow-300 via-orange-300 to-rose-400 bg-clip-text font-display text-3xl font-extrabold tracking-wide text-transparent drop-shadow-[0_3px_0_rgba(15,23,42,0.9)] sm:text-5xl">
             POLYVILLE 3D
           </h1>
           <p className="mt-1 text-xs font-bold text-sky-200/90">

@@ -28,14 +28,14 @@ export function GameModal({
               onBackdropClick()
             }
           }}
-          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs`}
+          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-slate-950/60 p-2.5 backdrop-blur-xs sm:p-4`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.85, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 12 }}
             transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-            className={`w-full ${maxWidthClass}`}
+            className={`max-h-[92dvh] w-full overflow-y-auto ${maxWidthClass}`}
           >
             {children}
           </motion.div>

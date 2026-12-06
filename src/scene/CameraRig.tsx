@@ -23,17 +23,43 @@ function getForwardStepDir(tileId: number): [number, number] {
 
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null)
-  const { camera } = useThree()
+  const { camera, size } = useThree()
   const cameraMode = useGameStore((s) => s.cameraMode)
   const cameraResetNonce = useGameStore((s) => s.cameraResetNonce)
   const rentImpactId = useGameStore((s) => (s.rentImpact?.isHeavy ? s.rentImpact.id : 0))
+
+  const aspect = size.width / Math.max(1, size.height)
+  const isPortrait = aspect < 0.95
+  const portraitDistScale = isPortrait
+    ? Math.min(1.55, Math.max(1.12, 0.95 / Math.max(0.55, aspect)))
+    : 1
 
   const desiredCamRef = useRef(new THREE.Vector3().copy(ISO_POSITION))
   const desiredTargetRef = useRef(new THREE.Vector3().copy(ORIGIN_TARGET))
   const smoothForwardRef = useRef(new THREE.Vector2(-1, 0))
   const freeResettingRef = useRef(false)
+  const portraitInitAppliedRef = useRef(false)
   const shakeRef = useRef(0)
   const prevShakeOffsetRef = useRef(new THREE.Vector3())
+
+  useEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const targetFov = isPortrait
+        ? Math.round(Math.min(58, 42 + (1 - Math.max(0.42, aspect)) * 28))
+        : 42
+      if (Math.abs(camera.fov - targetFov) > 0.5) {
+        camera.fov = targetFov
+        camera.updateProjectionMatrix()
+      }
+    }
+    if (!portraitInitAppliedRef.current && cameraMode === 'free') {
+      portraitInitAppliedRef.current = true
+      if (isPortrait) {
+        camera.position.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+        controlsRef.current?.update()
+      }
+    }
+  }, [camera, aspect, isPortrait, portraitDistScale, cameraMode])
 
   useEffect(() => {
     if (rentImpactId > 0) {
@@ -75,7 +101,8 @@ export function CameraRig() {
 
     if (cameraMode === 'iso') {
       const k = Math.min(1, delta * 5.5)
-      camera.position.lerp(ISO_POSITION, k)
+      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+      camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(ORIGIN_TARGET, k)
       controls.update()
       applyShakeIfActive()
@@ -87,7 +114,7 @@ export function CameraRig() {
       const { players, currentPlayerIndex } = game
       if (isRollingDice) {
         desiredTargetRef.current.copy(DICE_TARGET)
-        desiredCamRef.current.copy(DICE_CAM_POS)
+        desiredCamRef.current.copy(DICE_CAM_POS).multiplyScalar(portraitDistScale)
       } else {
         const currentPlayer = players[currentPlayerIndex]
         if (currentPlayer) {
@@ -96,13 +123,13 @@ export function CameraRig() {
           const pull = isAnimating ? 0.5 : 0.25
           desiredTargetRef.current.set(wx * pull, 0.25, wz * pull)
           desiredCamRef.current.set(
-            wx * pull + (isAnimating ? 7.2 : 9.2),
-            isAnimating ? 9.8 : 11.8,
-            wz * pull + (isAnimating ? 8.2 : 10.2),
+            wx * pull + (isAnimating ? 7.2 : 9.2) * portraitDistScale,
+            (isAnimating ? 9.8 : 11.8) * portraitDistScale,
+            wz * pull + (isAnimating ? 8.2 : 10.2) * portraitDistScale,
           )
         } else {
           desiredTargetRef.current.copy(ORIGIN_TARGET)
-          desiredCamRef.current.copy(ISO_POSITION)
+          desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
         }
       }
 
@@ -160,10 +187,11 @@ export function CameraRig() {
     // Free Orbit mode
     if (freeResettingRef.current) {
       const k = Math.min(1, delta * 5.5)
-      camera.position.lerp(ISO_POSITION, k)
+      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+      camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(ORIGIN_TARGET, k)
       controls.update()
-      if (camera.position.distanceTo(ISO_POSITION) < 0.08) {
+      if (camera.position.distanceTo(desiredCamRef.current) < 0.08) {
         freeResettingRef.current = false
       }
     }
@@ -177,11 +205,12 @@ export function CameraRig() {
       enableDamping
       dampingFactor={0.07}
       minDistance={cameraMode === 'tpp' ? 2.2 : 7.5}
-      maxDistance={26}
+      maxDistance={isPortrait ? 38 : 28}
       maxPolarAngle={cameraMode === 'tpp' ? Math.PI / 2.1 : Math.PI / 2.25}
       minPolarAngle={0.25}
       enableRotate={cameraMode === 'free'}
       enablePan={cameraMode === 'free'}
+      touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
       onStart={() => {
         freeResettingRef.current = false
       }}

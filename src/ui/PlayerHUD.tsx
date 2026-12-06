@@ -30,11 +30,122 @@ export function PlayerHUD() {
   const compact = players.length > 4
 
   return (
-    <div
-      className={`pointer-events-none fixed top-3 left-3 z-20 sm:top-4 sm:left-4 ${
-        compact ? 'grid max-w-[390px] grid-cols-2 gap-1.5 sm:max-w-[430px] sm:gap-2' : 'flex flex-col gap-2.5'
-      }`}
-    >
+    <>
+      {/* Mobile Compact Horizontal Strip (< md) so 3D board & top/bottom controls never overlap */}
+      <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 md:hidden">
+        {players.map((player, index) => {
+          const isTurn = index === currentPlayerIndex && phase !== 'game_over'
+          const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
+          const popups = cashPopups.filter((p) => p.playerId === player.id)
+          const emote = playerEmotes[player.id]
+          const isInDebt =
+            phase === 'awaiting_debt_settlement' && pendingDebt?.playerId === player.id
+          const isCriticalCash = !player.bankrupt && (isInDebt || player.cash <= 150)
+          const isLowCash = !player.bankrupt && !isCriticalCash && player.cash <= 300
+
+          return (
+            <div key={`m-${player.id}`} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setWalletPlayerId(player.id)}
+                className="block cursor-pointer text-left active:scale-95"
+              >
+                <GamePanel
+                  glow={isTurn && !player.bankrupt ? 'gold' : 'none'}
+                  className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 ${
+                    player.bankrupt
+                      ? 'opacity-50 grayscale'
+                      : isTurn
+                        ? 'ring-2 ring-amber-300'
+                        : ''
+                  }`}
+                >
+                  <div
+                    className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/50 text-white shadow-inner"
+                    style={{ backgroundColor: player.color }}
+                  >
+                    <TokenIcon shape={player.token} className="h-4 w-4" />
+                    {isTurn && !player.bankrupt && (
+                      <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-amber-300 ring-2 ring-slate-950" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1">
+                      <span className="max-w-[68px] truncate font-display text-[11px] font-bold text-white">
+                        {player.name}
+                      </span>
+                      {playMode === 'online' && player.id === localPlayerId && (
+                        <span className="rounded bg-emerald-500/80 px-1 text-[8px] font-black text-white uppercase">
+                          Kamu
+                        </span>
+                      )}
+                      {player.inJail && !player.bankrupt && (
+                        <span className="text-[10px]" title="Penjara">
+                          🔒
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1">
+                      <span
+                        className={`rounded-md border px-1.5 py-0.2 font-display text-[11px] font-black ${
+                          player.bankrupt
+                            ? 'border-white/10 bg-slate-900/70 text-slate-400'
+                            : isCriticalCash
+                              ? 'border-rose-300 bg-rose-600 text-white'
+                              : isLowCash
+                                ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                                : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
+                        }`}
+                      >
+                        ${player.cash.toLocaleString()}
+                      </span>
+                      <span className="rounded bg-sky-500/20 px-1 text-[10px] font-extrabold text-sky-200">
+                        🏠{ownedTiles.length}
+                      </span>
+                      {(player.angelCards ?? 0) > 0 && (
+                        <span className="text-[10px]">😇{player.angelCards}</span>
+                      )}
+                    </div>
+                  </div>
+                </GamePanel>
+              </button>
+
+              {popups.length > 0 && (
+                <div className="pointer-events-none absolute top-full right-1 z-30 mt-0.5 flex flex-col items-end">
+                  {popups.slice(-1).map((pop) => (
+                    <span
+                      key={pop.id}
+                      className={`rounded-full border px-1.5 py-0.5 font-display text-[10px] font-black shadow ${
+                        pop.delta >= 0
+                          ? 'border-emerald-200 bg-emerald-500 text-white'
+                          : 'border-rose-200 bg-rose-600 text-white'
+                      }`}
+                    >
+                      {pop.delta >= 0 ? `+$${pop.delta}` : `-$${Math.abs(pop.delta)}`}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {emote && (
+                <div className="pointer-events-none absolute top-full left-0 z-30 mt-1 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-slate-900 bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-slate-900 shadow-xl">
+                  <span>{emote.text}</span>
+                  {emote.caption && (
+                    <span className="max-w-[110px] truncate text-[10px]">{emote.caption}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Desktop Full Side HUD (md+) */}
+      <div
+        className={`pointer-events-none fixed top-4 left-4 z-20 hidden md:flex ${
+          compact ? 'grid max-w-[430px] grid-cols-2 gap-2' : 'flex-col gap-2.5'
+        }`}
+      >
       {players.map((player, index) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
         const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
@@ -298,6 +409,7 @@ export function PlayerHUD() {
           </div>
         )
       })}
-    </div>
+      </div>
+    </>
   )
 }

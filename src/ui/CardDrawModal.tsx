@@ -287,7 +287,7 @@ export function CardDrawModal() {
                 setIsFlipped((v) => !v)
               }
             }}
-            className="group relative h-[410px] w-full cursor-pointer select-none [perspective:1200px]"
+            className="group relative h-[350px] w-full cursor-pointer select-none [perspective:1200px] sm:h-[410px]"
           >
             <motion.div
               initial={{ rotateY: 180, scale: 0.85 }}

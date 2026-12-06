@@ -447,7 +447,7 @@ export function TradeModal() {
 
     if (incomingMinimized && fromPlayer && toPlayer) {
       return (
-        <div className="pointer-events-auto fixed top-1/2 right-3 z-30 w-76 -translate-y-1/2 sm:right-5 sm:w-84">
+        <div className="pointer-events-auto fixed inset-x-2 bottom-28 z-30 w-auto sm:inset-x-auto sm:top-1/2 sm:right-5 sm:bottom-auto sm:w-84 sm:-translate-y-1/2">
           <GamePanel
             glow="gold"
             className="border-2 border-amber-300/80 p-3.5 text-white shadow-2xl"
@@ -617,7 +617,7 @@ export function TradeModal() {
 
     if (fromPlayer && toPlayer) {
       return (
-        <div className="pointer-events-none fixed top-20 left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2">
+        <div className="pointer-events-none fixed top-28 left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2 md:top-20">
           <GamePanel className="pointer-events-auto border-2 border-sky-400/60 p-3.5 text-white shadow-2xl">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-display text-xs font-extrabold text-sky-300 uppercase">

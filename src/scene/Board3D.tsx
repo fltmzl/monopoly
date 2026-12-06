@@ -932,6 +932,7 @@ const TileMesh = memo(function TileMesh({
         onSelect(tile.id)
       }}
       onPointerOver={(e) => {
+        if (e.pointerType !== 'mouse') return
         e.stopPropagation()
         setHovered(true)
         onHoverChange(tile.id)
