@@ -29,8 +29,15 @@ import {
   VolumeX,
   Wifi,
   X,
+  Zap,
 } from 'lucide-react'
-import { DEFAULT_GAME_CONFIG, getTileById } from '../engine'
+import {
+  DEFAULT_GAME_CONFIG,
+  canFreeUpgradeTile,
+  getActiveSkill,
+  getEffectiveJailBailCost,
+  getTileById,
+} from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
 
@@ -810,8 +817,41 @@ export function ActionDeck() {
     </GamePanel>
   )
 
+  const bailCost = currentPlayer
+    ? getEffectiveJailBailCost(game.config ?? DEFAULT_GAME_CONFIG, currentPlayer)
+    : (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
+
+  const activeSkillDef = currentPlayer ? getActiveSkill(currentPlayer.activeSkill) : null
+  const activeSkillCooldown = currentPlayer?.activeSkillCooldown ?? 0
+  const canUseActiveSkill = Boolean(
+    activeSkillDef &&
+      activeSkillCooldown === 0 &&
+      currentPlayer &&
+      (activeSkillDef.id === 'precision_roll'
+        ? !currentPlayer.inJail && currentPlayer.queuedRollTotal == null
+        : activeSkillDef.id === 'pickpocket'
+          ? game.players.some((p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0)
+          : activeSkillDef.id === 'freeze_rent'
+            ? Object.entries(game.owners).some(([tid, o]) => {
+                const owner = game.players.find((p) => p.id === o)
+                return Boolean(
+                  owner &&
+                    !owner.bankrupt &&
+                    o !== currentPlayer.id &&
+                    getTileById(Number(tid)).group,
+                )
+              })
+            : activeSkillDef.id === 'quick_upgrade'
+              ? Object.entries(game.owners).some(
+                  ([tidStr, o]) =>
+                    o === currentPlayer.id &&
+                    canFreeUpgradeTile(game, currentPlayer.id, Number(tidStr), true),
+                )
+              : true),
+  )
+
   const actionControls =
-    game.phase === 'game_over' ? null : !isHumanTurn ? (
+    game.phase === 'game_over' || game.phase === 'choosing_skills' ? null : !isHumanTurn ? (
       <GamePanel className="flex items-center justify-center gap-2 rounded-2xl border-sky-400/50 px-4 py-2.5 font-display text-xs font-bold text-sky-200 sm:px-5 sm:py-3 sm:text-sm">
         {currentPlayer?.isBot ? (
           <Bot className="h-4 w-4 shrink-0 animate-bounce text-sky-400 sm:h-5 sm:w-5" />
@@ -864,16 +904,45 @@ export function ActionDeck() {
           <GameButton
             size="md"
             variant="blue"
-            disabled={
-              isAnimating ||
-              currentPlayer.cash < (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
-            }
+            disabled={isAnimating || currentPlayer.cash < bailCost}
             onClick={() => dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })}
             className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
           >
             <LockOpen className="h-4 w-4 sm:h-5 sm:w-5" />
-            DENDA ${game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost}
+            DENDA ${bailCost}
           </GameButton>
+        )}
+        {activeSkillDef && (
+          <GameButton
+            size="md"
+            variant={canUseActiveSkill ? 'gold' : 'slate'}
+            disabled={isAnimating || !canUseActiveSkill}
+            title={
+              activeSkillCooldown > 0
+                ? `${activeSkillDef.name} (Cooldown ${activeSkillCooldown} giliran)`
+                : activeSkillDef.description
+            }
+            onClick={() =>
+              void dispatchAction({ type: 'ACTIVATE_ACTIVE_SKILL', playerId: currentPlayer.id })
+            }
+            className="min-h-[44px] sm:px-4 sm:py-3 sm:text-sm"
+          >
+            <Zap className="h-4 w-4 sm:h-5 sm:w-5" />
+            <span>
+              {activeSkillDef.emoji} {activeSkillDef.name}
+              {activeSkillCooldown > 0 ? ` (${activeSkillCooldown}t)` : ''}
+            </span>
+          </GameButton>
+        )}
+        {currentPlayer.queuedRollTotal != null && (
+          <GameBadge tone="sky" className="px-2.5 py-1 text-xs">
+            🎯 Dadu Presisi: {currentPlayer.queuedRollTotal}
+          </GameBadge>
+        )}
+        {currentPlayer.rentImmunity && (
+          <GameBadge tone="emerald" className="px-2.5 py-1 text-xs">
+            🕊️ Kebal Sewa
+          </GameBadge>
         )}
         <div className="min-w-[160px] flex-1 sm:flex-initial">
           <ChargeRollButton

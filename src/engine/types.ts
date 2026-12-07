@@ -65,6 +65,26 @@ export interface HiddenTrap {
   kind: HiddenTrapKind
 }
 
+export type PassiveSkillId =
+  | 'land_broker'
+  | 'master_builder'
+  | 'rent_tycoon'
+  | 'thick_shield'
+  | 'tax_evader'
+  | 'passport_vip'
+  | 'lucky_double'
+  | 'sabotage_ward'
+
+export type ActiveSkillId =
+  | 'precision_roll'
+  | 'instant_cash'
+  | 'rent_immunity'
+  | 'turbo_boost'
+  | 'pickpocket'
+  | 'deploy_trap'
+  | 'freeze_rent'
+  | 'quick_upgrade'
+
 export type CardEffect =
   | { kind: 'cash'; delta: number }
   | { kind: 'collect_from_all'; amountPerPlayer: number }
@@ -137,10 +157,16 @@ export interface Player {
   heldAngelCards?: HeldDeckCard[]
   heldBuildDiscountCards?: HeldDeckCard[]
   heldTakeoverShieldCards?: HeldDeckCard[]
+  passiveSkill?: PassiveSkillId | null
+  activeSkill?: ActiveSkillId | null
+  activeSkillCooldown?: number
+  rentImmunity?: boolean
+  queuedRollTotal?: number | null
   bankrupt: boolean
 }
 
 export type TurnPhase =
+  | 'choosing_skills'
   | 'determining_order'
   | 'awaiting_roll'
   | 'awaiting_decision'
@@ -184,6 +210,8 @@ export type CardTargetKind =
   | 'deport_opponent'
   | 'risk_choice'
   | 'place_trap'
+  | 'precision_roll'
+  | 'pickpocket'
 
 export interface PendingCardAction {
   kind: CardTargetKind
@@ -197,6 +225,7 @@ export interface PendingCardAction {
   riskWinCash?: number
   riskLoseCash?: number
   riskMinRoll?: number
+  requireFullGroupEven?: boolean
 }
 
 export interface PendingDebt {
@@ -264,6 +293,7 @@ export interface GameConfig {
   firstRoundSafe: boolean
   rollForOrder: boolean
   countryBuyFirst: boolean
+  skillsEnabled?: boolean
 }
 
 export interface GameState {
@@ -288,6 +318,7 @@ export interface GameState {
   pendingCardAction: PendingCardAction | null
   pendingDrawnCard: PendingDrawnCard | null
   rentBoostByPlayer: Record<string, boolean>
+  skillRentBoostByPlayer?: Record<string, boolean>
   embargoedGroups?: Partial<Record<ColorGroup, string>>
   reverseRentCasterId?: string | null
   hiddenTraps?: HiddenTrap[]
@@ -302,6 +333,16 @@ export interface GameState {
 }
 
 export type GameAction =
+  | {
+      type: 'SELECT_PLAYER_SKILLS'
+      playerId: string
+      passiveSkill: PassiveSkillId
+      activeSkill: ActiveSkillId
+    }
+  | {
+      type: 'ACTIVATE_ACTIVE_SKILL'
+      playerId: string
+    }
   | {
       type: 'ROLL_DICE'
       playerId: string
@@ -444,6 +485,7 @@ export type GameAction =
       choiceOption?: 'safe' | 'risk'
       forcedRiskRoll?: number
       trapKind?: HiddenTrapKind
+      targetRollTotal?: number
     }
   | {
       type: 'SKIP_CARD_ACTION'
@@ -771,6 +813,16 @@ export type GameEvent =
       type: 'ORDER_DETERMINED'
       winnerId: string
       highestTotal: number
+    }
+  | {
+      type: 'SKILLS_DRAFT_COMPLETED'
+      nextPhase: 'determining_order' | 'awaiting_roll'
+    }
+  | {
+      type: 'ACTIVE_SKILL_USED'
+      playerId: string
+      skillId: ActiveSkillId
+      summary: string
     }
 
 export interface ReducerResult {

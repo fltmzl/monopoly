@@ -194,6 +194,28 @@ function pickBannerFromEvents(
     }
   }
 
+  const activeSkillUsed = events.find((e) => e.type === 'ACTIVE_SKILL_USED')
+  if (activeSkillUsed) {
+    const p = state.players.find((pl) => pl.id === activeSkillUsed.playerId)
+    return {
+      title: `⚡ SKILL AKTIF: ${p?.name ?? 'Pemain'}`,
+      subtitle: activeSkillUsed.summary,
+      tone: 'blue',
+    }
+  }
+
+  const skillsDraftDone = events.find((e) => e.type === 'SKILLS_DRAFT_COMPLETED')
+  if (skillsDraftDone) {
+    return {
+      title: '⚔️ SEMUA SKILL SIAP!',
+      subtitle:
+        skillsDraftDone.nextPhase === 'determining_order'
+          ? 'Adu dadu penentu urutan giliran dimulai!'
+          : 'Pertandingan dimulai — lempar dadu!',
+      tone: 'gold',
+    }
+  }
+
   const trapTriggered = events.find((e) => e.type === 'TRAP_TRIGGERED')
   if (trapTriggered) {
     const victim = state.players.find((pl) => pl.id === trapTriggered.victimId)
@@ -1069,6 +1091,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       events.some(
         (e) =>
           e.type === 'ORDER_DETERMINED' ||
+          e.type === 'SKILLS_DRAFT_COMPLETED' ||
+          e.type === 'ACTIVE_SKILL_USED' ||
           e.type === 'ANGEL_CARD_USED' ||
           e.type === 'RENT_BOOST_ACTIVATED' ||
           e.type === 'REVERSE_RENT_ACTIVATED' ||

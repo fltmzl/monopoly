@@ -6,6 +6,7 @@ import {
   COLOR_GROUP_HEX,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
+  getEffectivePropertyBuyPrice,
   getTileById,
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
@@ -36,7 +37,7 @@ export function BuyPropertyModal() {
 
   const tile =
     game.pendingPropertyTileId !== null ? getTileById(game.pendingPropertyTileId) : null
-  const price = tile?.price ?? 0
+  const price = tile ? getEffectivePropertyBuyPrice(tile, currentPlayer) : 0
   const remainingCash = currentPlayer ? currentPlayer.cash - price : 0
   const isLowRemaining = remainingCash < 150
 
@@ -207,6 +208,7 @@ export function TileInspector() {
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
+  const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
@@ -242,6 +244,9 @@ export function TileInspector() {
           houses,
           mortgaged,
           rentBoostByPlayer,
+          undefined,
+          owner?.passiveSkill,
+          skillRentBoostByPlayer,
         )
       : tile?.baseRent
 
@@ -310,6 +315,9 @@ export function TileInspector() {
                                     houses,
                                     mortgaged,
                                     rentBoostByPlayer,
+                                    undefined,
+                                    hoveredOwner?.passiveSkill,
+                                    skillRentBoostByPlayer,
                                   )
                                 : hoveredTile.baseRent
                             }`}

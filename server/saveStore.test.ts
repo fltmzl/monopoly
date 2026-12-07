@@ -23,7 +23,12 @@ describe('Server SaveStore & Session Resume Persistence', () => {
     try {
       const store = createSaveStore(dir)
       const initial = createInitialGameState(TEST_PLAYERS, {
-        config: { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: false },
+        config: {
+          rollForOrder: false,
+          firstRoundSafe: false,
+          countryBuyFirst: false,
+          skillsEnabled: false,
+        },
       })
       const moved = gameReducer(initial, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
       const bought = gameReducer(moved.state, { type: 'BUY_PROPERTY', playerId: 'p1', tileId: 3 })

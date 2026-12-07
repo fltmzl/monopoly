@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Bot, Flame, User } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
+import { BOARD_TILES, COLOR_GROUP_HEX, getActiveSkill, getPassiveSkill } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameBadge, GamePanel, TokenIcon } from './components'
@@ -18,6 +18,7 @@ export function PlayerHUD() {
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
+  const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
   const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
@@ -351,6 +352,13 @@ export function PlayerHUD() {
                         2× Sewa
                       </GameBadge>
                     )}
+                    {!rentBoostByPlayer[player.id] &&
+                      skillRentBoostByPlayer[player.id] &&
+                      !player.bankrupt && (
+                        <GameBadge tone="gold" className="rounded-lg px-1.5 text-[10px] uppercase">
+                          1.5× Sewa
+                        </GameBadge>
+                      )}
                     {isTurn && bonusRolls > 0 && !player.bankrupt && (
                       <GameBadge tone="sky" className="rounded-lg px-1.5 text-[10px] uppercase">
                         +{bonusRolls} Giliran
@@ -359,6 +367,24 @@ export function PlayerHUD() {
                     {reverseRentCasterId === player.id && !player.bankrupt && (
                       <GameBadge tone="amber" className="rounded-lg px-1.5 text-[10px] uppercase">
                         🔁 Sewa Terbalik
+                      </GameBadge>
+                    )}
+                    {player.rentImmunity && !player.bankrupt && (
+                      <GameBadge tone="emerald" className="rounded-lg px-1.5 text-[10px] uppercase">
+                        🕊️ Kebal
+                      </GameBadge>
+                    )}
+                    {(player.passiveSkill || player.activeSkill) && !player.bankrupt && (
+                      <GameBadge
+                        tone="dark"
+                        className="rounded-lg px-1.5 text-[10px]"
+                        title={`Pasif: ${getPassiveSkill(player.passiveSkill)?.name ?? '-'} | Aktif: ${getActiveSkill(player.activeSkill)?.name ?? '-'}${(player.activeSkillCooldown ?? 0) > 0 ? ` (CD ${player.activeSkillCooldown}t)` : ' (Siap)'}`}
+                      >
+                        {getPassiveSkill(player.passiveSkill)?.emoji ?? ''}
+                        {getActiveSkill(player.activeSkill)?.emoji ?? ''}
+                        {(player.activeSkillCooldown ?? 0) > 0
+                          ? ` ${player.activeSkillCooldown}t`
+                          : ''}
                       </GameBadge>
                     )}
                     {ownedTiles.some((t) => Boolean(t.group && embargoedGroups[t.group])) &&

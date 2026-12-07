@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronUp, Dices, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { DEFAULT_GAME_CONFIG, type GameConfig } from '../../engine'
 import { GamePillButton } from './GamePillButton'
 
@@ -118,9 +118,52 @@ export function MatchConfigPanel({
   const [expanded, setExpanded] = useState(false)
 
   const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
+  const isSkillsOn = Boolean(config.skillsEnabled)
 
   return (
-    <div className="rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
+    <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
+      {/* Always-visible 1-click Skill Mode Selector */}
+      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-200 uppercase">
+            Mode Skill Pemain
+          </span>
+          {readOnly && (
+            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+              Diatur Host
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange({ skillsEnabled: true })}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+              isSkillsOn
+                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span>Pakai Skill (8+8)</span>
+          </button>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange({ skillsEnabled: false })}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+              !isSkillsOn
+                ? 'border-sky-300 bg-sky-500/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <Dices className="h-3.5 w-3.5 text-sky-300" />
+            <span>Tanpa Skill (Klasik)</span>
+          </button>
+        </div>
+      </div>
+
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
@@ -143,6 +186,7 @@ export function MatchConfigPanel({
             {config.rollForOrder ? ' • Undi Urutan' : ''}
             {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
+            {isSkillsOn ? ' • Mode Skill' : ' • Tanpa Skill'}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>
         </div>
@@ -232,6 +276,14 @@ export function MatchConfigPanel({
             checked={config.countryBuyFirst}
             disabled={readOnly}
             onChange={(countryBuyFirst) => onChange({ countryBuyFirst })}
+          />
+
+          <ToggleRuleRow
+            label="Skill Pemain (8 Pasif + 8 Aktif)"
+            description="Setiap pemain memilih 1 Skill Pasif & 1 Skill Aktif sebelum adu dadu urutan dimulai"
+            checked={Boolean(config.skillsEnabled)}
+            disabled={readOnly}
+            onChange={(skillsEnabled) => onChange({ skillsEnabled })}
           />
 
           {!readOnly && (

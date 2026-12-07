@@ -1,11 +1,15 @@
 import { BOARD_SIZE, BOARD_TILES, JAIL_TILE_ID, getTileById, isOwnableTile } from './boardData'
+import { ACTIVE_SKILLS, PASSIVE_SKILLS } from './skills'
 import {
   AUCTION_MIN_STEP,
   calculateMaxLiquidationCash,
   canBuildHouse,
+  canFreeUpgradeTile,
   canMortgageProperty,
   canSellHouse,
   canUnmortgageProperty,
+  getEffectiveJailBailCost,
+  getEffectivePropertyBuyPrice,
   ownsFullColorGroup,
 } from './reducer'
 import type {
@@ -105,6 +109,23 @@ function shouldBotAcceptAmnesty(state: GameState, amnesty: AmnestyOffer, botId: 
 export function decideBotAction(state: GameState): GameAction | null {
   if (state.phase === 'game_over') return null
 
+  // 0. Simultaneous pre-order skill selection for any Bot not yet locked in
+  if (state.phase === 'choosing_skills') {
+    const unpickedBot = state.players.find(
+      (p) => !p.bankrupt && p.isBot && (!p.passiveSkill || !p.activeSkill),
+    )
+    if (!unpickedBot) return null
+    const botIdx = Math.max(0, state.players.findIndex((p) => p.id === unpickedBot.id))
+    const passiveSkill = PASSIVE_SKILLS[(botIdx * 3 + 1) % PASSIVE_SKILLS.length].id
+    const activeSkill = ACTIVE_SKILLS[(botIdx * 5 + 2) % ACTIVE_SKILLS.length].id
+    return {
+      type: 'SELECT_PLAYER_SKILLS',
+      playerId: unpickedBot.id,
+      passiveSkill,
+      activeSkill,
+    }
+  }
+
   // 1. Evaluate incoming Trade proposal addressed to a Bot
   if (state.pendingTrade) {
     const recipient = state.players.find((p) => p.id === state.pendingTrade!.toPlayerId)
@@ -164,11 +185,59 @@ export function decideBotAction(state: GameState): GameAction | null {
       if (currentPlayer.jailCards > 0) {
         return { type: 'USE_JAIL_CARD', playerId: currentPlayer.id }
       }
-      const bailCost = state.config.jailBailCost
+      const bailCost = getEffectiveJailBailCost(state.config, currentPlayer)
       if (currentPlayer.cash >= bailCost + 200) {
         return { type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id }
       }
     }
+
+    // Activate ready Active Skill before rolling when advantageous
+    if (currentPlayer.activeSkill && (currentPlayer.activeSkillCooldown ?? 0) === 0) {
+      const sk = currentPlayer.activeSkill
+      const oppHasCash = state.players.some(
+        (p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash >= 300,
+      )
+      const hasHouseOnBoard = Object.entries(state.owners).some(
+        ([tidStr, ownerId]) =>
+          ownerId === currentPlayer.id && (state.houses[Number(tidStr)] ?? 0) >= 1,
+      )
+      const oppHasHouseAhead =
+        !currentPlayer.inJail &&
+        Array.from({ length: 11 }, (_, idx) => (currentPlayer.position + idx + 2) % BOARD_SIZE).some(
+          (tid) => {
+            const oId = state.owners[tid]
+            return Boolean(
+              oId &&
+                oId !== currentPlayer.id &&
+                !state.mortgaged[tid] &&
+                (state.houses[tid] ?? 0) >= 1,
+            )
+          },
+        )
+      const canUpgradeAny = Object.entries(state.owners).some(
+        ([tidStr, oId]) =>
+          oId === currentPlayer.id && canFreeUpgradeTile(state, currentPlayer.id, Number(tidStr), true),
+      )
+      const activeOppIds = new Set(
+        state.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id).map((p) => p.id),
+      )
+      const oppHasGroup = Object.entries(state.owners).some(
+        ([tidStr, oId]) => activeOppIds.has(oId) && Boolean(getTileById(Number(tidStr)).group),
+      )
+      const shouldUse =
+        (sk === 'instant_cash' && currentPlayer.cash <= 650) ||
+        (sk === 'rent_immunity' && oppHasHouseAhead) ||
+        (sk === 'turbo_boost' && hasHouseOnBoard) ||
+        (sk === 'pickpocket' && oppHasCash) ||
+        sk === 'deploy_trap' ||
+        (sk === 'freeze_rent' && oppHasGroup) ||
+        (sk === 'quick_upgrade' && canUpgradeAny) ||
+        (sk === 'precision_roll' && !currentPlayer.inJail && currentPlayer.queuedRollTotal == null)
+      if (shouldUse) {
+        return { type: 'ACTIVATE_ACTIVE_SKILL', playerId: currentPlayer.id }
+      }
+    }
+
     return { type: 'ROLL_DICE', playerId: currentPlayer.id }
   }
 
@@ -176,7 +245,7 @@ export function decideBotAction(state: GameState): GameAction | null {
   if (state.phase === 'awaiting_decision' && state.pendingPropertyTileId !== null) {
     const tileId = state.pendingPropertyTileId
     const tile = getTileById(tileId)
-    const price = tile.price ?? 0
+    const price = getEffectivePropertyBuyPrice(tile, currentPlayer)
 
     if (currentPlayer.cash < price) {
       return { type: 'SKIP_PROPERTY', playerId: currentPlayer.id, tileId }
@@ -333,15 +402,11 @@ export function decideBotAction(state: GameState): GameAction | null {
     }
 
     if (kind === 'free_upgrade') {
+      const requireEven = Boolean(state.pendingCardAction?.requireFullGroupEven)
       let bestTileId: number | null = null
       let bestScore = -1
       for (const tile of BOARD_TILES) {
-        if (
-          state.owners[tile.id] === currentPlayer.id &&
-          tile.type === 'property' &&
-          !state.mortgaged[tile.id] &&
-          (state.houses[tile.id] ?? 0) < 5
-        ) {
+        if (canFreeUpgradeTile(state, currentPlayer.id, tile.id, requireEven)) {
           const score = (tile.baseRent ?? 10) * 10 + (state.houses[tile.id] ?? 0) * 50
           if (score > bestScore) {
             bestScore = score
@@ -497,6 +562,48 @@ export function decideBotAction(state: GameState): GameAction | null {
         playerId: currentPlayer.id,
         targetTileId: bestTileId,
       }
+    }
+
+    if (kind === 'precision_roll') {
+      let bestStep = 7
+      let bestScore = -1000
+      for (let step = 2; step <= 12; step += 1) {
+        const tid = (currentPlayer.position + step) % BOARD_SIZE
+        const t = getTileById(tid)
+        const ownerId = state.owners[tid]
+        let score = 0
+        if (tid === 30) score -= 500
+        else if (isOwnableTile(t) && !ownerId && currentPlayer.cash >= getEffectivePropertyBuyPrice(t, currentPlayer)) {
+          score += estimateTileStrategicValue(state, tid, currentPlayer.id)
+        } else if (ownerId && ownerId !== currentPlayer.id && !state.mortgaged[tid]) {
+          score -= 100 + (state.houses[tid] ?? 0) * 150
+        } else if (t.type === 'free_parking' && state.freeParkingPot > 100) {
+          score += state.freeParkingPot
+        }
+        if (score > bestScore) {
+          bestScore = score
+          bestStep = step
+        }
+      }
+      return {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: currentPlayer.id,
+        targetRollTotal: bestStep,
+      }
+    }
+
+    if (kind === 'pickpocket') {
+      const opps = state.players
+        .filter((p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0)
+        .sort((a, b) => b.cash - a.cash)
+      if (opps.length > 0) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetPlayerId: opps[0].id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
     }
 
     if (kind === 'risk_choice') {

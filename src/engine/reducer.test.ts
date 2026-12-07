@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ACTIVE_SKILLS,
   CHANCE_CARDS,
   COMMUNITY_CHEST_CARDS,
   GO_SALARY,
+  PASSIVE_SKILLS,
   PLAYER_COLORS,
   STARTING_CASH,
   calculateTileRent,
@@ -18,7 +20,12 @@ const PLAYERS: PlayerSetupConfig[] = [
   { id: 'p2', name: 'Bot Alpha', isBot: true, color: '#3b82f6', token: 'rocket' },
 ]
 
-const CLASSIC_CONFIG = { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: false }
+const CLASSIC_CONFIG = {
+  rollForOrder: false,
+  firstRoundSafe: false,
+  countryBuyFirst: false,
+  skillsEnabled: false,
+}
 
 describe('Monopoly Fase 1 Engine', () => {
   it('initializes players with $1500 at position 0', () => {
@@ -120,7 +127,7 @@ describe('Monopoly Fase 1 Engine', () => {
     const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
-      owners: { 39: 'p2' }, // Marina Bay Sands owned by Bot Alpha ($70 base rent)
+      owners: { 39: 'p2' }, // Marina Bay Sands owned by Bot Alpha ($50 base rent)
       players: initial.players.map((p) =>
         p.id === 'p1' ? { ...p, position: 35, cash: 40 } : p,
       ),
@@ -134,7 +141,7 @@ describe('Monopoly Fase 1 Engine', () => {
 
     expect(res.state.phase).toBe('awaiting_debt_settlement')
     expect(res.state.pendingDebt?.playerId).toBe('p1')
-    expect(res.state.pendingDebt?.amount).toBe(70)
+    expect(res.state.pendingDebt?.amount).toBe(50)
     expect(res.state.pendingDebt?.creditorId).toBe('p2')
     expect(res.state.players[0].bankrupt).toBe(false)
     expect(res.events.some((e) => e.type === 'DEBT_INCURRED')).toBe(true)
@@ -242,12 +249,12 @@ describe('Monopoly Fase 1 Engine', () => {
     const tile1 = getTileById(1)
     const owners = { 1: 'p1' }
 
-    expect(calculateTileRent(tile1, owners, 7, {})).toBe(7)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 1 })).toBe(30)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 2 })).toBe(85)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(200)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(320)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(440)
+    expect(calculateTileRent(tile1, owners, 7, {})).toBe(2)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 1 })).toBe(10)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 2 })).toBe(30)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(90)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(160)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(250)
     expect(calculateTileRent(tile1, owners, 7, { 1: 5 }, { 1: true })).toBe(0)
 
     // Balanced Railroad ($35/$75/$150/$300) and Utility (10x/20x dice) rents
@@ -417,6 +424,7 @@ describe('Monopoly Fase 1 Engine', () => {
         rollForOrder: false,
         firstRoundSafe: false,
         countryBuyFirst: false,
+        skillsEnabled: false,
       },
     })
     expect(initial.players[0].cash).toBe(2500)
@@ -505,7 +513,7 @@ describe('Monopoly Fase 1 Engine', () => {
       { id: 'p3', name: 'Cara', isBot: true, color: '#22c55e', token: 'gem' },
     ]
     const initial = createInitialGameState(threePlayers, {
-      config: { rollForOrder: true, firstRoundSafe: true },
+      config: { rollForOrder: true, firstRoundSafe: true, skillsEnabled: false },
     })
     expect(initial.phase).toBe('determining_order')
     expect(initial.orderRoll?.round).toBe(1)
@@ -545,6 +553,7 @@ describe('Monopoly Fase 1 Engine', () => {
         firstRoundSafe: true,
         freeParkingJackpot: true,
         countryBuyFirst: false,
+        skillsEnabled: false,
       },
     })
     expect(initial.players[0].laps).toBe(0)
@@ -647,7 +656,12 @@ describe('Monopoly Fase 1 Engine', () => {
   it('enforces countryBuyFirst rule: hub country must be owned before complexes can be bought by anyone', () => {
     const initial = createInitialGameState(PLAYERS, {
       shuffleDecks: false,
-      config: { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: true },
+      config: {
+        rollForOrder: false,
+        firstRoundSafe: false,
+        countryBuyFirst: true,
+        skillsEnabled: false,
+      },
     })
 
     // 1. p1 lands on #3 Teluk Ha Long while #1 Negara Vietnam is unowned -> locked!
@@ -770,20 +784,20 @@ describe('Monopoly Fase 1 Engine', () => {
       ),
     }
 
-    // Lands on tile 39 ($70 rent) with $40 cash -> enters awaiting_debt_settlement
+    // Lands on tile 39 ($50 rent) with $40 cash -> enters awaiting_debt_settlement
     const debtRes = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
     expect(debtRes.state.phase).toBe('awaiting_debt_settlement')
-    expect(debtRes.state.pendingDebt?.amount).toBe(70)
+    expect(debtRes.state.pendingDebt?.amount).toBe(50)
 
     // Cannot end turn or build before paying debt
     const blockedEndTurn = gameReducer(debtRes.state, { type: 'END_TURN', playerId: 'p1' })
     expect(blockedEndTurn.events).toHaveLength(0)
 
-    // Sell house on tile 1 (+$25 -> $65 cash), still short ($5)
+    // Sell house on tile 1 (+$25 -> $65 cash)
     const soldHouse = gameReducer(debtRes.state, {
       type: 'SELL_HOUSE',
       playerId: 'p1',
@@ -808,15 +822,15 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(accepted.state.players[0].cash).toBe(115)
     expect(accepted.state.phase).toBe('awaiting_debt_settlement')
 
-    // Now pay debt ($70) and survive!
+    // Now pay debt ($50) and survive!
     const paid = gameReducer(accepted.state, { type: 'PAY_DEBT', playerId: 'p1' })
     expect(paid.state.phase).toBe('awaiting_end_turn')
     expect(paid.state.pendingDebt).toBeNull()
     expect(paid.state.players[0].bankrupt).toBe(false)
-    expect(paid.state.players[0].cash).toBe(115 - 70)
+    expect(paid.state.players[0].cash).toBe(115 - 50)
     expect(paid.state.owners[1]).toBe('p1')
     expect(paid.state.owners[3]).toBe('p1')
-    expect(paid.state.players[1].cash).toBe(STARTING_CASH - 50 + 70)
+    expect(paid.state.players[1].cash).toBe(STARTING_CASH - 50 + 50)
   })
 
   it('bot AI liquidates unmortgaged property to pay debt or declares bankrupt when insolvent', () => {
@@ -899,13 +913,13 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(emptyLandPaid.state.phase).toBe('awaiting_end_turn')
     expect(emptyLandPaid.state.pendingRent).toBeNull()
     expect(emptyLandPaid.state.players[0].angelCards).toBe(1)
-    expect(emptyLandPaid.state.players[0].cash).toBe(nearRent.players[0].cash - 70)
+    expect(emptyLandPaid.state.players[0].cash).toBe(nearRent.players[0].cash - 50)
 
-    // 2. Landing on empty land (#39, rent $70) when cash is NOT enough ($50 < $70) -> prompts Angel card
+    // 2. Landing on empty land (#39, rent $50) when cash is NOT enough ($30 < $50) -> prompts Angel card
     const lowCashState = {
       ...end2.state,
       players: end2.state.players.map((p) =>
-        p.id === 'p1' ? { ...p, position: 35, cash: 50 } : p,
+        p.id === 'p1' ? { ...p, position: 35, cash: 30 } : p,
       ),
     }
     const lowCashPrompt = gameReducer(lowCashState, {
@@ -914,9 +928,9 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 3],
     })
     expect(lowCashPrompt.state.phase).toBe('awaiting_rent_decision')
-    expect(lowCashPrompt.state.pendingRent?.amount).toBe(70)
+    expect(lowCashPrompt.state.pendingRent?.amount).toBe(50)
 
-    // 3. Landing on built property (#39 with 1 house, rent $380) even with plenty of cash -> prompts Angel card and USE_ANGEL_CARD blocks rent
+    // 3. Landing on built property (#39 with 1 house, rent $200) even with plenty of cash -> prompts Angel card and USE_ANGEL_CARD blocks rent
     const builtRent = {
       ...end2.state,
       houses: { 39: 1 },
@@ -928,7 +942,7 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 3],
     })
     expect(landedRent.state.phase).toBe('awaiting_rent_decision')
-    expect(landedRent.state.pendingRent?.amount).toBe(380)
+    expect(landedRent.state.pendingRent?.amount).toBe(200)
 
     const shielded = gameReducer(landedRent.state, {
       type: 'USE_ANGEL_CARD',
@@ -998,13 +1012,13 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(drewFestival.state.rentBoostByPlayer.p1).toBe(true)
     const endP1 = gameReducer(drewFestival.state, { type: 'END_TURN', playerId: 'p1' })
 
-    // p2 lands on p1's #39 -> pays 2x base rent ($70 * 2 = $140)
+    // p2 lands on p1's #39 -> pays 2x base rent ($50 * 2 = $100)
     const p2Rent = gameReducer(endP1.state, {
       type: 'ROLL_DICE',
       playerId: 'p2',
       forcedDice: [1, 3],
     })
-    expect(p2Rent.state.players[1].cash).toBe(STARTING_CASH - 140)
+    expect(p2Rent.state.players[1].cash).toBe(STARTING_CASH - 100)
 
     // Ending p2's turn returns to p1 and clears p1's rentBoost
     const endP2 = gameReducer(p2Rent.state, { type: 'END_TURN', playerId: 'p2' })
@@ -1557,7 +1571,7 @@ describe('Monopoly Fase 1 Engine', () => {
     const setup: GameState = {
       ...base,
       owners: { 37: 'p1', 39: 'p1' },
-      houses: { 39: 1 }, // rent at #39 with 1 house = $420
+      houses: { 39: 1 }, // rent at #39 with 1 house = $200
       chanceOrder: [idxReverse],
       chanceCursor: 0,
       players: base.players.map((p) =>
@@ -1576,11 +1590,11 @@ describe('Monopoly Fase 1 Engine', () => {
     const end1 = gameReducer(app1.state, { type: 'END_TURN', playerId: 'p1' })
     expect(end1.state.reverseRentCasterId).toBe('p1')
 
-    // p2 rolls 5 from 34 -> lands on #39 (owned by p1, rent $380): p1 pays p2!
+    // p2 rolls 5 from 34 -> lands on #39 (owned by p1, rent $200): p1 pays p2!
     const roll2 = gameReducer(end1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [2, 3] })
     expect(roll2.state.phase).toBe('awaiting_end_turn')
-    expect(roll2.state.players[0].cash).toBe(120) // p1 paid $380
-    expect(roll2.state.players[1].cash).toBe(480) // p2 received $380
+    expect(roll2.state.players[0].cash).toBe(300) // p1 paid $200
+    expect(roll2.state.players[1].cash).toBe(300) // p2 received $200
 
     // Ending p2's turn returns to caster p1 -> reverseRentCasterId clears
     const end2 = gameReducer(roll2.state, { type: 'END_TURN', playerId: 'p2' })
@@ -1649,7 +1663,7 @@ describe('Monopoly Fase 1 Engine', () => {
       true,
     )
 
-    // 2) teleport_owner bounces p2 onto p1's highest-rent property (#39) and charges rent ($380)
+    // 2) teleport_owner bounces p2 onto p1's highest-rent property (#39) and charges rent ($200)
     const stateTeleport: GameState = {
       ...hitCashBomb.state,
       currentPlayerIndex: 1,
@@ -1665,8 +1679,8 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [2, 4],
     })
     expect(hitTeleport.state.players[1].position).toBe(39)
-    expect(hitTeleport.state.players[1].cash).toBe(420) // paid $380 rent at #39
-    expect(hitTeleport.state.players[0].cash).toBe(1130)
+    expect(hitTeleport.state.players[1].cash).toBe(600) // paid $200 rent at #39
+    expect(hitTeleport.state.players[0].cash).toBe(950)
 
     // 3) steal_card steals p2's held Angel card to p1
     const stateSteal: GameState = {
@@ -1730,5 +1744,308 @@ describe('Monopoly Fase 1 Engine', () => {
       expect(botTrapAction.targetTileId).toBeDefined()
       expect(botTrapAction.trapKind).toBeDefined()
     }
+  })
+
+  it('drafts 8 passive + 8 active skills simultaneously before turn-order roll and supports Bot AI', () => {
+    expect(PASSIVE_SKILLS).toHaveLength(8)
+    expect(ACTIVE_SKILLS).toHaveLength(8)
+
+    const initial = createInitialGameState(PLAYERS, {
+      config: { rollForOrder: true, skillsEnabled: true, firstRoundSafe: true },
+    })
+    expect(initial.phase).toBe('choosing_skills')
+
+    // Bot p2 selects skills automatically via decideBotAction
+    const botAct = decideBotAction(initial)
+    expect(botAct?.type).toBe('SELECT_PLAYER_SKILLS')
+    const afterBot = gameReducer(initial, botAct!)
+    expect(afterBot.state.phase).toBe('choosing_skills')
+    expect(afterBot.state.players[1].passiveSkill).toBeTruthy()
+    expect(afterBot.state.players[1].activeSkill).toBeTruthy()
+
+    // Human p1 picks Pengawal Aset (sabotage_ward) + Dadu Presisi (precision_roll) -> enters determining_order
+    const afterHuman = gameReducer(afterBot.state, {
+      type: 'SELECT_PLAYER_SKILLS',
+      playerId: 'p1',
+      passiveSkill: 'sabotage_ward',
+      activeSkill: 'precision_roll',
+    })
+    expect(afterHuman.state.phase).toBe('determining_order')
+    expect(afterHuman.state.players[0].cash).toBe(STARTING_CASH + 200)
+    expect(afterHuman.state.players[0].takeoverShieldCards).toBe(1)
+    expect(afterHuman.events.some((e) => e.type === 'SKILLS_DRAFT_COMPLETED')).toBe(true)
+  })
+
+  it('executes passive skills, active skills, and cooldown decrements accurately', () => {
+    const base = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+
+    // 1) Passive: land_broker (-10% buy), master_builder (-15% build), passport_vip (+$75 GO), lucky_double (+$100)
+    const buyDiscountState: GameState = {
+      ...base,
+      owners: { 1: 'p1', 3: 'p1' },
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? {
+              ...p,
+              position: 38,
+              cash: 1000,
+              passiveSkill: 'land_broker',
+            }
+          : p,
+      ),
+    }
+    const land39 = gameReducer(buyDiscountState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1], // 38 -> 0 -> no wait: 38 + 2 = 40 = 0 (GO)! Let's land 39 from 37
+    })
+    expect(land39.state.players[0].position).toBe(0)
+
+    const before39: GameState = {
+      ...buyDiscountState,
+      players: buyDiscountState.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 36, cash: 1000 } : p,
+      ),
+    }
+    const offer39 = gameReducer(before39, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
+    const bought39 = gameReducer(offer39.state, {
+      type: 'BUY_PROPERTY',
+      playerId: 'p1',
+      tileId: 39,
+    })
+    expect(bought39.state.players[0].cash).toBe(1000 - 360) // 10% off $400 = $360
+
+    // master_builder (-15% build on $50 = $42)
+    const masterState: GameState = {
+      ...base,
+      owners: { 1: 'p1', 3: 'p1' },
+      players: base.players.map((p) =>
+        p.id === 'p1' ? { ...p, cash: 500, passiveSkill: 'master_builder' } : p,
+      ),
+    }
+    const built = gameReducer(masterState, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(built.state.players[0].cash).toBe(458)
+
+    // passport_vip (+$75 GO) + lucky_double (+$100)
+    const passportDoubleState: GameState = {
+      ...base,
+      players: base.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 38, cash: 500, passiveSkill: 'passport_vip' } : p,
+      ),
+    }
+    const passedGo = gameReducer(passportDoubleState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(passedGo.state.players[0].cash).toBe(500 + GO_SALARY + 75)
+
+    const doubleBonusState: GameState = {
+      ...base,
+      players: base.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 0, cash: 500, passiveSkill: 'lucky_double' } : p,
+      ),
+    }
+    const rolledDouble = gameReducer(doubleBonusState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [5, 5],
+    })
+    expect(rolledDouble.state.players[0].cash).toBe(600)
+
+    // tax_evader (0% tile tax / $0 & -50% bail) + rent_tycoon (+15%) + thick_shield (-25%)
+    const taxState: GameState = {
+      ...base,
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 0, cash: 500, passiveSkill: 'tax_evader' }
+          : p,
+      ),
+    }
+    const hitTax = gameReducer(taxState, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] }) // tile 4 tax $200 -> $0
+    expect(hitTax.state.players[0].cash).toBe(500)
+
+    const rentSkillState: GameState = {
+      ...base,
+      owners: { 1: 'p2' },
+      houses: { 1: 1 }, // #1 base 1-house rent = 10; +15% tycoon = 11; -25% thick_shield = 8
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 0, cash: 500, passiveSkill: 'thick_shield' }
+          : { ...p, cash: 500, passiveSkill: 'rent_tycoon' },
+      ),
+    }
+    const landedTycoon = gameReducer(
+      {
+        ...rentSkillState,
+        players: rentSkillState.players.map((p) =>
+          p.id === 'p1' ? { ...p, position: 39 } : p,
+        ),
+      },
+      { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 1] }, // 39+2 = #1
+    )
+    expect(landedTycoon.state.players[0].cash).toBe(500 + GO_SALARY - 8)
+    expect(landedTycoon.state.players[1].cash).toBe(508)
+
+    // 2) Active skills: precision_roll + cooldown decrement + rent_immunity (CD 4t) + instant_cash (catch-up) + pickpocket (15%) + turbo_boost (1.5x) + quick_upgrade (full group & even)
+    const precState: GameState = {
+      ...base,
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 0, cash: 500, activeSkill: 'precision_roll', activeSkillCooldown: 0 }
+          : p,
+      ),
+    }
+    const actPrec = gameReducer(precState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(actPrec.state.phase).toBe('awaiting_card_target')
+    expect(actPrec.state.pendingCardAction?.kind).toBe('precision_roll')
+    expect(actPrec.state.players[0].activeSkillCooldown).toBe(4)
+
+    const lockedPrec = gameReducer(actPrec.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetRollTotal: 8,
+    })
+    expect(lockedPrec.state.phase).toBe('awaiting_roll')
+    expect(lockedPrec.state.players[0].queuedRollTotal).toBe(8)
+    const rolledPrec = gameReducer(lockedPrec.state, { type: 'ROLL_DICE', playerId: 'p1' })
+    expect(rolledPrec.state.players[0].position).toBe(8)
+    expect(rolledPrec.state.players[0].queuedRollTotal).toBeNull()
+
+    // rent_immunity blocks rent ($0), CD 4t, and clears when turn ends
+    const immState: GameState = {
+      ...base,
+      owners: { 5: 'p2' },
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 0, cash: 500, activeSkill: 'rent_immunity', activeSkillCooldown: 0 }
+          : p,
+      ),
+    }
+    const actImm = gameReducer(immState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(actImm.state.players[0].rentImmunity).toBe(true)
+    expect(actImm.state.players[0].activeSkillCooldown).toBe(4)
+    const rolledImm = gameReducer(actImm.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 3], // lands on tile 5
+    })
+    expect(rolledImm.state.players[0].cash).toBe(500)
+    const endedImm = gameReducer(rolledImm.state, { type: 'END_TURN', playerId: 'p1' })
+    expect(endedImm.state.players[0].rentImmunity).toBe(false)
+
+    // instant_cash (catch-up: 320 - 20*owned, min 160) + pickpocket (15%, $40-$300)
+    const cashSkillState: GameState = {
+      ...base,
+      owners: { 1: 'p1', 3: 'p1' },
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 2 }
+          : p,
+      ),
+    }
+    // Still on cooldown -> no-op
+    expect(
+      gameReducer(cashSkillState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' }).events,
+    ).toHaveLength(0)
+
+    const cashReady = {
+      ...cashSkillState,
+      players: cashSkillState.players.map((p) =>
+        p.id === 'p1' ? { ...p, activeSkillCooldown: 0 } : p,
+      ),
+    }
+    const gotCash = gameReducer(cashReady, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(gotCash.state.players[0].cash).toBe(500 + 280) // 320 - 2*20
+    expect(gotCash.state.players[0].activeSkillCooldown).toBe(4)
+
+    // Many properties hits $160 floor
+    const richCashReady: GameState = {
+      ...base,
+      owners: { 1: 'p1', 3: 'p1', 6: 'p1', 8: 'p1', 9: 'p1', 11: 'p1', 13: 'p1', 14: 'p1', 16: 'p1' },
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 0 }
+          : p,
+      ),
+    }
+    const gotRichCash = gameReducer(richCashReady, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(gotRichCash.state.players[0].cash).toBe(500 + 160)
+
+    const pickState: GameState = {
+      ...base,
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, cash: 500, activeSkill: 'pickpocket', activeSkillCooldown: 0 }
+          : { ...p, cash: 1000 },
+      ),
+    }
+    const pickOpen = gameReducer(pickState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    const picked = gameReducer(pickOpen.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetPlayerId: 'p2',
+    })
+    expect(picked.state.players[0].cash).toBe(650) // 15% of 1000 = 150
+    expect(picked.state.players[1].cash).toBe(850)
+
+    // turbo_boost (1.5x rent for 1 round, cleared when p1's turn starts again)
+    const turboState: GameState = {
+      ...base,
+      owners: { 3: 'p1', 39: 'p1' },
+      houses: { 39: 1 }, // #39 1-house rent = $200 -> 1.5x = $300
+      players: base.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, position: 0, cash: 500, activeSkill: 'turbo_boost', activeSkillCooldown: 0 }
+          : { ...p, position: 35, cash: 1000 },
+      ),
+    }
+    const actTurbo = gameReducer(turboState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(actTurbo.state.skillRentBoostByPlayer?.p1).toBe(true)
+    const rollTurboP1 = gameReducer(actTurbo.state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
+    const endTurboP1 = gameReducer(rollTurboP1.state, { type: 'END_TURN', playerId: 'p1' })
+    const p2HitTurbo = gameReducer(endTurboP1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 3] })
+    expect(p2HitTurbo.state.players[1].cash).toBe(700) // paid $300 (1.5x of $200)
+    const endTurboP2 = gameReducer(p2HitTurbo.state, { type: 'END_TURN', playerId: 'p2' })
+    expect(endTurboP2.state.skillRentBoostByPlayer?.p1).toBeUndefined()
+
+    // quick_upgrade requires full color group AND even build
+    const incompleteQuick: GameState = {
+      ...base,
+      owners: { 39: 'p1' }, // missing #37 Singapura
+      players: base.players.map((p) =>
+        p.id === 'p1' ? { ...p, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
+      ),
+    }
+    expect(
+      gameReducer(incompleteQuick, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' }).events,
+    ).toHaveLength(0)
+
+    const completeQuick: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 39: 1 }, // uneven: #37 has 0, #39 has 1 -> only #37 is valid
+      players: base.players.map((p) =>
+        p.id === 'p1' ? { ...p, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
+      ),
+    }
+    const openQuick = gameReducer(completeQuick, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(openQuick.state.pendingCardAction?.requireFullGroupEven).toBe(true)
+    // Trying to skip ahead on #39 is rejected
+    expect(
+      gameReducer(openQuick.state, {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: 'p1',
+        targetTileId: 39,
+      }).events,
+    ).toHaveLength(0)
+    // Upgrading #37 succeeds for $0
+    const upgraded37 = gameReducer(openQuick.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 37,
+    })
+    expect(upgraded37.state.houses[37]).toBe(1)
+    expect(upgraded37.state.phase).toBe('awaiting_roll')
   })
 })

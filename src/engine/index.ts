@@ -1,5 +1,6 @@
 export * from './types'
 export * from './boardData'
 export * from './cards'
+export * from './skills'
 export * from './reducer'
 export * from './botAI'

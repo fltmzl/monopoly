@@ -19,6 +19,7 @@ import { LobbyModal, VictoryModal } from './ui/LobbyModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
 import { SettingsModal } from './ui/SettingsModal'
+import { SkillDraftModal } from './ui/SkillDraftModal'
 import { TradeModal } from './ui/TradeModal'
 import { GameButton } from './ui/components'
 
@@ -112,11 +113,14 @@ export function App() {
 
   const botHasPendingAction = Boolean(
     playMode === 'local' &&
-      ((tradeRecipient && tradeRecipient.isBot && !tradeRecipient.bankrupt) ||
+      ((phase === 'choosing_skills' &&
+        players.some((p) => !p.bankrupt && p.isBot && (!p.passiveSkill || !p.activeSkill))) ||
+        (tradeRecipient && tradeRecipient.isBot && !tradeRecipient.bankrupt) ||
         (amnestyResponder && amnestyResponder.isBot && !amnestyResponder.bankrupt) ||
         (phase === 'awaiting_auction' && auctionBidder?.isBot && !auctionBidder.bankrupt) ||
         (!pendingTrade &&
           !pendingAmnesty &&
+          phase !== 'choosing_skills' &&
           phase !== 'awaiting_auction' &&
           currentPlayer?.isBot &&
           !currentPlayer.bankrupt)),
@@ -148,6 +152,7 @@ export function App() {
     drawnCardPopup,
     phase,
     botHasPendingAction,
+    players,
     currentPlayerIndex,
     auction?.currentBidderIndex,
     auction?.highestBid,
@@ -205,6 +210,7 @@ export function App() {
           <CardDrawModal />
           <CardTargetModal />
           <PropertyWalletModal />
+          <SkillDraftModal />
           <SettingsModal />
           <VictoryModal />
 

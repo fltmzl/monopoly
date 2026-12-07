@@ -14,12 +14,14 @@ const BADGE_CLASSES: Record<GameBadgeTone, string> = {
 export interface GameBadgeProps {
   children: ReactNode
   tone?: GameBadgeTone
+  title?: string
   className?: string
 }
 
-export function GameBadge({ children, tone = 'dark', className = '' }: GameBadgeProps) {
+export function GameBadge({ children, tone = 'dark', title, className = '' }: GameBadgeProps) {
   return (
     <span
+      title={title}
       className={`inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-display text-[11px] font-bold ${BADGE_CLASSES[tone]} ${className}`}
     >
       {children}

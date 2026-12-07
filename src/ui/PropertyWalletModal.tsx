@@ -21,6 +21,8 @@ import {
   COMMUNITY_CHEST_CARDS,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
+  getActiveSkill,
+  getPassiveSkill,
   getTileById,
 } from '../engine'
 import type { ColorGroup, HeldDeckCard, HiddenTrapKind, Tile } from '../engine'
@@ -62,6 +64,7 @@ export function PropertyWalletModal() {
   const houses = useGameStore((s) => s.game.houses)
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
+  const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
   const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
@@ -197,6 +200,9 @@ export function PropertyWalletModal() {
               const discountCount = player.buildDiscountCards ?? 0
               const shieldCount = player.takeoverShieldCards ?? 0
               const hasRentBoost = Boolean(rentBoostByPlayer[player.id] && !player.bankrupt)
+              const hasSkillRentBoost = Boolean(
+                !hasRentBoost && skillRentBoostByPlayer[player.id] && !player.bankrupt,
+              )
               const hasReverseRent = Boolean(reverseRentCasterId === player.id && !player.bankrupt)
               const hasBonusTurn = isActiveTurnPlayer && bonusRolls > 0
               const canSeeTraps = canViewPlayerHiddenTraps(
@@ -222,13 +228,19 @@ export function PropertyWalletModal() {
                     .filter((g): g is ColorGroup => Boolean(g && embargoedGroups[g])),
                 ),
               )
+              const passiveSkillDef = getPassiveSkill(player.passiveSkill)
+              const activeSkillDef = getActiveSkill(player.activeSkill)
+              const skillCooldown = player.activeSkillCooldown ?? 0
               const hasAnyCardOrBuff =
+                Boolean(passiveSkillDef) ||
+                Boolean(activeSkillDef) ||
                 angelCount > 0 ||
                 jailCount > 0 ||
                 discountCount > 0 ||
                 shieldCount > 0 ||
                 hasRentBoost ||
                 hasReverseRent ||
+                Boolean(player.rentImmunity) ||
                 hasBonusTurn ||
                 ownVisibleTraps.length > 0 ||
                 embargoedOwnedGroups.length > 0
@@ -255,6 +267,41 @@ export function PropertyWalletModal() {
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {passiveSkillDef && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-950/35 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/25 text-base">
+                            {passiveSkillDef.emoji}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-xs font-extrabold text-amber-200">
+                              Pasif: {passiveSkillDef.name}
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {passiveSkillDef.description}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeSkillDef && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-cyan-400/40 bg-cyan-950/35 p-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-500/25 text-base">
+                            {activeSkillDef.emoji}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-xs font-extrabold text-cyan-200">
+                              Aktif: {activeSkillDef.name}{' '}
+                              <span className="text-[10px] font-bold text-slate-300">
+                                ({skillCooldown > 0 ? `CD ${skillCooldown}t` : 'Siap!'})
+                              </span>
+                            </div>
+                            <p className="text-[10px] leading-snug text-slate-300">
+                              {activeSkillDef.description}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
                       {angelCount > 0 && (
                         <div className="flex items-start gap-2.5 rounded-xl border border-sky-400/40 bg-sky-950/45 p-2.5">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/25 text-sky-300">
@@ -333,6 +380,13 @@ export function PropertyWalletModal() {
                         <div className="flex items-center gap-2 rounded-xl border border-yellow-300/40 bg-yellow-950/35 px-2.5 py-2 text-[11px] font-extrabold text-yellow-200">
                           <Sparkles className="h-4 w-4 shrink-0 text-yellow-300" />
                           <span>Festival Turis Aktif: Semua properti 2× Sewa!</span>
+                        </div>
+                      )}
+
+                      {hasSkillRentBoost && (
+                        <div className="flex items-center gap-2 rounded-xl border border-yellow-300/40 bg-yellow-950/35 px-2.5 py-2 text-[11px] font-extrabold text-yellow-200">
+                          <Sparkles className="h-4 w-4 shrink-0 text-yellow-300" />
+                          <span>Overdrive Aktif: Semua properti 1.5× Sewa!</span>
                         </div>
                       )}
 
@@ -415,7 +469,7 @@ export function PropertyWalletModal() {
                           ? utilityCount >= 2
                             ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
                             : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
-                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups)}`
+                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer)}`
 
                     return (
                       <button
@@ -534,6 +588,8 @@ export function PropertyWalletModal() {
                       mortgaged,
                       rentBoostByPlayer,
                       embargoedGroups,
+                      player.passiveSkill,
+                      skillRentBoostByPlayer,
                     )
             }
             note={

@@ -16,7 +16,15 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, getTileById, isOwnableTile } from '../engine'
+import {
+  BOARD_SIZE,
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  canFreeUpgradeTile,
+  getPickpocketAmount,
+  getTileById,
+  isOwnableTile,
+} from '../engine'
 import type { ColorGroup, HiddenTrapKind, Tile } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameButton, GameModal, GamePanel } from './components'
@@ -41,6 +49,7 @@ export function CardTargetModal() {
   const [selectedTargetGroup, setSelectedTargetGroup] = useState<ColorGroup | null>(null)
   const [selectedChoiceOption, setSelectedChoiceOption] = useState<'safe' | 'risk'>('risk')
   const [selectedTrapKind, setSelectedTrapKind] = useState<HiddenTrapKind>('cash_bomb')
+  const [selectedRollTotal, setSelectedRollTotal] = useState<number>(7)
   const [minimized, setMinimized] = useState(false)
 
   const pendingRent = game.pendingRent
@@ -91,18 +100,20 @@ export function CardTargetModal() {
 
   const myUpgradeableTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter(
-      (t) =>
-        game.owners[t.id] === cardPlayer.id &&
-        t.type === 'property' &&
-        !game.mortgaged[t.id] &&
-        (game.houses[t.id] ?? 0) < 5,
+    const requireEven = Boolean(pendingCard?.requireFullGroupEven)
+    return BOARD_TILES.filter((t) =>
+      canFreeUpgradeTile(game, cardPlayer.id, t.id, requireEven),
     )
-  }, [cardPlayer, game.owners, game.mortgaged, game.houses])
+  }, [cardPlayer, game, pendingCard?.requireFullGroupEven])
 
   const swappableOpponents = useMemo(() => {
     if (!cardPlayer) return []
     return game.players.filter((p) => !p.bankrupt && p.id !== cardPlayer.id && !p.inJail)
+  }, [cardPlayer, game.players])
+
+  const pickpocketOpponents = useMemo(() => {
+    if (!cardPlayer) return []
+    return game.players.filter((p) => !p.bankrupt && p.id !== cardPlayer.id && p.cash > 0)
   }, [cardPlayer, game.players])
 
   const oppMortgageableTiles = useMemo(() => {
@@ -179,6 +190,10 @@ export function CardTargetModal() {
       setSelectedTargetTileId(myUpgradeableTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
+    } else if (pendingCard.kind === 'pickpocket') {
+      setSelectedTargetPlayerId(pickpocketOpponents[0]?.id ?? null)
+    } else if (pendingCard.kind === 'precision_roll') {
+      setSelectedRollTotal(7)
     } else if (pendingCard.kind === 'force_mortgage') {
       setSelectedTargetTileId(oppMortgageableTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'demolish_house') {
@@ -201,6 +216,7 @@ export function CardTargetModal() {
     myNonHotelTiles,
     myUpgradeableTiles,
     swappableOpponents,
+    pickpocketOpponents,
     oppMortgageableTiles,
     oppDemolishableTiles,
     oppEmbargoGroups,
@@ -408,8 +424,11 @@ export function CardTargetModal() {
     (pendingCard.kind === 'embargo_group' && selectedTargetGroup !== null) ||
     (pendingCard.kind === 'charter_flight' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'place_trap' && selectedTargetTileId !== null) ||
-    ((pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') &&
+    ((pendingCard.kind === 'swap_position' ||
+      pendingCard.kind === 'deport_opponent' ||
+      pendingCard.kind === 'pickpocket') &&
       selectedTargetPlayerId !== null) ||
+    pendingCard.kind === 'precision_roll' ||
     pendingCard.kind === 'risk_choice'
 
   if (minimized) {
@@ -484,7 +503,9 @@ export function CardTargetModal() {
                   : pendingCard.kind === 'swap_property'
                     ? 'Pilih 1 propertimu dan 1 properti lawan untuk ditukar kepemilikannya:'
                     : pendingCard.kind === 'free_upgrade'
-                      ? 'Pilih 1 properti milikmu untuk dibangun +1 Rumah/Hotel secara gratis:'
+                      ? pendingCard.requireFullGroupEven
+                        ? 'Pilih 1 properti di komplek warna lengkapmu (aturan bangun merata) untuk +1 Rumah/Hotel gratis:'
+                        : 'Pilih 1 properti milikmu untuk dibangun +1 Rumah/Hotel secara gratis:'
                       : pendingCard.kind === 'force_mortgage'
                         ? 'Pilih 1 properti tak berumah milik lawan untuk dipaksa tergadai (sewa jadi $0):'
                         : pendingCard.kind === 'demolish_house'
@@ -499,7 +520,11 @@ export function CardTargetModal() {
                                   ? 'Ambil uang aman atau bertaruh lemparan dadu untuk hadiah berlipat:'
                                   : pendingCard.kind === 'place_trap'
                                     ? 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
-                                    : 'Pilih pemain untuk bertukar posisi petak di papan:'}
+                                    : pendingCard.kind === 'precision_roll'
+                                      ? 'Pilih angka total langkah dadu (2–12) yang ingin kamu tempuh di giliran ini:'
+                                      : pendingCard.kind === 'pickpocket'
+                                        ? 'Pilih 1 pemain lawan untuk dicopet 15% uang tunainya ($40–$300):'
+                                        : 'Pilih pemain untuk bertukar posisi petak di papan:'}
               </p>
             </div>
           </div>
@@ -1022,6 +1047,66 @@ export function CardTargetModal() {
           </div>
         )}
 
+        {pendingCard.kind === 'precision_roll' && (
+          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {Array.from({ length: 11 }, (_, idx) => idx + 2).map((steps) => {
+              const dest = getTileById((cardPlayer.position + steps) % BOARD_SIZE)
+              const selected = selectedRollTotal === steps
+              return (
+                <button
+                  key={steps}
+                  type="button"
+                  onClick={() => setSelectedRollTotal(steps)}
+                  className={`flex cursor-pointer flex-col rounded-xl border-2 px-3 py-2 text-left transition ${
+                    selected
+                      ? 'border-cyan-300 bg-cyan-500/25 text-white shadow'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="font-display text-sm font-black text-amber-300">
+                    🎲 {steps} Langkah
+                  </span>
+                  <span className="truncate text-[10px] font-bold text-slate-300">
+                    → #{dest.id} {dest.shortName}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'pickpocket' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {pickpocketOpponents.map((opp) => {
+              const estLoot = getPickpocketAmount(opp.cash)
+              const selected = selectedTargetPlayerId === opp.id
+              return (
+                <button
+                  key={opp.id}
+                  type="button"
+                  onClick={() => setSelectedTargetPlayerId(opp.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-white/60"
+                      style={{ backgroundColor: opp.color }}
+                    />
+                    <span>{opp.name}</span>
+                  </span>
+                  <span className="text-[11px] text-emerald-300">
+                    Kas ${opp.cash.toLocaleString()} • Copet +${estLoot}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         <div className="flex flex-wrap justify-end gap-2">
           <GameButton
             variant="slate"
@@ -1048,6 +1133,8 @@ export function CardTargetModal() {
                 choiceOption:
                   pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
                 trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
+                targetRollTotal:
+                  pendingCard.kind === 'precision_roll' ? selectedRollTotal : undefined,
               })
             }
           >
