@@ -8,10 +8,13 @@ import {
   PLAYER_COLORS,
   STARTING_CASH,
   calculateTileRent,
+  canMortgageProperty,
+  canSellHouse,
   createInitialGameState,
   decideBotAction,
   gameReducer,
   getTileById,
+  isTileBlockedFromTrade,
 } from './index'
 import type { GameState, PlayerSetupConfig } from './types'
 
@@ -2047,5 +2050,65 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     expect(upgraded37.state.houses[37]).toBe(1)
     expect(upgraded37.state.phase).toBe('awaiting_roll')
+  })
+
+  it('allows selling houses, mortgaging, and trading split complexes after swap/takeover while still blocking intact built monopolies', () => {
+    const base = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+
+    // 1) Intact built monopoly (#37 + #39 owned by p1, #39 has 2 houses) -> Trade is blocked
+    const intactBuilt: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 37: 1, 39: 2 },
+    }
+    expect(isTileBlockedFromTrade(intactBuilt, 37)).toBe(true)
+    expect(isTileBlockedFromTrade(intactBuilt, 39)).toBe(true)
+    expect(
+      gameReducer(intactBuilt, {
+        type: 'PROPOSE_TRADE',
+        playerId: 'p1',
+        toPlayerId: 'p2',
+        offerCash: 0,
+        offerTileIds: [39],
+        offerJailCards: 0,
+        requestCash: 100,
+        requestTileIds: [],
+        requestJailCards: 0,
+      }).state.pendingTrade,
+    ).toBeNull()
+
+    // 2) After swap/takeover splits the group (#37 p1 w/ 1 house, #39 p2 w/ 2 houses):
+    const splitBuilt: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p2' },
+      houses: { 37: 1, 39: 2 },
+    }
+    // p1 is NOT deadlocked by p2's #39 when selling house or mortgaging #37
+    expect(canSellHouse(splitBuilt, 'p1', 37).ok).toBe(true)
+    const afterSell37 = gameReducer(splitBuilt, {
+      type: 'SELL_HOUSE',
+      playerId: 'p1',
+      tileId: 37,
+    })
+    expect(afterSell37.state.houses[37]).toBeUndefined()
+    expect(canMortgageProperty(afterSell37.state, 'p1', 37).ok).toBe(true)
+
+    // Both #37 and #39 are tradeable once split (even if #39 still has houses)
+    expect(isTileBlockedFromTrade(splitBuilt, 37)).toBe(false)
+    expect(isTileBlockedFromTrade(splitBuilt, 39)).toBe(false)
+    const proposed = gameReducer(splitBuilt, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 900,
+      offerTileIds: [],
+      offerJailCards: 0,
+      requestCash: 0,
+      requestTileIds: [39],
+      requestJailCards: 0,
+    })
+    expect(proposed.state.pendingTrade?.requestTileIds).toEqual([39])
+    const accepted = gameReducer(proposed.state, { type: 'ACCEPT_TRADE', playerId: 'p2' })
+    expect(accepted.state.owners[39]).toBe('p1')
   })
 })

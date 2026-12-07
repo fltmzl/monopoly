@@ -56,13 +56,24 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
 
   let receivedValue = trade.offerCash + trade.offerJailCards * 50
   for (const tid of trade.offerTileIds) {
-    receivedValue += estimateTileStrategicValue(state, tid, botId)
+    const tile = getTileById(tid)
+    const houseLvl = state.houses[tid] ?? 0
+    const buildingValue =
+      tile.type === 'property' && houseLvl > 0
+        ? Math.round(houseLvl * (tile.houseCost ?? 100) * 0.8)
+        : 0
+    receivedValue += estimateTileStrategicValue(state, tid, botId) + buildingValue
   }
 
   let givenValue = trade.requestCash + trade.requestJailCards * 50
   for (const tid of trade.requestTileIds) {
     let val = estimateTileStrategicValue(state, tid, botId)
     const tile = getTileById(tid)
+    const houseLvl = state.houses[tid] ?? 0
+    const buildingValue =
+      tile.type === 'property' && houseLvl > 0
+        ? Math.round(houseLvl * (tile.houseCost ?? 100) * 0.8)
+        : 0
     // Extra penalty if giving this property completes an opponent's monopoly
     if (tile.group) {
       const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
@@ -73,7 +84,7 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
         val = Math.round(val * 1.65)
       }
     }
-    givenValue += val
+    givenValue += val + buildingValue
   }
 
   return receivedValue >= givenValue * 0.95 && receivedValue > 0

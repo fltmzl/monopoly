@@ -345,8 +345,10 @@ export function canSellHouse(
   if (currLevel <= 0) {
     return { ok: false, reason: 'Belum ada bangunan.', refund, nextLevel: currLevel }
   }
-  const groupTiles = getColorGroupTiles(tile.group)
-  const maxLevel = Math.max(...groupTiles.map((t) => state.houses[t.id] ?? 0))
+  const ownedGroupTiles = getColorGroupTiles(tile.group).filter(
+    (t) => state.owners[t.id] === playerId,
+  )
+  const maxLevel = Math.max(...ownedGroupTiles.map((t) => state.houses[t.id] ?? 0))
   if (currLevel < maxLevel) {
     return {
       ok: false,
@@ -374,9 +376,11 @@ export function canMortgageProperty(
     return { ok: false, reason: 'Sudah tergadai.', amount }
   }
   if (tile.group) {
-    const groupTiles = getColorGroupTiles(tile.group)
-    if (groupTiles.some((t) => (state.houses[t.id] ?? 0) > 0)) {
-      return { ok: false, reason: 'Jual semua rumah di komplek ini sebelum menggadai.', amount }
+    const ownedGroupTiles = getColorGroupTiles(tile.group).filter(
+      (t) => state.owners[t.id] === playerId,
+    )
+    if (ownedGroupTiles.some((t) => (state.houses[t.id] ?? 0) > 0)) {
+      return { ok: false, reason: 'Jual semua rumah di komplek milikmu sebelum menggadai.', amount }
     }
   } else if ((state.houses[tileId] ?? 0) > 0) {
     return { ok: false, reason: 'Jual bangunan dulu.', amount }
@@ -3526,12 +3530,20 @@ function handleUnmortgageProperty(
   }
 }
 
-function groupHasAnyBuildings(state: GameState, tileId: number): boolean {
+export function isTileBlockedFromTrade(
+  state: Pick<GameState, 'owners' | 'houses'>,
+  tileId: number,
+): boolean {
+  const ownerId = state.owners[tileId]
+  if (!ownerId) return false
   const tile = getTileById(tileId)
-  if (tile.group) {
-    return getColorGroupTiles(tile.group).some((t) => (state.houses[t.id] ?? 0) > 0)
+  if (!tile.group) {
+    return (state.houses[tileId] ?? 0) > 0
   }
-  return (state.houses[tileId] ?? 0) > 0
+  if (!ownsFullColorGroup(state.owners, ownerId, tile.group)) {
+    return false
+  }
+  return getColorGroupTiles(tile.group).some((t) => (state.houses[t.id] ?? 0) > 0)
 }
 
 function buildValidatedTradeOffer(
@@ -3572,10 +3584,10 @@ function buildValidatedTradeOffer(
   }
 
   const validOfferTiles = offerTileIds.every(
-    (tid) => state.owners[tid] === fromPlayer.id && !groupHasAnyBuildings(state, tid),
+    (tid) => state.owners[tid] === fromPlayer.id && !isTileBlockedFromTrade(state, tid),
   )
   const validRequestTiles = requestTileIds.every(
-    (tid) => state.owners[tid] === toPlayer.id && !groupHasAnyBuildings(state, tid),
+    (tid) => state.owners[tid] === toPlayer.id && !isTileBlockedFromTrade(state, tid),
   )
   if (!validOfferTiles || !validRequestTiles) return null
 

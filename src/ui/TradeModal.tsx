@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeftRight, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, getTileById, type Player, type Tile } from '../engine'
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  getTileById,
+  isTileBlockedFromTrade,
+  type Player,
+  type Tile,
+} from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GameModal, GamePanel } from './components'
 
@@ -142,6 +149,7 @@ function TradeAssetColumn({
   selectedTileIds,
   onToggleTile,
   mortgaged,
+  houses,
   groupHasBuildings,
   variant,
 }: {
@@ -156,6 +164,7 @@ function TradeAssetColumn({
   selectedTileIds: number[]
   onToggleTile: (tileId: number) => void
   mortgaged: Record<number, boolean>
+  houses: Record<number, number>
   groupHasBuildings: (tileId: number) => boolean
   variant: 'offer' | 'request'
 }) {
@@ -236,7 +245,13 @@ function TradeAssetColumn({
                   <span className="truncate">{tile.name}</span>
                 </span>
                 <span className="ml-2 shrink-0 text-[10px] text-amber-300">
-                  {mortgaged[tile.id] ? 'Gadai' : `$${tile.price ?? 0}`}
+                  {blocked
+                    ? 'Jual Rumah'
+                    : (houses[tile.id] ?? 0) > 0
+                      ? `${houses[tile.id] >= 5 ? '🏨' : `🏠×${houses[tile.id]}`} • $${tile.price ?? 0}`
+                      : mortgaged[tile.id]
+                        ? 'Gadai'
+                        : `$${tile.price ?? 0}`}
                 </span>
               </button>
             )
@@ -315,15 +330,7 @@ export function TradeModal() {
     }
   }, [tradeModalOpen])
 
-  const groupHasBuildings = (tileId: number): boolean => {
-    const tile = getTileById(tileId)
-    if (tile.group) {
-      return BOARD_TILES.some(
-        (t) => t.group === tile.group && (game.houses[t.id] ?? 0) > 0,
-      )
-    }
-    return (game.houses[tileId] ?? 0) > 0
-  }
+  const groupHasBuildings = (tileId: number): boolean => isTileBlockedFromTrade(game, tileId)
 
   const toggleTile = (list: number[], setList: (v: number[]) => void, tileId: number) => {
     if (list.includes(tileId)) {
@@ -394,6 +401,7 @@ export function TradeModal() {
                 selectedTileIds={offerTileIds}
                 onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
                 mortgaged={game.mortgaged}
+                houses={game.houses}
                 groupHasBuildings={groupHasBuildings}
                 variant="offer"
               />
@@ -409,6 +417,7 @@ export function TradeModal() {
                 selectedTileIds={requestTileIds}
                 onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
                 mortgaged={game.mortgaged}
+                houses={game.houses}
                 groupHasBuildings={groupHasBuildings}
                 variant="request"
               />
@@ -796,6 +805,7 @@ export function TradeModal() {
               selectedTileIds={offerTileIds}
               onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
               mortgaged={game.mortgaged}
+              houses={game.houses}
               groupHasBuildings={groupHasBuildings}
               variant="offer"
             />
@@ -811,6 +821,7 @@ export function TradeModal() {
               selectedTileIds={requestTileIds}
               onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
               mortgaged={game.mortgaged}
+              houses={game.houses}
               groupHasBuildings={groupHasBuildings}
               variant="request"
             />
