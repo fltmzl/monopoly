@@ -19,6 +19,7 @@ import {
   CHANCE_CARDS,
   COLOR_GROUP_HEX,
   COMMUNITY_CHEST_CARDS,
+  UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   getTileById,
 } from '../engine'
@@ -412,8 +413,8 @@ export function PropertyWalletModal() {
                         ? '$0'
                         : tile.type === 'utility'
                           ? utilityCount >= 2
-                            ? '10x Dadu'
-                            : '4x Dadu'
+                            ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
+                            : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
                           : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups)}`
 
                     return (
@@ -523,8 +524,8 @@ export function PropertyWalletModal() {
                 : inspectTile.type === 'utility'
                   ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
                       .length >= 2
-                    ? '10x Dadu'
-                    : '4x Dadu'
+                    ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
+                    : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
                   : calculateTileRent(
                       inspectTile,
                       owners,

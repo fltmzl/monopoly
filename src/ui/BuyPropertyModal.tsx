@@ -4,6 +4,7 @@ import { ArrowRight, Maximize2, Minimize2, ShieldAlert, Wallet } from 'lucide-re
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   getTileById,
   isOwnableTile,
@@ -299,7 +300,7 @@ export function TileInspector() {
                       Sewa:{' '}
                       <strong className="text-emerald-700">
                         {hoveredTile.type === 'utility'
-                          ? '4x/10x'
+                          ? `${UTILITY_DICE_MULTIPLIERS[0]}x/${UTILITY_DICE_MULTIPLIERS[1]}x`
                           : `$${
                               hoveredOwnerId
                                 ? calculateTileRent(
@@ -417,8 +418,8 @@ export function TileInspector() {
                   : tile.type === 'utility'
                     ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
                         .length >= 2
-                      ? '10x Dadu'
-                      : '4x Dadu'
+                      ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
+                      : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
                     : currentRent
                 : undefined
             }

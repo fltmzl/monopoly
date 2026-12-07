@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { Building2, Home, RotateCw } from 'lucide-react'
-import { COLOR_GROUP_HEX } from '../../engine'
+import { COLOR_GROUP_HEX, RAILROAD_RENT_LEVELS, UTILITY_DICE_MULTIPLIERS } from '../../engine'
 import type { Tile } from '../../engine'
 import { CountryFlag } from './CountryFlag'
 
@@ -95,7 +95,7 @@ export function DeedCard({
         ? `$${activeRent}`
         : activeRent
       : tile.type === 'utility'
-        ? '4x Dadu'
+        ? `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
         : `$${baseRent}`
 
   const isBoosted =
@@ -299,15 +299,24 @@ export function DeedCard({
                 </>
               ) : tile.type === 'railroad' ? (
                 <>
-                  <RentTableRow label="Bandara" value="$25" badgeNumber={1} />
-                  <RentTableRow label="Bandara" value="$50" badgeNumber={2} />
-                  <RentTableRow label="Bandara" value="$100" badgeNumber={3} />
-                  <RentTableRow label="Bandara" value="$200" badgeNumber={4} isLast />
+                  {RAILROAD_RENT_LEVELS.map((amount, idx) => (
+                    <RentTableRow
+                      key={idx}
+                      label="Bandara"
+                      value={`$${amount}`}
+                      badgeNumber={idx + 1}
+                      isLast={idx === RAILROAD_RENT_LEVELS.length - 1}
+                    />
+                  ))}
                 </>
               ) : (
                 <>
-                  <RentTableRow label="1 Utilitas" value="4x Dadu" />
-                  <RentTableRow label="2 Utilitas" value="10x Dadu" isLast />
+                  <RentTableRow label="1 Utilitas" value={`${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`} />
+                  <RentTableRow
+                    label="2 Utilitas"
+                    value={`${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`}
+                    isLast
+                  />
                 </>
               )}
             </div>

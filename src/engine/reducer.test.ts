@@ -120,7 +120,7 @@ describe('Monopoly Fase 1 Engine', () => {
     const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const setup = {
       ...initial,
-      owners: { 39: 'p2' }, // Boardwalk owned by Bot Alpha ($85 base rent)
+      owners: { 39: 'p2' }, // Marina Bay Sands owned by Bot Alpha ($70 base rent)
       players: initial.players.map((p) =>
         p.id === 'p1' ? { ...p, position: 35, cash: 40 } : p,
       ),
@@ -134,7 +134,7 @@ describe('Monopoly Fase 1 Engine', () => {
 
     expect(res.state.phase).toBe('awaiting_debt_settlement')
     expect(res.state.pendingDebt?.playerId).toBe('p1')
-    expect(res.state.pendingDebt?.amount).toBe(85)
+    expect(res.state.pendingDebt?.amount).toBe(70)
     expect(res.state.pendingDebt?.creditorId).toBe('p2')
     expect(res.state.players[0].bankrupt).toBe(false)
     expect(res.events.some((e) => e.type === 'DEBT_INCURRED')).toBe(true)
@@ -242,13 +242,24 @@ describe('Monopoly Fase 1 Engine', () => {
     const tile1 = getTileById(1)
     const owners = { 1: 'p1' }
 
-    expect(calculateTileRent(tile1, owners, 7, {})).toBe(10)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 1 })).toBe(40)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 2 })).toBe(110)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(260)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(400)
-    expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(560)
+    expect(calculateTileRent(tile1, owners, 7, {})).toBe(7)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 1 })).toBe(30)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 2 })).toBe(85)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 3 })).toBe(200)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 4 })).toBe(320)
+    expect(calculateTileRent(tile1, owners, 7, { 1: 5 })).toBe(440)
     expect(calculateTileRent(tile1, owners, 7, { 1: 5 }, { 1: true })).toBe(0)
+
+    // Balanced Railroad ($35/$75/$150/$300) and Utility (10x/20x dice) rents
+    const airport = getTileById(5)
+    expect(calculateTileRent(airport, { 5: 'p1' }, 7, {})).toBe(35)
+    expect(calculateTileRent(airport, { 5: 'p1', 15: 'p1' }, 7, {})).toBe(75)
+    expect(calculateTileRent(airport, { 5: 'p1', 15: 'p1', 25: 'p1' }, 7, {})).toBe(150)
+    expect(calculateTileRent(airport, { 5: 'p1', 15: 'p1', 25: 'p1', 35: 'p1' }, 7, {})).toBe(300)
+
+    const utility = getTileById(12)
+    expect(calculateTileRent(utility, { 12: 'p1' }, 7, {})).toBe(70)
+    expect(calculateTileRent(utility, { 12: 'p1', 28: 'p1' }, 7, {})).toBe(140)
   })
 
   it('enforces even-build/sell house rules and mortgage/unmortgage constraints', () => {
@@ -759,20 +770,20 @@ describe('Monopoly Fase 1 Engine', () => {
       ),
     }
 
-    // Lands on tile 39 ($85 rent) with $40 cash -> enters awaiting_debt_settlement
+    // Lands on tile 39 ($70 rent) with $40 cash -> enters awaiting_debt_settlement
     const debtRes = gameReducer(setup, {
       type: 'ROLL_DICE',
       playerId: 'p1',
       forcedDice: [1, 3],
     })
     expect(debtRes.state.phase).toBe('awaiting_debt_settlement')
-    expect(debtRes.state.pendingDebt?.amount).toBe(85)
+    expect(debtRes.state.pendingDebt?.amount).toBe(70)
 
     // Cannot end turn or build before paying debt
     const blockedEndTurn = gameReducer(debtRes.state, { type: 'END_TURN', playerId: 'p1' })
     expect(blockedEndTurn.events).toHaveLength(0)
 
-    // Sell house on tile 1 (+$25 -> $65 cash), still short ($20)
+    // Sell house on tile 1 (+$25 -> $65 cash), still short ($5)
     const soldHouse = gameReducer(debtRes.state, {
       type: 'SELL_HOUSE',
       playerId: 'p1',
@@ -797,15 +808,15 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(accepted.state.players[0].cash).toBe(115)
     expect(accepted.state.phase).toBe('awaiting_debt_settlement')
 
-    // Now pay debt ($85) and survive!
+    // Now pay debt ($70) and survive!
     const paid = gameReducer(accepted.state, { type: 'PAY_DEBT', playerId: 'p1' })
     expect(paid.state.phase).toBe('awaiting_end_turn')
     expect(paid.state.pendingDebt).toBeNull()
     expect(paid.state.players[0].bankrupt).toBe(false)
-    expect(paid.state.players[0].cash).toBe(115 - 85)
+    expect(paid.state.players[0].cash).toBe(115 - 70)
     expect(paid.state.owners[1]).toBe('p1')
     expect(paid.state.owners[3]).toBe('p1')
-    expect(paid.state.players[1].cash).toBe(STARTING_CASH - 50 + 85)
+    expect(paid.state.players[1].cash).toBe(STARTING_CASH - 50 + 70)
   })
 
   it('bot AI liquidates unmortgaged property to pay debt or declares bankrupt when insolvent', () => {
@@ -875,7 +886,7 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     const end2 = gameReducer(botRoll.state, { type: 'END_TURN', playerId: 'p2' })
 
-    // 1. Landing on empty land (#39, houses=0, rent $85) when cash is plenty -> pays directly WITHOUT prompting Angel card
+    // 1. Landing on empty land (#39, houses=0, rent $70) when cash is plenty -> pays directly WITHOUT prompting Angel card
     const nearRent = {
       ...end2.state,
       players: end2.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 35 } : p)),
@@ -888,9 +899,9 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(emptyLandPaid.state.phase).toBe('awaiting_end_turn')
     expect(emptyLandPaid.state.pendingRent).toBeNull()
     expect(emptyLandPaid.state.players[0].angelCards).toBe(1)
-    expect(emptyLandPaid.state.players[0].cash).toBe(nearRent.players[0].cash - 85)
+    expect(emptyLandPaid.state.players[0].cash).toBe(nearRent.players[0].cash - 70)
 
-    // 2. Landing on empty land (#39, rent $85) when cash is NOT enough ($50 < $85) -> prompts Angel card
+    // 2. Landing on empty land (#39, rent $70) when cash is NOT enough ($50 < $70) -> prompts Angel card
     const lowCashState = {
       ...end2.state,
       players: end2.state.players.map((p) =>
@@ -903,9 +914,9 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 3],
     })
     expect(lowCashPrompt.state.phase).toBe('awaiting_rent_decision')
-    expect(lowCashPrompt.state.pendingRent?.amount).toBe(85)
+    expect(lowCashPrompt.state.pendingRent?.amount).toBe(70)
 
-    // 3. Landing on built property (#39 with 1 house) even with plenty of cash -> prompts Angel card and USE_ANGEL_CARD blocks rent
+    // 3. Landing on built property (#39 with 1 house, rent $380) even with plenty of cash -> prompts Angel card and USE_ANGEL_CARD blocks rent
     const builtRent = {
       ...end2.state,
       houses: { 39: 1 },
@@ -917,7 +928,7 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [1, 3],
     })
     expect(landedRent.state.phase).toBe('awaiting_rent_decision')
-    expect(landedRent.state.pendingRent?.amount).toBe(420)
+    expect(landedRent.state.pendingRent?.amount).toBe(380)
 
     const shielded = gameReducer(landedRent.state, {
       type: 'USE_ANGEL_CARD',
@@ -987,13 +998,13 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(drewFestival.state.rentBoostByPlayer.p1).toBe(true)
     const endP1 = gameReducer(drewFestival.state, { type: 'END_TURN', playerId: 'p1' })
 
-    // p2 lands on p1's #39 -> pays 2x base rent ($85 * 2 = $170)
+    // p2 lands on p1's #39 -> pays 2x base rent ($70 * 2 = $140)
     const p2Rent = gameReducer(endP1.state, {
       type: 'ROLL_DICE',
       playerId: 'p2',
       forcedDice: [1, 3],
     })
-    expect(p2Rent.state.players[1].cash).toBe(STARTING_CASH - 170)
+    expect(p2Rent.state.players[1].cash).toBe(STARTING_CASH - 140)
 
     // Ending p2's turn returns to p1 and clears p1's rentBoost
     const endP2 = gameReducer(p2Rent.state, { type: 'END_TURN', playerId: 'p2' })
@@ -1565,11 +1576,11 @@ describe('Monopoly Fase 1 Engine', () => {
     const end1 = gameReducer(app1.state, { type: 'END_TURN', playerId: 'p1' })
     expect(end1.state.reverseRentCasterId).toBe('p1')
 
-    // p2 rolls 5 from 34 -> lands on #39 (owned by p1, rent $420): p1 pays p2!
+    // p2 rolls 5 from 34 -> lands on #39 (owned by p1, rent $380): p1 pays p2!
     const roll2 = gameReducer(end1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [2, 3] })
     expect(roll2.state.phase).toBe('awaiting_end_turn')
-    expect(roll2.state.players[0].cash).toBe(80) // p1 paid $420
-    expect(roll2.state.players[1].cash).toBe(520) // p2 received $420
+    expect(roll2.state.players[0].cash).toBe(120) // p1 paid $380
+    expect(roll2.state.players[1].cash).toBe(480) // p2 received $380
 
     // Ending p2's turn returns to caster p1 -> reverseRentCasterId clears
     const end2 = gameReducer(roll2.state, { type: 'END_TURN', playerId: 'p2' })
@@ -1638,7 +1649,7 @@ describe('Monopoly Fase 1 Engine', () => {
       true,
     )
 
-    // 2) teleport_owner bounces p2 onto p1's highest-rent property (#39) and charges rent ($420)
+    // 2) teleport_owner bounces p2 onto p1's highest-rent property (#39) and charges rent ($380)
     const stateTeleport: GameState = {
       ...hitCashBomb.state,
       currentPlayerIndex: 1,
@@ -1654,8 +1665,8 @@ describe('Monopoly Fase 1 Engine', () => {
       forcedDice: [2, 4],
     })
     expect(hitTeleport.state.players[1].position).toBe(39)
-    expect(hitTeleport.state.players[1].cash).toBe(380) // paid $420 rent at #39
-    expect(hitTeleport.state.players[0].cash).toBe(1170)
+    expect(hitTeleport.state.players[1].cash).toBe(420) // paid $380 rent at #39
+    expect(hitTeleport.state.players[0].cash).toBe(1130)
 
     // 3) steal_card steals p2's held Angel card to p1
     const stateSteal: GameState = {

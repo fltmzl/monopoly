@@ -4,6 +4,8 @@ import {
   JAIL_TILE_ID,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  RAILROAD_RENT_LEVELS,
+  UTILITY_DICE_MULTIPLIERS,
   getTileById,
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
@@ -122,10 +124,13 @@ export function calculateTileRent(
     }
   } else if (tile.type === 'railroad') {
     const count = countOwnedByType(owners, ownerId, 'railroad')
-    rent = 25 * Math.pow(2, Math.max(0, count - 1))
+    rent =
+      count > 0
+        ? (RAILROAD_RENT_LEVELS[Math.min(count, RAILROAD_RENT_LEVELS.length) - 1] ?? 300)
+        : 0
   } else if (tile.type === 'utility') {
     const count = countOwnedByType(owners, ownerId, 'utility')
-    rent = diceTotal * (count >= 2 ? 10 : 4)
+    rent = diceTotal * (count >= 2 ? UTILITY_DICE_MULTIPLIERS[1] : UTILITY_DICE_MULTIPLIERS[0])
   }
 
   return rentBoostByPlayer[ownerId] ? rent * 2 : rent
