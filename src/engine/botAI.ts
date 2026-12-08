@@ -243,7 +243,10 @@ export function decideBotAction(state: GameState): GameAction | null {
         sk === 'deploy_trap' ||
         (sk === 'freeze_rent' && oppHasGroup) ||
         (sk === 'quick_upgrade' && canUpgradeAny) ||
-        (sk === 'precision_roll' && !currentPlayer.inJail && currentPlayer.queuedRollTotal == null)
+        (sk === 'precision_roll' &&
+          !currentPlayer.inJail &&
+          currentPlayer.queuedRollParity == null &&
+          currentPlayer.queuedRollTotal == null)
       if (shouldUse) {
         return { type: 'ACTIVATE_ACTIVE_SKILL', playerId: currentPlayer.id }
       }
@@ -576,30 +579,52 @@ export function decideBotAction(state: GameState): GameAction | null {
     }
 
     if (kind === 'precision_roll') {
-      let bestStep = 7
-      let bestScore = -1000
-      for (let step = 2; step <= 12; step += 1) {
+      const scoreStep = (step: number): number => {
         const tid = (currentPlayer.position + step) % BOARD_SIZE
         const t = getTileById(tid)
         const ownerId = state.owners[tid]
-        let score = 0
-        if (tid === 30) score -= 500
-        else if (isOwnableTile(t) && !ownerId && currentPlayer.cash >= getEffectivePropertyBuyPrice(t, currentPlayer)) {
-          score += estimateTileStrategicValue(state, tid, currentPlayer.id)
-        } else if (ownerId && ownerId !== currentPlayer.id && !state.mortgaged[tid]) {
-          score -= 100 + (state.houses[tid] ?? 0) * 150
-        } else if (t.type === 'free_parking' && state.freeParkingPot > 100) {
-          score += state.freeParkingPot
+        if (tid === 30) return -500
+        if (
+          isOwnableTile(t) &&
+          !ownerId &&
+          currentPlayer.cash >= getEffectivePropertyBuyPrice(t, currentPlayer)
+        ) {
+          return estimateTileStrategicValue(state, tid, currentPlayer.id)
         }
-        if (score > bestScore) {
-          bestScore = score
-          bestStep = step
+        if (ownerId && ownerId !== currentPlayer.id && !state.mortgaged[tid]) {
+          return -(100 + (state.houses[tid] ?? 0) * 150)
         }
+        if (t.type === 'free_parking' && state.freeParkingPot > 100) {
+          return state.freeParkingPot
+        }
+        return 0
       }
+
+      const twoDiceWeight: Record<number, number> = {
+        2: 1,
+        3: 2,
+        4: 3,
+        5: 4,
+        6: 5,
+        7: 6,
+        8: 5,
+        9: 4,
+        10: 3,
+        11: 2,
+        12: 1,
+      }
+      const oddScore = [3, 5, 7, 9, 11].reduce(
+        (sum, s) => sum + scoreStep(s) * (twoDiceWeight[s] ?? 1),
+        0,
+      )
+      const evenScore = [2, 4, 6, 8, 10, 12].reduce(
+        (sum, s) => sum + scoreStep(s) * (twoDiceWeight[s] ?? 1),
+        0,
+      )
       return {
         type: 'RESOLVE_CARD_TARGET',
         playerId: currentPlayer.id,
-        targetRollTotal: bestStep,
+        targetRollParity: oddScore >= evenScore ? 'odd' : 'even',
       }
     }
 

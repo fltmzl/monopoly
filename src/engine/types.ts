@@ -162,6 +162,7 @@ export interface Player {
   activeSkillCooldown?: number
   rentImmunity?: boolean
   queuedRollTotal?: number | null
+  queuedRollParity?: 'odd' | 'even' | null
   bankrupt: boolean
 }
 
@@ -486,6 +487,7 @@ export type GameAction =
       forcedRiskRoll?: number
       trapKind?: HiddenTrapKind
       targetRollTotal?: number
+      targetRollParity?: 'odd' | 'even'
     }
   | {
       type: 'SKIP_CARD_ACTION'

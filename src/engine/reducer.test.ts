@@ -1890,7 +1890,7 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(landedTycoon.state.players[0].cash).toBe(500 + GO_SALARY - 8)
     expect(landedTycoon.state.players[1].cash).toBe(508)
 
-    // 2) Active skills: precision_roll + cooldown decrement + rent_immunity (CD 4t) + instant_cash (catch-up) + pickpocket (15%) + turbo_boost (1.5x) + quick_upgrade (full group & even)
+    // 2) Active skills: precision_roll (odd/even) + cooldown decrement + rent_immunity (CD 4t) + instant_cash (catch-up) + pickpocket (15%) + turbo_boost (1.5x) + quick_upgrade (full group & even)
     const precState: GameState = {
       ...base,
       players: base.players.map((p) =>
@@ -1904,16 +1904,41 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(actPrec.state.pendingCardAction?.kind).toBe('precision_roll')
     expect(actPrec.state.players[0].activeSkillCooldown).toBe(4)
 
-    const lockedPrec = gameReducer(actPrec.state, {
+    const lockedOdd = gameReducer(actPrec.state, {
       type: 'RESOLVE_CARD_TARGET',
       playerId: 'p1',
-      targetRollTotal: 8,
+      targetRollParity: 'odd',
     })
-    expect(lockedPrec.state.phase).toBe('awaiting_roll')
-    expect(lockedPrec.state.players[0].queuedRollTotal).toBe(8)
-    const rolledPrec = gameReducer(lockedPrec.state, { type: 'ROLL_DICE', playerId: 'p1' })
-    expect(rolledPrec.state.players[0].position).toBe(8)
-    expect(rolledPrec.state.players[0].queuedRollTotal).toBeNull()
+    expect(lockedOdd.state.phase).toBe('awaiting_roll')
+    expect(lockedOdd.state.players[0].queuedRollParity).toBe('odd')
+    const rolledOdd = gameReducer(lockedOdd.state, { type: 'ROLL_DICE', playerId: 'p1' })
+    const oddTotal = (rolledOdd.state.lastDice?.[0] ?? 0) + (rolledOdd.state.lastDice?.[1] ?? 0)
+    expect(oddTotal % 2).toBe(1)
+    expect(rolledOdd.state.players[0].position).toBe(oddTotal)
+    expect(rolledOdd.state.players[0].queuedRollParity).toBeNull()
+
+    const lockedEven = gameReducer(
+      {
+        ...base,
+        players: base.players.map((p) =>
+          p.id === 'p1'
+            ? { ...p, position: 0, activeSkill: 'precision_roll', activeSkillCooldown: 0 }
+            : p,
+        ),
+      },
+      { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' },
+    )
+    const evenReady = gameReducer(lockedEven.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetRollParity: 'even',
+    })
+    expect(evenReady.state.players[0].queuedRollParity).toBe('even')
+    const rolledEven = gameReducer(evenReady.state, { type: 'ROLL_DICE', playerId: 'p1' })
+    const evenTotal = (rolledEven.state.lastDice?.[0] ?? 0) + (rolledEven.state.lastDice?.[1] ?? 0)
+    expect(evenTotal % 2).toBe(0)
+    expect(rolledEven.state.doublesCount).toBe(0)
+    expect(rolledEven.state.players[0].queuedRollParity).toBeNull()
 
     // rent_immunity blocks rent ($0), CD 4t, and clears when turn ends
     const immState: GameState = {

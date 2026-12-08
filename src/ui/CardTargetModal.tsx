@@ -49,7 +49,7 @@ export function CardTargetModal() {
   const [selectedTargetGroup, setSelectedTargetGroup] = useState<ColorGroup | null>(null)
   const [selectedChoiceOption, setSelectedChoiceOption] = useState<'safe' | 'risk'>('risk')
   const [selectedTrapKind, setSelectedTrapKind] = useState<HiddenTrapKind>('cash_bomb')
-  const [selectedRollTotal, setSelectedRollTotal] = useState<number>(7)
+  const [selectedRollParity, setSelectedRollParity] = useState<'odd' | 'even'>('odd')
   const [minimized, setMinimized] = useState(false)
 
   const pendingRent = game.pendingRent
@@ -193,7 +193,7 @@ export function CardTargetModal() {
     } else if (pendingCard.kind === 'pickpocket') {
       setSelectedTargetPlayerId(pickpocketOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'precision_roll') {
-      setSelectedRollTotal(7)
+      setSelectedRollParity('odd')
     } else if (pendingCard.kind === 'force_mortgage') {
       setSelectedTargetTileId(oppMortgageableTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'demolish_house') {
@@ -521,7 +521,7 @@ export function CardTargetModal() {
                                   : pendingCard.kind === 'place_trap'
                                     ? 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
                                     : pendingCard.kind === 'precision_roll'
-                                      ? 'Pilih angka total langkah dadu (2–12) yang ingin kamu tempuh di giliran ini:'
+                                      ? 'Pilih hasil lemparan dadumu berikutnya harus Ganjil atau Genap:'
                                       : pendingCard.kind === 'pickpocket'
                                         ? 'Pilih 1 pemain lawan untuk dicopet 15% uang tunainya ($40–$300):'
                                         : 'Pilih pemain untuk bertukar posisi petak di papan:'}
@@ -1048,27 +1048,80 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'precision_roll' && (
-          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {Array.from({ length: 11 }, (_, idx) => idx + 2).map((steps) => {
-              const dest = getTileById((cardPlayer.position + steps) % BOARD_SIZE)
-              const selected = selectedRollTotal === steps
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {(
+              [
+                {
+                  parity: 'odd' as const,
+                  title: '🎲 Dadu Ganjil',
+                  subtitle: 'Angka: 3, 5, 7, 9, 11',
+                  stepsList: [3, 5, 7, 9, 11],
+                },
+                {
+                  parity: 'even' as const,
+                  title: '🎲 Dadu Genap',
+                  subtitle: 'Angka: 2, 4, 6, 8, 10, 12',
+                  stepsList: [2, 4, 6, 8, 10, 12],
+                },
+              ] as const
+            ).map((opt) => {
+              const selected = selectedRollParity === opt.parity
               return (
                 <button
-                  key={steps}
+                  key={opt.parity}
                   type="button"
-                  onClick={() => setSelectedRollTotal(steps)}
-                  className={`flex cursor-pointer flex-col rounded-xl border-2 px-3 py-2 text-left transition ${
+                  onClick={() => setSelectedRollParity(opt.parity)}
+                  className={`flex cursor-pointer flex-col gap-2 rounded-2xl border-2 p-3.5 text-left transition ${
                     selected
-                      ? 'border-cyan-300 bg-cyan-500/25 text-white shadow'
+                      ? 'border-cyan-300 bg-cyan-500/20 text-white shadow'
                       : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
                   }`}
                 >
-                  <span className="font-display text-sm font-black text-amber-300">
-                    🎲 {steps} Langkah
-                  </span>
-                  <span className="truncate text-[10px] font-bold text-slate-300">
-                    → #{dest.id} {dest.shortName}
-                  </span>
+                  <div>
+                    <div className="font-display text-base font-black text-amber-300">
+                      {opt.title}
+                    </div>
+                    <div className="text-[11px] font-bold text-slate-300">{opt.subtitle}</div>
+                  </div>
+                  <div className="space-y-1 border-t border-white/10 pt-2">
+                    {opt.stepsList.map((steps) => {
+                      const dest = getTileById((cardPlayer.position + steps) % BOARD_SIZE)
+                      const ownerId = game.owners[dest.id]
+                      const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
+                      return (
+                        <div
+                          key={steps}
+                          className="flex items-center justify-between gap-2 text-[11px] font-semibold"
+                        >
+                          <span className="truncate text-slate-200">
+                            <span className="font-extrabold text-cyan-300">+{steps}</span> →{' '}
+                            {dest.shortName}
+                          </span>
+                          <span
+                            className={`shrink-0 text-[10px] font-bold ${
+                              dest.id === 30
+                                ? 'text-rose-400'
+                                : owner && owner.id !== cardPlayer.id
+                                  ? 'text-amber-300'
+                                  : isOwnableTile(dest) && !owner
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-400'
+                            }`}
+                          >
+                            {dest.id === 30
+                              ? 'Penjara'
+                              : owner
+                                ? owner.id === cardPlayer.id
+                                  ? 'Milikmu'
+                                  : owner.name
+                                : isOwnableTile(dest)
+                                  ? `$${dest.price}`
+                                  : 'Khusus'}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
                 </button>
               )
             })}
@@ -1133,8 +1186,8 @@ export function CardTargetModal() {
                 choiceOption:
                   pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
                 trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
-                targetRollTotal:
-                  pendingCard.kind === 'precision_roll' ? selectedRollTotal : undefined,
+                targetRollParity:
+                  pendingCard.kind === 'precision_roll' ? selectedRollParity : undefined,
               })
             }
           >

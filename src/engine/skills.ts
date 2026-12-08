@@ -80,12 +80,12 @@ export const PASSIVE_SKILLS: readonly PassiveSkillDef[] = [
 export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
   {
     id: 'precision_roll',
-    name: 'Dadu Presisi',
+    name: 'Dadu Ganjil / Genap',
     emoji: '🎯',
     cooldown: 4,
     needsTargetModal: true,
-    shortLabel: 'Pilih Langkah 2–12',
-    description: 'Pilih persis jumlah langkah dadu (2–12) sebelum melempar giliran ini.',
+    shortLabel: 'Pilih Ganjil / Genap',
+    description: 'Pilih hasil lemparan dadu berikutnya harus Ganjil (3,5,7,9,11) atau Genap (2,4,6,8,10,12).',
   },
   {
     id: 'instant_cash',

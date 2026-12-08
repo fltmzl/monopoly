@@ -622,6 +622,7 @@ export function createInitialGameState(
       activeSkillCooldown: 0,
       rentImmunity: false,
       queuedRollTotal: null,
+      queuedRollParity: null,
       bankrupt: false,
     }
   })
@@ -804,6 +805,10 @@ export function normalizeGameState(
             p.queuedRollTotal <= 12
               ? p.queuedRollTotal
               : null,
+          queuedRollParity:
+            p.queuedRollParity === 'odd' || p.queuedRollParity === 'even'
+              ? p.queuedRollParity
+              : null,
           bankrupt: Boolean(p.bankrupt),
         }
       })
@@ -985,7 +990,7 @@ function finalizeTurnOrBankruptAdvance(
     const nextPlayer = state.players[nextPlayerIndex]
     nextPlayers = state.players.map((p) => {
       if (p.id === currentAfter.id) {
-        return { ...p, rentImmunity: false, queuedRollTotal: null }
+        return { ...p, rentImmunity: false, queuedRollTotal: null, queuedRollParity: null }
       }
       if (p.id === nextPlayer.id) {
         return {
@@ -993,6 +998,7 @@ function finalizeTurnOrBankruptAdvance(
           activeSkillCooldown: Math.max(0, (p.activeSkillCooldown ?? 0) - 1),
           rentImmunity: false,
           queuedRollTotal: null,
+          queuedRollParity: null,
         }
       }
       return p
@@ -1173,6 +1179,20 @@ function buildPrecisionDicePair(rawTotal: number): [number, number] {
   return pairs[Math.floor(Math.random() * pairs.length)] ?? [1, 1]
 }
 
+function buildParityDicePair(parity: 'odd' | 'even'): [number, number] {
+  const targetMod = parity === 'odd' ? 1 : 0
+  const pairs: [number, number][] = []
+  for (let d1 = 1; d1 <= 6; d1 += 1) {
+    for (let d2 = 1; d2 <= 6; d2 += 1) {
+      const total = d1 + d2
+      if (total % 2 === targetMod && (d1 !== d2 || total === 2 || total === 12)) {
+        pairs.push([d1, d2])
+      }
+    }
+  }
+  return pairs[Math.floor(Math.random() * pairs.length)] ?? (parity === 'odd' ? [3, 4] : [2, 4])
+}
+
 function handleSelectPlayerSkills(
   state: GameState,
   action: Extract<GameAction, { type: 'SELECT_PLAYER_SKILLS' }>,
@@ -1192,6 +1212,7 @@ function handleSelectPlayerSkills(
           activeSkillCooldown: 0,
           rentImmunity: false,
           queuedRollTotal: null,
+          queuedRollParity: null,
         }
       : p,
   )
@@ -1264,7 +1285,11 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
   )
 
   if (skillDef.id === 'precision_roll') {
-    if (currentPlayer.inJail || currentPlayer.queuedRollTotal != null) {
+    if (
+      currentPlayer.inJail ||
+      currentPlayer.queuedRollParity != null ||
+      currentPlayer.queuedRollTotal != null
+    ) {
       return { state, events: [] }
     }
     return {
@@ -1280,7 +1305,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
         },
         logs: appendLog(
           state.logs,
-          `🎯 ${currentPlayer.name} mengaktifkan Dadu Presisi — pilih target angka langkah (2–12)!`,
+          `🎯 ${currentPlayer.name} mengaktifkan Dadu Ganjil / Genap — pilih Ganjil atau Genap!`,
         ),
       },
       events: [],
@@ -1691,29 +1716,39 @@ function handleRollDice(
     return { state, events: [] }
   }
 
+  const usedParity =
+    !forcedDice &&
+    !currentPlayer.inJail &&
+    (currentPlayer.queuedRollParity === 'odd' || currentPlayer.queuedRollParity === 'even')
+
   const usedPrecision =
     !forcedDice &&
     !currentPlayer.inJail &&
+    !usedParity &&
     typeof currentPlayer.queuedRollTotal === 'number' &&
     currentPlayer.queuedRollTotal >= 2 &&
     currentPlayer.queuedRollTotal <= 12
 
-  const precisionPair = usedPrecision
-    ? buildPrecisionDicePair(currentPlayer.queuedRollTotal as number)
-    : null
+  const precisionPair = usedParity
+    ? buildParityDicePair(currentPlayer.queuedRollParity as 'odd' | 'even')
+    : usedPrecision
+      ? buildPrecisionDicePair(currentPlayer.queuedRollTotal as number)
+      : null
 
   const d1 = forcedDice ? forcedDice[0] : precisionPair ? precisionPair[0] : rollSingleDie()
   const d2 = forcedDice ? forcedDice[1] : precisionPair ? precisionPair[1] : rollSingleDie()
   const dice: [number, number] = [d1, d2]
   const diceTotal = d1 + d2
-  const isDouble = usedPrecision ? false : d1 === d2
+  const isDouble = usedParity || usedPrecision ? false : d1 === d2
 
   const workingState: GameState =
-    currentPlayer.queuedRollTotal != null
+    currentPlayer.queuedRollTotal != null || currentPlayer.queuedRollParity != null
       ? {
           ...state,
           players: state.players.map((p) =>
-            p.id === currentPlayer.id ? { ...p, queuedRollTotal: null } : p,
+            p.id === currentPlayer.id
+              ? { ...p, queuedRollTotal: null, queuedRollParity: null }
+              : p,
           ),
         }
       : state
@@ -1862,9 +1897,11 @@ function handleRollDice(
 
   let logs = appendLog(
     workingState.logs,
-    usedPrecision
-      ? `🎯 Dadu Presisi: ${currentPlayer.name} melangkah tepat ${diceTotal} petak (${d1} + ${d2})!`
-      : `${currentPlayer.name} melempar ${d1} + ${d2} (${diceTotal})${isDouble ? ' — KEMBAR!' : ''}`,
+    usedParity
+      ? `🎯 Dadu ${currentPlayer.queuedRollParity === 'odd' ? 'Ganjil' : 'Genap'}: ${currentPlayer.name} melempar ${d1} + ${d2} (${diceTotal})!`
+      : usedPrecision
+        ? `🎯 Dadu Presisi: ${currentPlayer.name} melangkah tepat ${diceTotal} petak (${d1} + ${d2})!`
+        : `${currentPlayer.name} melempar ${d1} + ${d2} (${diceTotal})${isDouble ? ' — KEMBAR!' : ''}`,
   )
 
   if (hitMaxDoubles) {
@@ -4786,19 +4823,17 @@ function handleResolveCardTarget(
   }
 
   if (cardAct.kind === 'precision_roll') {
-    const rawRollTotal = action.targetRollTotal
-    if (
-      typeof rawRollTotal !== 'number' ||
-      !Number.isInteger(rawRollTotal) ||
-      rawRollTotal < 2 ||
-      rawRollTotal > 12
-    ) {
+    const parity = action.targetRollParity
+    if (parity !== 'odd' && parity !== 'even') {
       return { state, events: [] }
     }
+    const parityLabel = parity === 'odd' ? 'Ganjil' : 'Genap'
     const players = state.players.map((p) =>
-      p.id === currentPlayer.id ? { ...p, queuedRollTotal: rawRollTotal } : p,
+      p.id === currentPlayer.id
+        ? { ...p, queuedRollParity: parity, queuedRollTotal: null }
+        : p,
     )
-    const summary = `Lemparan dadu berikutnya dikunci ke angka ${rawRollTotal}!`
+    const summary = `Lemparan dadu berikutnya dikunci ke hasil ${parityLabel}!`
     return {
       state: {
         ...state,
@@ -4807,7 +4842,7 @@ function handleResolveCardTarget(
         phase: cardAct.nextPhaseAfter,
         logs: appendLog(
           state.logs,
-          `🎯 ${currentPlayer.name} mengunci Dadu Presisi ke ${rawRollTotal} langkah!`,
+          `🎯 ${currentPlayer.name} mengunci Dadu Ganjil / Genap ke hasil ${parityLabel}!`,
         ),
       },
       events: [
@@ -6042,6 +6077,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
         activeSkillCooldown: Math.max(0, (p.activeSkillCooldown ?? 0) - 1),
         rentImmunity: false,
         queuedRollTotal: null,
+        queuedRollParity: null,
       }
     }
     if (p.id === currentPlayer.id) {
@@ -6049,6 +6085,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
         ...p,
         rentImmunity: false,
         queuedRollTotal: null,
+        queuedRollParity: null,
       }
     }
     return p

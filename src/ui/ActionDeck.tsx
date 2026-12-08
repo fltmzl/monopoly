@@ -828,7 +828,9 @@ export function ActionDeck() {
       activeSkillCooldown === 0 &&
       currentPlayer &&
       (activeSkillDef.id === 'precision_roll'
-        ? !currentPlayer.inJail && currentPlayer.queuedRollTotal == null
+        ? !currentPlayer.inJail &&
+          currentPlayer.queuedRollParity == null &&
+          currentPlayer.queuedRollTotal == null
         : activeSkillDef.id === 'pickpocket'
           ? game.players.some((p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0)
           : activeSkillDef.id === 'freeze_rent'
@@ -934,9 +936,12 @@ export function ActionDeck() {
             </span>
           </GameButton>
         )}
-        {currentPlayer.queuedRollTotal != null && (
+        {(currentPlayer.queuedRollParity != null || currentPlayer.queuedRollTotal != null) && (
           <GameBadge tone="sky" className="px-2.5 py-1 text-xs">
-            🎯 Dadu Presisi: {currentPlayer.queuedRollTotal}
+            🎯{' '}
+            {currentPlayer.queuedRollParity
+              ? `Dadu: ${currentPlayer.queuedRollParity === 'odd' ? 'Ganjil' : 'Genap'}`
+              : `Dadu Presisi: ${currentPlayer.queuedRollTotal}`}
           </GameBadge>
         )}
         {currentPlayer.rentImmunity && (
