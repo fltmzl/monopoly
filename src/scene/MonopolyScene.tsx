@@ -3,6 +3,7 @@ import { useGameStore } from '../store/gameStore'
 import { Board3D } from './Board3D'
 import { CameraRig } from './CameraRig'
 import { Dice3D } from './Dice3D'
+import { MoneyTransfer3DFX } from './MoneyTransfer3DFX'
 import { TableEnvironment3D } from './TableEnvironment3D'
 import { Token3D } from './Token3D'
 
@@ -55,6 +56,7 @@ export function MonopolyScene() {
         <TableEnvironment3D />
         <Board3D />
         <Dice3D />
+        <MoneyTransfer3DFX />
 
         {players.map((player, index) => (
           <Token3D

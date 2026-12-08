@@ -50,6 +50,7 @@ import {
   normalizeGameState,
 } from '../engine'
 import type {
+  CashEndpoint,
   ColorGroup,
   GameAction,
   GameCard,
@@ -111,6 +112,22 @@ export interface RentImpact {
   toPlayerId: string
   amount: number
   houseLevel: number
+  isHeavy: boolean
+}
+
+export interface BuildFirework {
+  id: number
+  tileId: number
+  playerId: string
+  level: number
+  isHotel: boolean
+}
+
+export interface MoneyTransferFX {
+  id: number
+  from: CashEndpoint
+  to: CashEndpoint
+  amount: number
   isHeavy: boolean
 }
 
@@ -836,6 +853,8 @@ interface GameStoreState {
   activeBanner: GameBanner | null
   cashPopups: CashPopup[]
   rentImpact: RentImpact | null
+  buildFireworks: BuildFirework[]
+  moneyTransfers: MoneyTransferFX[]
   playerEmotes: Record<string, PlayerEmote>
   sessionToken: number
 
@@ -1245,6 +1264,38 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
 
     const bannerData = pickBannerFromEvents(events, nextGame, mode, localId)
+    const builtEvents = events.filter(
+      (e): e is Extract<GameEvent, { type: 'HOUSE_BUILT' }> => e.type === 'HOUSE_BUILT',
+    )
+    const newFireworks: BuildFirework[] = builtEvents.map((ev) => ({
+      id: ++popupCounter,
+      tileId: ev.tileId,
+      playerId: ev.playerId,
+      level: ev.level,
+      isHotel: ev.level >= 5,
+    }))
+    const rentTransfers: MoneyTransferFX[] = events
+      .filter(
+        (e): e is Extract<GameEvent, { type: 'RENT_PAID' }> =>
+          e.type === 'RENT_PAID' && e.amount > 0 && e.fromPlayerId !== e.toPlayerId,
+      )
+      .map((ev) => ({
+        id: ++popupCounter,
+        from: { kind: 'player', playerId: ev.fromPlayerId },
+        to: { kind: 'player', playerId: ev.toPlayerId },
+        amount: ev.amount,
+        isHeavy: (nextGame.houses[ev.tileId] ?? 0) >= 5 || ev.amount >= 200,
+      }))
+    const cashFlowTransfers: MoneyTransferFX[] = events
+      .filter((e): e is Extract<GameEvent, { type: 'CASH_FLOW' }> => e.type === 'CASH_FLOW' && e.amount > 0)
+      .map((ev) => ({
+        id: ++popupCounter,
+        from: ev.from,
+        to: ev.to,
+        amount: ev.amount,
+        isHeavy: ev.amount >= 200,
+      }))
+    const newTransfers: MoneyTransferFX[] = [...rentTransfers, ...cashFlowTransfers]
     const nextRentImpact: RentImpact | null =
       rentPaidEv && rentPaidEv.amount > 0
         ? {
@@ -1306,8 +1357,32 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeBanner: bannerData ? { id: ++bannerCounter, ...bannerData } : curr.activeBanner,
       cashPopups: newPopups.length > 0 ? [...curr.cashPopups, ...newPopups] : curr.cashPopups,
       rentImpact: nextRentImpact ?? curr.rentImpact,
+      buildFireworks:
+        newFireworks.length > 0 ? [...curr.buildFireworks, ...newFireworks] : curr.buildFireworks,
+      moneyTransfers:
+        newTransfers.length > 0 ? [...curr.moneyTransfers, ...newTransfers] : curr.moneyTransfers,
       playerEmotes: nextEmotes,
     }))
+
+    if (newTransfers.length > 0) {
+      for (const tx of newTransfers) {
+        setTimeout(() => {
+          set((curr) => ({
+            moneyTransfers: curr.moneyTransfers.filter((item) => item.id !== tx.id),
+          }))
+        }, tx.amount >= 400 ? 8400 : tx.amount >= 150 ? 6300 : tx.amount > 40 ? 4400 : 3800)
+      }
+    }
+
+    if (newFireworks.length > 0) {
+      for (const fw of newFireworks) {
+        setTimeout(() => {
+          set((curr) => ({
+            buildFireworks: curr.buildFireworks.filter((item) => item.id !== fw.id),
+          }))
+        }, fw.isHotel ? 4300 : 3100)
+      }
+    }
 
     if (nextRentImpact) {
       const impactId = nextRentImpact.id
@@ -1767,6 +1842,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     activeBanner: null,
     cashPopups: [],
     rentImpact: null,
+    buildFireworks: [],
+    moneyTransfers: [],
     playerEmotes: {},
     sessionToken: 1,
 
@@ -1838,6 +1915,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pathTrailTileIds: [],
         cashPopups: [],
         rentImpact: null,
+        buildFireworks: [],
+        moneyTransfers: [],
         playerEmotes: {},
         activeBanner: {
           id: ++bannerCounter,
@@ -1877,6 +1956,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pathTrailTileIds: [],
         cashPopups: [],
         rentImpact: null,
+        buildFireworks: [],
+        moneyTransfers: [],
         playerEmotes: {},
         sessionToken: state.sessionToken + 1,
       }))

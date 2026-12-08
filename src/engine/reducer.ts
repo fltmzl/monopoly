@@ -25,6 +25,7 @@ import type {
   AmnestyOffer,
   AuctionState,
   CardDeckType,
+  CashEndpoint,
   ColorGroup,
   GameAction,
   GameCard,
@@ -56,6 +57,18 @@ let trapCounter = 1
 function appendLog(logs: string[], entry: string): string[] {
   const next = [entry, ...logs]
   return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next
+}
+
+function pushCashFlow(
+  events: GameEvent[],
+  from: CashEndpoint,
+  to: CashEndpoint,
+  amount: number,
+  reason: string,
+): void {
+  if (amount <= 0) return
+  if (from.kind === 'player' && to.kind === 'player' && from.playerId === to.playerId) return
+  events.push({ type: 'CASH_FLOW', from, to, amount, reason })
 }
 
 function rollSingleDie(): number {
@@ -1397,16 +1410,18 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
       p.id === currentPlayer.id ? { ...p, cash: p.cash + bonus } : p,
     )
     const summary = `+ $${bonus} masuk ke kas!`
+    const skillEvents: GameEvent[] = [
+      { type: 'CASH_ADJUSTED', playerId: currentPlayer.id, delta: bonus, reason: skillDef.name },
+      { type: 'ACTIVE_SKILL_USED', playerId: currentPlayer.id, skillId: skillDef.id, summary },
+    ]
+    pushCashFlow(skillEvents, { kind: 'bank' }, { kind: 'player', playerId: currentPlayer.id }, bonus, skillDef.name)
     return {
       state: {
         ...state,
         players,
         logs: appendLog(state.logs, `💰 ${currentPlayer.name} memakai Dana Darurat (+$${bonus})!`),
       },
-      events: [
-        { type: 'CASH_ADJUSTED', playerId: currentPlayer.id, delta: bonus, reason: skillDef.name },
-        { type: 'ACTIVE_SKILL_USED', playerId: currentPlayer.id, skillId: skillDef.id, summary },
-      ],
+      events: skillEvents,
     }
   }
 
@@ -1583,6 +1598,13 @@ function handlePayJailBail(state: GameState, currentPlayer: Player): ReducerResu
     { type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: bailCost },
     { type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'bail' },
   ]
+  pushCashFlow(
+    events,
+    { kind: 'player', playerId: currentPlayer.id },
+    { kind: state.config.freeParkingJackpot ? 'pot' : 'bank' },
+    bailCost,
+    'Tebusan Penjara',
+  )
   const logs = appendLog(
     state.logs,
     `${currentPlayer.name} membayar denda $${bailCost} dan bebas dari Penjara!`,
@@ -1921,6 +1943,13 @@ function handleRollDice(
         : workingState.freeParkingPot
       events.push({ type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: bailCost })
       events.push({ type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'third_turn' })
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: currentPlayer.id },
+        { kind: workingState.config.freeParkingJackpot ? 'pot' : 'bank' },
+        bailCost,
+        'Tebusan Penjara',
+      )
       logs = appendLog(
         logs,
         `${currentPlayer.name} membayar denda wajib $${bailCost} (giliran ke-3) dan keluar Penjara!`,
@@ -2157,6 +2186,13 @@ function triggerHiddenTrap(
       victimId: victim.id,
       cashDelta,
     })
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: victim.id },
+      { kind: 'player', playerId: owner.id },
+      cashDelta,
+      'Ranjau Bom Tunai',
+    )
     const logs = appendLog(
       baseWithRemovedTrap.logs,
       `💣 RANJAU BOM TUNAI meledak di ${trapTile.name}! ${victim.name} terpaksa menyerahkan $${cashDelta} ke ${owner.name}!`,
@@ -2253,6 +2289,13 @@ function triggerHiddenTrap(
       victimId: victim.id,
       cashDelta,
     })
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: victim.id },
+      { kind: 'player', playerId: owner.id },
+      cashDelta,
+      'Ranjau Bom Tunai',
+    )
     const logs = appendLog(
       baseWithRemovedTrap.logs,
       `🃏 RANJAU SABOTASE KARTU di ${trapTile.name}! ${victim.name} tidak punya kartu simpanan sehingga rugi $${cashDelta} ke ${owner.name}!`,
@@ -2378,6 +2421,7 @@ function tryInterceptForwardMoveByTrap(
   })
   if (passedGo && goPayout > 0) {
     events.push({ type: 'PASSED_GO', playerId: player.id, amount: goPayout })
+    pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId: player.id }, goPayout, 'Gaji MULAI')
     logs = appendLog(
       logs,
       state.config.doubleGoBonus && stopTileId === 0
@@ -2452,6 +2496,7 @@ function resolveBoardMovement(
       playerId,
       amount: goPayout,
     })
+    pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId }, goPayout, 'Gaji MULAI')
     logs = appendLog(
       logs,
       state.config.doubleGoBonus && to === 0
@@ -2490,6 +2535,13 @@ function applyBankDebitOrBankrupt(
     } else {
       events.push({ type: 'CASH_ADJUSTED', playerId, delta: -amount, reason: reasonLabel })
     }
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId },
+      { kind: state.config.freeParkingJackpot ? 'pot' : 'bank' },
+      amount,
+      reasonLabel,
+    )
     return {
       state: {
         ...state,
@@ -3040,6 +3092,13 @@ function handleFreeParkingTakePot(state: GameState, currentPlayer: Player): Redu
       delta: jackpot,
       reason: 'Jackpot Transit Bebas',
     })
+    pushCashFlow(
+      events,
+      { kind: 'pot' },
+      { kind: 'player', playerId: currentPlayer.id },
+      jackpot,
+      'Jackpot Transit Bebas',
+    )
   } else {
     events.push({
       type: 'INFO_NOTICE',
@@ -3135,6 +3194,7 @@ function handleFreeParkingTeleport(
   )
   if (passedGo && goPayout > 0) {
     events.push({ type: 'PASSED_GO', playerId: currentPlayer.id, amount: goPayout })
+    pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId: currentPlayer.id }, goPayout, 'Gaji MULAI')
     logs = appendLog(
       logs,
       state.config.doubleGoBonus && targetTileId === 0
@@ -3545,6 +3605,17 @@ function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number
     houses[tileId] = check.nextLevel
   }
 
+  const sellEvents: GameEvent[] = [
+    {
+      type: 'HOUSE_SOLD',
+      playerId: currentPlayer.id,
+      tileId,
+      level: check.nextLevel,
+      refund: check.refund,
+    },
+  ]
+  pushCashFlow(sellEvents, { kind: 'bank' }, { kind: 'player', playerId: currentPlayer.id }, check.refund, `Jual Bangunan (${tile.name})`)
+
   return {
     state: {
       ...state,
@@ -3555,15 +3626,7 @@ function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number
         `${currentPlayer.name} menjual bangunan di ${tile.name} (+$${check.refund}).`,
       ),
     },
-    events: [
-      {
-        type: 'HOUSE_SOLD',
-        playerId: currentPlayer.id,
-        tileId,
-        level: check.nextLevel,
-        refund: check.refund,
-      },
-    ],
+    events: sellEvents,
   }
 }
 
@@ -3584,6 +3647,16 @@ function handleMortgageProperty(
   )
   const mortgaged = { ...state.mortgaged, [tileId]: true }
 
+  const mortgageEvents: GameEvent[] = [
+    {
+      type: 'PROPERTY_MORTGAGED',
+      playerId: currentPlayer.id,
+      tileId,
+      amount: check.amount,
+    },
+  ]
+  pushCashFlow(mortgageEvents, { kind: 'bank' }, { kind: 'player', playerId: currentPlayer.id }, check.amount, `Gadai (${tile.name})`)
+
   return {
     state: {
       ...state,
@@ -3594,14 +3667,7 @@ function handleMortgageProperty(
         `${currentPlayer.name} menggadaikan ${tile.name} (+$${check.amount}).`,
       ),
     },
-    events: [
-      {
-        type: 'PROPERTY_MORTGAGED',
-        playerId: currentPlayer.id,
-        tileId,
-        amount: check.amount,
-      },
-    ],
+    events: mortgageEvents,
   }
 }
 
@@ -4069,6 +4135,13 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
       : state.freeParkingPot
     events.push({ type: 'JAIL_BAIL_PAID', playerId: currentPlayer.id, amount: debt.amount })
     events.push({ type: 'FREED_FROM_JAIL', playerId: currentPlayer.id, method: 'third_turn' })
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: currentPlayer.id },
+      { kind: state.config.freeParkingJackpot ? 'pot' : 'bank' },
+      debt.amount,
+      debt.reasonLabel,
+    )
     const logs = appendLog(
       state.logs,
       `${currentPlayer.name} melunasi denda Penjara $${debt.amount} dan keluar Penjara!`,
@@ -4139,6 +4212,17 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
       delta: -debt.amount,
       reason: debt.reasonLabel,
     })
+    for (const r of state.players) {
+      if (!r.bankrupt && r.id !== currentPlayer.id) {
+        pushCashFlow(
+          events,
+          { kind: 'player', playerId: currentPlayer.id },
+          { kind: 'player', playerId: r.id },
+          perOpp,
+          debt.reasonLabel,
+        )
+      }
+    }
     return {
       state: {
         ...state,
@@ -4176,6 +4260,13 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
       reason: debt.reasonLabel,
     })
   }
+  pushCashFlow(
+    events,
+    { kind: 'player', playerId: currentPlayer.id },
+    { kind: state.config.freeParkingJackpot ? 'pot' : 'bank' },
+    debt.amount,
+    debt.reasonLabel,
+  )
   return {
     state: {
       ...state,
@@ -4242,6 +4333,15 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         delta: -paid,
         reason: debt.reasonLabel,
       })
+    }
+    if (paid > 0) {
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: currentPlayer.id },
+        { kind: state.config.freeParkingJackpot ? 'pot' : 'bank' },
+        paid,
+        debt.reasonLabel,
+      )
     }
   }
 
@@ -4873,6 +4973,7 @@ function handleResolveCardTarget(
     )
     if (passedGo && goPayout > 0) {
       events.push({ type: 'PASSED_GO', playerId: currentPlayer.id, amount: goPayout })
+      pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId: currentPlayer.id }, goPayout, 'Gaji MULAI')
       logs = appendLog(
         logs,
         state.config.doubleGoBonus && targetTileId === 0
@@ -4972,6 +5073,17 @@ function handleResolveCardTarget(
           delta: stolen,
           reason: `Copet ${targetPlayer.name}`,
         },
+        ...(stolen > 0
+          ? [
+              {
+                type: 'CASH_FLOW' as const,
+                from: { kind: 'player' as const, playerId: targetPlayer.id },
+                to: { kind: 'player' as const, playerId: currentPlayer.id },
+                amount: stolen,
+                reason: 'Copet Uang',
+              },
+            ]
+          : []),
         {
           type: 'ACTIVE_SKILL_USED',
           playerId: currentPlayer.id,
@@ -5074,6 +5186,17 @@ function handleResolveCardTarget(
             delta: safeCash,
             reason: cardAct.cardTitle,
           },
+          ...(safeCash > 0
+            ? [
+                {
+                  type: 'CASH_FLOW' as const,
+                  from: { kind: 'bank' as const },
+                  to: { kind: 'player' as const, playerId: currentPlayer.id },
+                  amount: safeCash,
+                  reason: cardAct.cardTitle,
+                },
+              ]
+            : []),
         ],
       }
     }
@@ -5113,6 +5236,17 @@ function handleResolveCardTarget(
             delta: riskWinCash,
             reason: `${cardAct.cardTitle} (Dadu ${roll})`,
           },
+          ...(riskWinCash > 0
+            ? [
+                {
+                  type: 'CASH_FLOW' as const,
+                  from: { kind: 'bank' as const },
+                  to: { kind: 'player' as const, playerId: currentPlayer.id },
+                  amount: riskWinCash,
+                  reason: cardAct.cardTitle,
+                },
+              ]
+            : []),
         ],
       }
     }
@@ -5222,6 +5356,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         p.id === playerId ? { ...p, cash: p.cash + effect.delta } : p,
       )
       events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.delta, reason: card.title })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.delta, card.title)
       return {
         state: {
           ...baseState,
@@ -5261,6 +5396,15 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       if (p.bankrupt || p.id === playerId) return p
       const gift = Math.min(p.cash, effect.amountPerPlayer)
       totalCollected += gift
+      if (gift > 0) {
+        pushCashFlow(
+          events,
+          { kind: 'player', playerId: p.id },
+          { kind: 'player', playerId },
+          gift,
+          card.title,
+        )
+      }
       return { ...p, cash: p.cash - gift }
     })
     const updatedPlayers = players.map((p) =>
@@ -5474,6 +5618,15 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       if (p.bankrupt || p.id === playerId || p.inJail) return p
       const fee = Math.min(p.cash, effect.feePerPlayer)
       totalFee += fee
+      if (fee > 0) {
+        pushCashFlow(
+          events,
+          { kind: 'player', playerId: p.id },
+          { kind: 'player', playerId },
+          fee,
+          card.title,
+        )
+      }
       if (p.position !== tileId) {
         movedCount += 1
         const steps = (tileId - p.position + BOARD_SIZE) % BOARD_SIZE
@@ -5605,6 +5758,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       delta: amount,
       reason: `${card.title} dari ${leader.name}`,
     })
+    pushCashFlow(events, { kind: 'player', playerId: leader.id }, { kind: 'player', playerId }, amount, card.title)
     return {
       state: {
         ...baseState,
@@ -5665,6 +5819,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       delta: effect.fallbackCash,
       reason: card.title,
     })
+    pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.fallbackCash, card.title)
     return {
       state: {
         ...baseState,
@@ -5695,6 +5850,13 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       delta: payout,
       reason: card.title,
     })
+    pushCashFlow(
+      events,
+      { kind: potTake > 0 ? 'pot' : 'bank' },
+      { kind: 'player', playerId },
+      payout,
+      card.title,
+    )
     return {
       state: {
         ...baseState,
@@ -5727,6 +5889,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       delta: payout,
       reason: card.title,
     })
+    pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, payout, card.title)
     return {
       state: {
         ...baseState,
@@ -5761,6 +5924,15 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         delta: -totalDue,
         reason: card.title,
       })
+      for (const r of recipients) {
+        pushCashFlow(
+          events,
+          { kind: 'player', playerId },
+          { kind: 'player', playerId: r.id },
+          effect.amountPerPlayer,
+          card.title,
+        )
+      }
       return {
         state: {
           ...baseState,
@@ -5904,6 +6076,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         delta: consolation,
         reason: `${card.title} (Kompensasi)`,
       })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, consolation, card.title)
       return {
         state: {
           ...baseState,
@@ -6040,6 +6213,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     let nextLogs = baseState.logs
     if (passedGo && goPayout > 0) {
       events.push({ type: 'PASSED_GO', playerId, amount: goPayout })
+      pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId }, goPayout, 'Gaji MULAI')
       nextLogs = appendLog(
         nextLogs,
         baseState.config.doubleGoBonus && targetTileId === 0

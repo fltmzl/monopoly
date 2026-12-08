@@ -116,7 +116,12 @@ export function BuyPropertyModal() {
   }
 
   return (
-    <GameModal open={show && tile !== null} maxWidthClass="max-w-[345px] sm:max-w-[355px]" zIndexClass="z-40">
+    <GameModal
+      open={show && tile !== null}
+      maxWidthClass="max-w-[345px] sm:max-w-[355px] lg:max-w-[384px]"
+      zIndexClass="z-40"
+      desktopDock="left-third"
+    >
       {tile && currentPlayer && (
         <DeedCard
           key={tile.id}
@@ -409,8 +414,9 @@ export function TileInspector() {
       {/* Direct 1-Click Centered 2-Sided Deed Card Modal for any ownable tile */}
       <GameModal
         open={Boolean(tile && isOwnableSelected && phase !== 'awaiting_decision')}
-        maxWidthClass="max-w-[345px] sm:max-w-[355px]"
+        maxWidthClass="max-w-[345px] sm:max-w-[355px] lg:max-w-[384px]"
         zIndexClass="z-40"
+        desktopDock="left-third"
         onBackdropClick={() => setSelectedTileId(null)}
       >
         {tile && isOwnableSelected && (
@@ -432,24 +438,26 @@ export function TileInspector() {
                 : undefined
             }
             note={
-              owner ? (
-                <span>
-                  Dimiliki oleh <strong style={{ color: owner.color }}>{owner.name}</strong>
-                  {isTileMortgaged ? (
-                    <span className="ml-1.5 text-rose-300">• Tergadai</span>
-                  ) : houseLevel > 0 ? (
-                    <span className="ml-1.5 text-amber-300">
-                      • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
-                    </span>
-                  ) : null}
-                </span>
-              ) : selectedBuyFirstBlocker ? (
-                <span className="font-bold text-amber-300">
-                  🔒 Terkunci (Buy First): {selectedBuyFirstBlocker.name} harus terbeli lebih dulu!
-                </span>
-              ) : (
-                'Belum dimiliki — tersedia untuk dibeli!'
-              )
+              <div className="inline-block rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-1 shadow-lg backdrop-blur-xs">
+                {owner ? (
+                  <span>
+                    Dimiliki oleh <strong style={{ color: owner.color }}>{owner.name}</strong>
+                    {isTileMortgaged ? (
+                      <span className="ml-1.5 text-rose-300">• Tergadai</span>
+                    ) : houseLevel > 0 ? (
+                      <span className="ml-1.5 text-amber-300">
+                        • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : selectedBuyFirstBlocker ? (
+                  <span className="font-bold text-amber-300">
+                    🔒 Terkunci (Buy First): {selectedBuyFirstBlocker.name} harus terbeli lebih dulu!
+                  </span>
+                ) : (
+                  'Belum dimiliki — tersedia untuk dibeli!'
+                )}
+              </div>
             }
             footer={
               <div className="space-y-2">

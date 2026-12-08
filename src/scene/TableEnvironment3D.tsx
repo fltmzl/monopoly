@@ -1,6 +1,9 @@
 import { memo, useMemo } from 'react'
-import { RoundedBox } from '@react-three/drei'
+import { RoundedBox, Text } from '@react-three/drei'
+import { BANK_VAULT_WORLD_POS } from './boardLayout'
 import { getBoardAOShadowTexture, getFeltMatTexture, getWoodTableTexture } from './boardTextures'
+
+const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
 
 function BanknoteStack({
   position,
@@ -108,6 +111,126 @@ function MiniGlobe({ position }: { position: [number, number, number] }) {
   )
 }
 
+function MiniBankVault3D({ position }: { position: [number, number, number] }) {
+  const spokeAngles = [0, Math.PI / 3, (Math.PI * 2) / 3]
+  return (
+    <group position={position} rotation={[0, -Math.PI / 2 - 0.12, 0]}>
+      {/* Dark slate marble plinth & front steps */}
+      <RoundedBox args={[1.65, 0.14, 1.32]} position={[0, 0.07, 0]} radius={0.02} smoothness={2} castShadow receiveShadow>
+        <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.2} />
+      </RoundedBox>
+      <mesh position={[0, 0.04, 0.72]} castShadow receiveShadow>
+        <boxGeometry args={[1.05, 0.08, 0.24]} />
+        <meshStandardMaterial color="#334155" roughness={0.48} />
+      </mesh>
+      <mesh position={[0, 0.09, 0.66]} castShadow receiveShadow>
+        <boxGeometry args={[0.92, 0.06, 0.16]} />
+        <meshStandardMaterial color="#475569" roughness={0.45} />
+      </mesh>
+
+      {/* Main steel bank vault body */}
+      <RoundedBox args={[1.28, 0.9, 0.96]} position={[0, 0.59, -0.06]} radius={0.03} smoothness={2} castShadow receiveShadow>
+        <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.5} />
+      </RoundedBox>
+
+      {/* Classical ivory bank facade columns */}
+      {[
+        [-0.58, 0.44],
+        [-0.36, 0.44],
+        [0.36, 0.44],
+        [0.58, 0.44],
+      ].map(([cx, cz], idx) => (
+        <group key={`col-${idx}`} position={[cx, 0.59, cz]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.048, 0.056, 0.86, 16]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.43, 0]}>
+            <boxGeometry args={[0.13, 0.05, 0.13]} />
+            <meshStandardMaterial color="#facc15" metalness={0.6} roughness={0.22} />
+          </mesh>
+          <mesh position={[0, -0.43, 0]}>
+            <boxGeometry args={[0.13, 0.05, 0.13]} />
+            <meshStandardMaterial color="#facc15" metalness={0.6} roughness={0.22} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Golden roof cornice & pediment header */}
+      <RoundedBox args={[1.44, 0.1, 1.1]} position={[0, 1.09, -0.02]} radius={0.02} smoothness={2} castShadow>
+        <meshStandardMaterial color="#eab308" metalness={0.55} roughness={0.24} />
+      </RoundedBox>
+      <mesh position={[0, 1.24, -0.02]} rotation={[0, Math.PI / 4, 0]} scale={[1.15, 0.34, 0.9]} castShadow>
+        <coneGeometry args={[0.84, 0.65, 4]} />
+        <meshStandardMaterial color="#ca8a04" metalness={0.5} roughness={0.28} />
+      </mesh>
+
+      {/* Bold "BANK" Signplate */}
+      <mesh position={[0, 1.13, 0.55]}>
+        <boxGeometry args={[0.64, 0.18, 0.04]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.3} />
+      </mesh>
+      <Text
+        font={GAME_FONT_URL}
+        position={[0, 1.13, 0.576]}
+        fontSize={0.125}
+        color="#fde047"
+        outlineWidth={0.01}
+        outlineColor="#78350f"
+        anchorX="center"
+        anchorY="middle"
+      >
+        BANK
+      </Text>
+
+      {/* Circular Golden Safe Vault Door + Locking Spokes */}
+      <group position={[0, 0.54, 0.43]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.29, 0.29, 0.06, 28]} />
+          <meshStandardMaterial color="#facc15" metalness={0.72} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 0, 0.025]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.23, 0.23, 0.03, 24]} />
+          <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0, 0.046]}>
+          <torusGeometry args={[0.12, 0.014, 10, 24]} />
+          <meshStandardMaterial color="#fde047" metalness={0.8} roughness={0.18} />
+        </mesh>
+        {spokeAngles.map((ang, sIdx) => (
+          <mesh key={`sp-${sIdx}`} position={[0, 0, 0.046]} rotation={[0, 0, ang]}>
+            <boxGeometry args={[0.24, 0.02, 0.02]} />
+            <meshStandardMaterial color="#fde047" metalness={0.8} roughness={0.18} />
+          </mesh>
+        ))}
+        {/* Glowing vault emerald lock indicator */}
+        <mesh position={[0.23, 0.22, 0.01]}>
+          <sphereGeometry args={[0.028, 12, 10]} />
+          <meshBasicMaterial color="#4ade80" />
+        </mesh>
+      </group>
+
+      {/* Gold bullion ingots & cash stack right beside vault entrance */}
+      <mesh position={[-0.68, 0.175, 0.25]} rotation={[0, 0.2, 0]} castShadow>
+        <boxGeometry args={[0.24, 0.07, 0.14]} />
+        <meshStandardMaterial color="#fde047" metalness={0.78} roughness={0.18} />
+      </mesh>
+      <mesh position={[-0.68, 0.24, 0.25]} rotation={[0, -0.1, 0]} castShadow>
+        <boxGeometry args={[0.2, 0.06, 0.12]} />
+        <meshStandardMaterial color="#facc15" metalness={0.78} roughness={0.18} />
+      </mesh>
+      <mesh position={[0.68, 0.16, 0.22]} rotation={[0, -0.25, 0]} castShadow>
+        <boxGeometry args={[0.26, 0.05, 0.14]} />
+        <meshStandardMaterial color="#86efac" roughness={0.55} />
+      </mesh>
+      <mesh position={[0.68, 0.165, 0.22]} rotation={[0, -0.25, 0]}>
+        <boxGeometry args={[0.08, 0.056, 0.145]} />
+        <meshStandardMaterial color="#facc15" roughness={0.4} />
+      </mesh>
+    </group>
+  )
+}
+
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
@@ -142,6 +265,7 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
       <MiniGlobe position={[-7.9, -0.19, -5.0]} />
 
       <BanknoteStack position={[5.2, -0.18, 7.6]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
+      <MiniBankVault3D position={BANK_VAULT_WORLD_POS} />
     </group>
   )
 })

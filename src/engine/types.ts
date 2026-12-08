@@ -508,6 +508,12 @@ export type GameAction =
       playerId: string
     }
 
+export type CashEndpoint =
+  | { kind: 'player'; playerId: string }
+  | { kind: 'pot' }
+  | { kind: 'start' }
+  | { kind: 'bank' }
+
 export type GameEvent =
   | {
       type: 'DICE_ROLLED'
@@ -538,6 +544,13 @@ export type GameEvent =
       type: 'CASH_ADJUSTED'
       playerId: string
       delta: number
+      reason: string
+    }
+  | {
+      type: 'CASH_FLOW'
+      from: CashEndpoint
+      to: CashEndpoint
+      amount: number
       reason: string
     }
   | {

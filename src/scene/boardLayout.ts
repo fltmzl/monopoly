@@ -86,6 +86,9 @@ const SLOT_OFFSETS: [number, number][] = [
   [0.3, 0.26],
 ]
 
+export const POT_WORLD_POS: [number, number, number] = [0, 0.244, -1.25]
+export const BANK_VAULT_WORLD_POS: [number, number, number] = [7.85, -0.18, -0.5]
+
 export function getTokenWorldTarget(tileId: number, slotIndex: number): [number, number] {
   const t = TILE_TRANSFORMS[tileId] ?? TILE_TRANSFORMS[0]
   const [ox, oz] = SLOT_OFFSETS[slotIndex % SLOT_OFFSETS.length]
