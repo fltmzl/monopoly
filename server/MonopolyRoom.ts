@@ -49,7 +49,19 @@ function generateRoomCode(): string {
   return code
 }
 
-const VALID_TOKENS: TokenShape[] = ['crown', 'rocket', 'car', 'hat', 'ship', 'plane', 'gem', 'cat']
+const VALID_TOKENS: TokenShape[] = [
+  'crown',
+  'rocket',
+  'car',
+  'hat',
+  'ship',
+  'plane',
+  'gem',
+  'cat',
+  'turban',
+  'mouse',
+  'pig',
+]
 const BOT_NAMES = ['Baron', 'Mina', 'Rex', 'Kira', 'Zane', 'Luna', 'Bimo', 'Vivi']
 
 export class MonopolyRoom extends Room {

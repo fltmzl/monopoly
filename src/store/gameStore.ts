@@ -155,6 +155,7 @@ export const TOKEN_OPTIONS: { value: TokenShape; label: string }[] = [
   { value: 'cat', label: 'Kucing' },
   { value: 'turban', label: 'Surban' },
   { value: 'mouse', label: 'Tikus' },
+  { value: 'pig', label: 'Babi' },
 ]
 
 function sleep(ms: number): Promise<void> {
@@ -798,11 +799,20 @@ function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<s
   return emotes
 }
 
+export interface ActiveTokenMove {
+  playerId: string
+  from: number
+  steps: number
+  stepMs: number
+  startedAt: number
+}
+
 interface GameStoreState {
   screen: ScreenMode
   playMode: PlayMode
   game: GameState
   visualPositions: Record<string, number>
+  activeTokenMove: ActiveTokenMove | null
   isAnimating: boolean
   isRollingDice: boolean
   rollNonce: number
@@ -1036,9 +1046,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (moveEvents.length > 0 || jailedEvent) {
       for (const moveEvent of moveEvents) {
         const count = Math.abs(moveEvent.steps)
-        const baseStepMs = count > 12 ? 65 : 165
+        const baseStepMs = count > 12 ? 120 : 280
         const stepDelay = Math.round(baseStepMs / get().animationSpeed)
         const dir = moveEvent.steps >= 0 ? 1 : -1
+        if (count > 0) {
+          set({
+            activeTokenMove: {
+              playerId: moveEvent.playerId,
+              from: moveEvent.from,
+              steps: moveEvent.steps,
+              stepMs: stepDelay,
+              startedAt: performance.now(),
+            },
+          })
+        }
         for (let step = 1; step <= count; step += 1) {
           if (abortIfStale()) return
           const intermediatePos =
@@ -1054,6 +1075,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           await sleep(stepDelay)
         }
       }
+
+      if (abortIfStale()) return
+      set({ activeTokenMove: null })
 
       if (jailedEvent) {
         await sleep(Math.round(320 / get().animationSpeed))
@@ -1268,6 +1292,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     set((curr) => ({
       game: nextGame,
       visualPositions: buildVisualPositions(nextGame),
+      activeTokenMove: null,
       isAnimating: false,
       isRollingDice: false,
       onlineTradeComposingPlayerId: null,
@@ -1456,6 +1481,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           isAnimating: false,
           isRollingDice: false,
           activeDiceSim: null,
+          activeTokenMove: null,
           pathTrailTileIds: [],
           displayDice: normalizedGame.lastDice ?? curr.displayDice,
           drawnCardPopup: syncDrawnCardPopupFromState(normalizedGame),
@@ -1717,6 +1743,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     playMode: 'local',
     game: initialGame,
     visualPositions: buildVisualPositions(initialGame),
+    activeTokenMove: null,
     isAnimating: false,
     isRollingDice: false,
     rollNonce: 0,
@@ -1797,6 +1824,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         deviceHandedOffNotice: null,
         game: nextGame,
         visualPositions: buildVisualPositions(nextGame),
+        activeTokenMove: null,
         isAnimating: false,
         isRollingDice: false,
         displayDice: [1, 1],

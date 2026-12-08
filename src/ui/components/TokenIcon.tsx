@@ -62,5 +62,26 @@ export function TokenIcon({
           <path d="M4 14.5h3M17 14.5h3M4.5 16.5l2.5-.5M19.5 16.5l-2.5-.5" />
         </svg>
       )
+    case 'pig':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          <path d="M5.5 9.5L4 5.5l4 1.8" />
+          <path d="M18.5 9.5L20 5.5l-4 1.8" />
+          <circle cx="12" cy="13" r="7" />
+          <ellipse cx="12" cy="14.5" rx="3.5" ry="2.4" />
+          <circle cx="10.7" cy="14.5" r="0.6" fill="currentColor" />
+          <circle cx="13.3" cy="14.5" r="0.6" fill="currentColor" />
+          <circle cx="9.2" cy="10.8" r="0.7" fill="currentColor" />
+          <circle cx="14.8" cy="10.8" r="0.7" fill="currentColor" />
+        </svg>
+      )
   }
 }

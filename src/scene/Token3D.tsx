@@ -1,565 +1,707 @@
-import { useRef } from 'react'
+import { useMemo, useRef, type MutableRefObject, type RefObject } from 'react'
 import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import type { Player, TokenShape } from '../engine'
+import { BOARD_SIZE, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { getTokenWorldTarget } from './boardLayout'
 
-function TokenModel({ shape, color }: { shape: TokenShape; color: string }) {
-  if (shape === 'crown') {
-    const prongAngles = Array.from({ length: 8 }, (_, i) => (i * Math.PI * 2) / 8)
-    return (
-      <group>
-        {/* Sleek dark & player-colored pedestal */}
-        <mesh position={[0, 0.036, 0]} castShadow>
-          <cylinderGeometry args={[0.215, 0.245, 0.064, 36]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.068, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.216, 0.015, 16, 40]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.28} />
-        </mesh>
+interface TokenMotionState {
+  dx: number
+  dz: number
+  dist: number
+  isMoving: boolean
+  moveBlend: number
+  hopProgress: number
+  isCurrentTurn: boolean
+  inJail: boolean
+  bankrupt: boolean
+  slotSeed: number
+}
 
-        {/* Plush player-colored velvet dome cushion */}
-        <mesh position={[0, 0.23, 0]} scale={[1.0, 0.72, 1.0]} castShadow>
-          <sphereGeometry args={[0.175, 32, 24]} />
-          <meshStandardMaterial color={color} roughness={0.78} />
-        </mesh>
+function shortestAngleDiff(current: number, target: number): number {
+  let diff = (target - current) % (Math.PI * 2)
+  if (diff > Math.PI) diff -= Math.PI * 2
+  if (diff < -Math.PI) diff += Math.PI * 2
+  return diff
+}
 
-        {/* Sculpted golden crown circlet & lower beaded rim */}
-        <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <torusGeometry args={[0.186, 0.018, 16, 40]} />
-          <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.2} />
-        </mesh>
-        <mesh position={[0, 0.19, 0]} castShadow>
-          <cylinderGeometry args={[0.215, 0.185, 0.11, 36, 1, true]} />
-          <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.22} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh position={[0, 0.19, 0]} castShadow>
-          <cylinderGeometry args={[0.213, 0.183, 0.11, 36]} />
-          <meshStandardMaterial color="#eab308" metalness={0.6} roughness={0.25} />
-        </mesh>
+function lerpAngle(current: number, target: number, alpha: number): number {
+  return current + shortestAngleDiff(current, target) * alpha
+}
 
-        {/* 8 smooth golden prongs with pearl/gem tips & band jewels */}
-        {prongAngles.map((ang, idx) => {
-          const px = Math.cos(ang) * 0.215
-          const pz = Math.sin(ang) * 0.215
-          const jx = Math.cos(ang) * 0.204
-          const jz = Math.sin(ang) * 0.204
-          return (
-            <group key={idx}>
-              <mesh position={[px, 0.29, pz]} castShadow>
-                <coneGeometry args={[0.036, 0.11, 16]} />
-                <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.2} />
-              </mesh>
-              <mesh position={[px, 0.348, pz]} castShadow>
-                <sphereGeometry args={[0.022, 16, 14]} />
-                <meshStandardMaterial color="#fde047" metalness={0.5} roughness={0.18} />
-              </mesh>
-              <mesh position={[jx, 0.192, jz]}>
-                <sphereGeometry args={[0.018, 14, 12]} />
-                <meshStandardMaterial
-                  color={idx % 2 === 0 ? color : '#ffffff'}
-                  emissive={idx % 2 === 0 ? color : '#38bdf8'}
-                  emissiveIntensity={0.45}
-                  roughness={0.15}
-                />
-              </mesh>
-            </group>
-          )
-        })}
+const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
+  'plane',
+  'car',
+  'turban',
+  'ship',
+  'rocket',
+  'cat',
+  'mouse',
+  'crown',
+  'gem',
+  'hat',
+  'pig',
+])
 
-        {/* Royal crown orb & finial jewel */}
-        <mesh position={[0, 0.372, 0]} castShadow>
-          <sphereGeometry args={[0.05, 24, 20]} />
-          <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.18} />
-        </mesh>
-        <mesh position={[0, 0.432, 0]}>
-          <sphereGeometry args={[0.032, 20, 18]} />
-          <meshStandardMaterial
-            color="#ffffff"
-            emissive={color}
-            emissiveIntensity={0.55}
-            roughness={0.1}
-          />
-        </mesh>
-      </group>
+function PlaneTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const airframeRef = useRef<THREE.Group>(null)
+  const poleRef = useRef<THREE.Mesh>(null)
+  const flameLeftRef = useRef<THREE.Group>(null)
+  const flameRightRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.35)
+
+  useFrame((state, delta) => {
+    const airframe = airframeRef.current
+    if (!airframe) return
+
+    if (airframe.rotation.order !== 'YZX') {
+      airframe.rotation.order = 'YZX'
+    }
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      airframe.position.set(0, 0.24, 0)
+      airframe.rotation.set(0.15, yawRef.current, -0.25)
+      if (poleRef.current) poleRef.current.scale.set(1, 0.75, 1)
+      if (flameLeftRef.current) flameLeftRef.current.visible = false
+      if (flameRightRef.current) flameRightRef.current.visible = false
+      return
+    }
+
+    // Smooth yaw heading into movement direction (+X is plane nose)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(-m.dz, m.dx)
+      const nextYaw = lerpAngle(yawRef.current, targetYaw, 1 - Math.exp(-14 * dt))
+      yawDiff = nextYaw - yawRef.current
+      yawRef.current = nextYaw
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.35, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle hover + gentle air banking (calmer if jailed)
+    const idleAmp = inJail ? 0.01 : isTurn ? 0.032 : 0.016
+    const idleHover = Math.sin(t * 2.5 + seed) * idleAmp
+    const idleRoll = inJail ? 0 : Math.sin(t * 1.6 + seed) * (isTurn ? 0.085 : 0.045)
+    const idlePitch = inJail ? 0 : Math.cos(t * 2.0 + seed) * (isTurn ? 0.045 : 0.02)
+
+    // Continuous cruise flight with lively lateral bank/weave & vertical wave
+    const cruiseLift = blend * 0.54
+    const climbDelta = (m?.isMoving ? 1 : 0) - blend
+    const flightBobY = Math.sin(t * 5.2 + seed) * 0.075 * blend
+    const flightSwayPitch = Math.cos(t * 5.2 + seed) * 0.095 * blend
+    const flightSwayRoll = Math.sin(t * 3.8 + seed) * 0.22 * blend
+    const lateralSway = Math.sin(t * 3.8 + seed - 0.5) * 0.055 * blend
+    const swayX = Math.sin(yawRef.current) * lateralSway
+    const swayZ = Math.cos(yawRef.current) * lateralSway
+
+    const flightPitch = THREE.MathUtils.clamp(climbDelta * 0.42, -0.28, 0.34) + flightSwayPitch
+    const turnBank = THREE.MathUtils.clamp(yawDiff * 2.6, -0.45, 0.45)
+    const flightRoll = turnBank * blend + flightSwayRoll
+
+    airframe.position.set(
+      swayX,
+      0.292 + idleHover * (1 - blend * 0.7) + cruiseLift + flightBobY,
+      swayZ,
     )
-  }
-
-  if (shape === 'rocket') {
-    const finAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]
-    return (
-      <group>
-        {/* Launchpad base & glowing exhaust flame */}
-        <mesh position={[0, 0.03, 0]} castShadow>
-          <cylinderGeometry args={[0.205, 0.235, 0.055, 36]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.058, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.206, 0.013, 16, 36]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.095, 0]}>
-          <coneGeometry args={[0.09, 0.11, 24]} />
-          <meshBasicMaterial color="#fb923c" />
-        </mesh>
-        <mesh position={[0, 0.105, 0]}>
-          <coneGeometry args={[0.05, 0.08, 20]} />
-          <meshBasicMaterial color="#fef08a" />
-        </mesh>
-
-        {/* Thruster nozzle */}
-        <mesh position={[0, 0.155, 0]} castShadow>
-          <cylinderGeometry args={[0.08, 0.11, 0.07, 28]} />
-          <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.25} />
-        </mesh>
-
-        {/* Smooth contoured fuselage */}
-        <mesh position={[0, 0.34, 0]} scale={[1.0, 1.55, 1.0]} castShadow>
-          <sphereGeometry args={[0.145, 32, 24]} />
-          <meshStandardMaterial color="#f8fafc" metalness={0.2} roughness={0.22} />
-        </mesh>
-        {/* Player-colored nose cap & mid ring */}
-        <mesh position={[0, 0.515, 0]} castShadow>
-          <coneGeometry args={[0.098, 0.16, 32]} />
-          <meshStandardMaterial color={color} metalness={0.2} roughness={0.25} />
-        </mesh>
-        <mesh position={[0, 0.455, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.108, 0.015, 16, 36]} />
-          <meshStandardMaterial color={color} roughness={0.28} />
-        </mesh>
-
-        {/* Circular porthole window */}
-        <mesh position={[0, 0.365, 0.138]} castShadow>
-          <torusGeometry args={[0.044, 0.012, 16, 28]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.2} />
-        </mesh>
-        <mesh position={[0, 0.365, 0.132]}>
-          <sphereGeometry args={[0.042, 20, 18]} />
-          <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.35} roughness={0.1} metalness={0.2} />
-        </mesh>
-
-        {/* 3 smooth radial swept fins */}
-        {finAngles.map((ang, idx) => (
-          <group key={idx} rotation={[0, ang, 0]}>
-            <mesh position={[0.145, 0.21, 0]} rotation={[0, 0, -0.34]} scale={[0.9, 1.45, 0.35]} castShadow>
-              <sphereGeometry args={[0.075, 20, 16]} />
-              <meshStandardMaterial color={color} roughness={0.3} />
-            </mesh>
-          </group>
-        ))}
-      </group>
+    airframe.rotation.set(
+      idleRoll * (1 - blend) + flightRoll,
+      yawRef.current,
+      idlePitch * (1 - blend) + flightPitch,
     )
-  }
 
-  if (shape === 'car') {
-    return (
-      <group>
-        {/* Sleek base shadow rim */}
-        <mesh position={[0, 0.025, 0]} castShadow>
-          <cylinderGeometry args={[0.23, 0.245, 0.032, 36]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.6} />
-        </mesh>
+    // Retract support pole smoothly while plane is airborne
+    if (poleRef.current) {
+      const targetPoleScale = THREE.MathUtils.lerp(1, 0.22, blend)
+      poleRef.current.scale.y = THREE.MathUtils.lerp(
+        poleRef.current.scale.y,
+        targetPoleScale,
+        1 - Math.exp(-12 * dt),
+      )
+      poleRef.current.position.y = 0.068 + 0.09 * poleRef.current.scale.y
+    }
 
-        {/* Sculpted rounded sports car lower body */}
-        <mesh position={[0, 0.125, 0]} scale={[1.65, 0.56, 1.0]} castShadow>
-          <sphereGeometry args={[0.145, 32, 20]} />
-          <meshStandardMaterial color={color} metalness={0.35} roughness={0.2} />
-        </mesh>
-        {/* Rounded front bumper & silver grille */}
-        <mesh position={[0.215, 0.11, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <capsuleGeometry args={[0.03, 0.13, 10, 18]} />
-          <meshStandardMaterial color="#e2e8f0" metalness={0.6} roughness={0.25} />
-        </mesh>
-        {/* Smooth streamlined glass cabin dome */}
-        <mesh position={[-0.02, 0.205, 0]} scale={[1.25, 0.68, 0.92]} castShadow>
-          <sphereGeometry args={[0.115, 32, 22]} />
-          <meshPhysicalMaterial color="#bae6fd" roughness={0.08} metalness={0.15} clearcoat={1} />
-        </mesh>
-        {/* Painted roof cap strip */}
-        <mesh position={[-0.025, 0.258, 0]} scale={[0.95, 0.34, 0.86]} castShadow>
-          <sphereGeometry args={[0.095, 24, 16]} />
-          <meshStandardMaterial color={color} metalness={0.35} roughness={0.22} />
-        </mesh>
+    // Dual turbine afterburner pulse
+    const flicker = 0.88 + Math.sin(t * 34 + seed) * 0.16
+    const flameLen = (inJail ? 0.18 : 0.42 + blend * 1.45) * flicker
+    const flameRad = 0.72 + blend * 0.55
+    for (const flame of [flameLeftRef.current, flameRightRef.current]) {
+      if (!flame) continue
+      flame.visible = !inJail
+      flame.scale.set(flameRad, flameLen, flameRad)
+    }
+  })
 
-        {/* Sleek rounded rear spoiler */}
-        <mesh position={[-0.205, 0.205, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <capsuleGeometry args={[0.015, 0.18, 8, 14]} />
-          <meshStandardMaterial color={color} metalness={0.3} roughness={0.25} />
-        </mesh>
+  return (
+    <group>
+      {/* Sleek display stand grounded on tile */}
+      <mesh position={[0, 0.036, 0]} castShadow>
+        <cylinderGeometry args={[0.185, 0.22, 0.056, 36]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.064, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.186, 0.012, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
+      </mesh>
+      <mesh ref={poleRef} position={[-0.015, 0.158, 0]} castShadow>
+        <cylinderGeometry args={[0.024, 0.042, 0.18, 20]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.22} />
+      </mesh>
 
-        {/* Glowing warm headlights & ruby taillights */}
-        <mesh position={[0.218, 0.132, 0.068]}>
-          <sphereGeometry args={[0.02, 14, 12]} />
-          <meshBasicMaterial color="#fef08a" />
-        </mesh>
-        <mesh position={[0.218, 0.132, -0.068]}>
-          <sphereGeometry args={[0.02, 14, 12]} />
-          <meshBasicMaterial color="#fef08a" />
-        </mesh>
-        <mesh position={[-0.22, 0.135, 0.065]}>
-          <sphereGeometry args={[0.016, 12, 10]} />
-          <meshBasicMaterial color="#ef4444" />
-        </mesh>
-        <mesh position={[-0.22, 0.135, -0.065]}>
-          <sphereGeometry args={[0.016, 12, 10]} />
-          <meshBasicMaterial color="#ef4444" />
-        </mesh>
-
-        {/* 4 smooth tires with metallic rims */}
-        {[
-          [-0.13, 0.072, 0.128],
-          [0.13, 0.072, 0.128],
-          [-0.13, 0.072, -0.128],
-          [0.13, 0.072, -0.128],
-        ].map(([wx, wy, wz], idx) => (
-          <group key={idx} position={[wx, wy, wz]}>
-            <mesh castShadow>
-              <torusGeometry args={[0.048, 0.022, 16, 28]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.85} />
-            </mesh>
-            <mesh rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.036, 0.036, 0.038, 20]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.2} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-    )
-  }
-
-  if (shape === 'ship') {
-    return (
-      <group>
-        {/* Subtle ocean wave wake ring */}
-        <mesh position={[0, 0.025, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.45, 0.92, 1.0]}>
-          <torusGeometry args={[0.175, 0.016, 14, 36]} />
-          <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.2} roughness={0.2} />
-        </mesh>
-
-        {/* Sculpted smooth yacht hull */}
-        <mesh position={[0.01, 0.105, 0]} scale={[1.85, 0.58, 0.96]} castShadow>
-          <sphereGeometry args={[0.135, 32, 22]} />
-          <meshStandardMaterial color={color} metalness={0.22} roughness={0.25} />
-        </mesh>
-        {/* Crisp white hull waterline stripe */}
-        <mesh position={[0.01, 0.132, 0]} scale={[1.72, 0.25, 0.92]}>
-          <sphereGeometry args={[0.136, 28, 16]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.35} />
-        </mesh>
-
-        {/* Rounded upper cabin & curved bridge glass */}
-        <mesh position={[-0.03, 0.2, 0]} scale={[1.38, 0.65, 0.85]} castShadow>
-          <sphereGeometry args={[0.11, 28, 20]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.28} />
-        </mesh>
-        <mesh position={[0.015, 0.212, 0]} scale={[1.15, 0.36, 0.87]}>
-          <sphereGeometry args={[0.102, 24, 14]} />
-          <meshPhysicalMaterial color="#38bdf8" roughness={0.1} metalness={0.15} clearcoat={1} />
-        </mesh>
-        <mesh position={[-0.04, 0.275, 0]} scale={[1.1, 0.5, 0.78]} castShadow>
-          <sphereGeometry args={[0.075, 24, 16]} />
-          <meshStandardMaterial color={color} roughness={0.3} />
-        </mesh>
-
-        {/* Twin angled golden-tipped smokestacks & radar mast */}
-        <mesh position={[-0.08, 0.34, 0]} rotation={[0, 0, 0.12]} castShadow>
-          <cylinderGeometry args={[0.034, 0.044, 0.11, 24]} />
-          <meshStandardMaterial color="#facc15" metalness={0.5} roughness={0.22} />
-        </mesh>
-        <mesh position={[0.01, 0.345, 0]} castShadow>
-          <cylinderGeometry args={[0.008, 0.012, 0.11, 12]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.2} />
-        </mesh>
-      </group>
-    )
-  }
-
-  if (shape === 'plane') {
-    return (
-      <group>
-        {/* Sleek display stand */}
-        <mesh position={[0, 0.036, 0]} castShadow>
-          <cylinderGeometry args={[0.185, 0.22, 0.056, 36]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 0.064, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.186, 0.012, 16, 36]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
-        </mesh>
-        <mesh position={[-0.02, 0.16, 0]} rotation={[0, 0, -0.15]} castShadow>
-          <cylinderGeometry args={[0.026, 0.045, 0.18, 20]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.22} />
-        </mesh>
-
+      {/* Animated jet airframe (hovers in idle, banks & flies along heading when moving) */}
+      <group ref={airframeRef} position={[0, 0.292, 0]}>
         {/* Streamlined fuselage & pointed radome nose */}
-        <mesh position={[0, 0.285, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <mesh position={[0, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
           <capsuleGeometry args={[0.068, 0.26, 16, 28]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.18} metalness={0.15} />
         </mesh>
-        <mesh position={[0.195, 0.285, 0]} rotation={[0, 0, -Math.PI / 2]} castShadow>
+        <mesh position={[0.195, 0, 0]} rotation={[0, 0, -Math.PI / 2]} castShadow>
           <coneGeometry args={[0.056, 0.1, 28]} />
           <meshStandardMaterial color={color} roughness={0.25} />
         </mesh>
         {/* Glossy cockpit canopy */}
-        <mesh position={[0.11, 0.328, 0]} scale={[1.35, 0.72, 0.85]}>
+        <mesh position={[0.11, 0.043, 0]} scale={[1.35, 0.72, 0.85]}>
           <sphereGeometry args={[0.046, 20, 16]} />
           <meshPhysicalMaterial color="#0284c7" roughness={0.08} metalness={0.2} clearcoat={1} />
         </mesh>
 
-        {/* Smooth swept wings + underwing jet turbines */}
-        <mesh position={[0.01, 0.275, 0.13]} rotation={[Math.PI / 2, 0, 0.28]} scale={[0.9, 1.35, 0.22]} castShadow>
+        {/* Smooth swept wings + underwing jet turbines + afterburners */}
+        <mesh position={[0.01, -0.01, 0.13]} rotation={[Math.PI / 2, 0, 0.28]} scale={[0.9, 1.35, 0.22]} castShadow>
           <sphereGeometry args={[0.14, 24, 16]} />
           <meshStandardMaterial color={color} roughness={0.25} />
         </mesh>
-        <mesh position={[0.01, 0.275, -0.13]} rotation={[Math.PI / 2, 0, -0.28]} scale={[0.9, 1.35, 0.22]} castShadow>
+        <mesh position={[0.01, -0.01, -0.13]} rotation={[Math.PI / 2, 0, -0.28]} scale={[0.9, 1.35, 0.22]} castShadow>
           <sphereGeometry args={[0.14, 24, 16]} />
           <meshStandardMaterial color={color} roughness={0.25} />
         </mesh>
-        <mesh position={[0.03, 0.238, 0.125]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <mesh position={[0.03, -0.047, 0.125]} rotation={[0, 0, Math.PI / 2]} castShadow>
           <cylinderGeometry args={[0.025, 0.022, 0.09, 20]} />
           <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.25} />
         </mesh>
-        <mesh position={[0.03, 0.238, -0.125]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <mesh position={[0.03, -0.047, -0.125]} rotation={[0, 0, Math.PI / 2]} castShadow>
           <cylinderGeometry args={[0.025, 0.022, 0.09, 20]} />
           <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.25} />
         </mesh>
 
+        {/* Twin turbine exhaust flames */}
+        <group ref={flameLeftRef} position={[-0.02, -0.047, 0.125]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh position={[0, 0.03, 0]}>
+            <coneGeometry args={[0.022, 0.07, 14]} />
+            <meshBasicMaterial color="#fb923c" transparent opacity={0.85} />
+          </mesh>
+          <mesh position={[0, 0.022, 0]}>
+            <coneGeometry args={[0.012, 0.048, 12]} />
+            <meshBasicMaterial color="#fef08a" />
+          </mesh>
+        </group>
+        <group ref={flameRightRef} position={[-0.02, -0.047, -0.125]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh position={[0, 0.03, 0]}>
+            <coneGeometry args={[0.022, 0.07, 14]} />
+            <meshBasicMaterial color="#fb923c" transparent opacity={0.85} />
+          </mesh>
+          <mesh position={[0, 0.022, 0]}>
+            <coneGeometry args={[0.012, 0.048, 12]} />
+            <meshBasicMaterial color="#fef08a" />
+          </mesh>
+        </group>
+
         {/* Swept tail fin & horizontal stabilizers */}
-        <mesh position={[-0.145, 0.375, 0]} rotation={[0, 0, 0.35]} scale={[0.9, 1.4, 0.24]} castShadow>
+        <mesh position={[-0.145, 0.09, 0]} rotation={[0, 0, 0.35]} scale={[0.9, 1.4, 0.24]} castShadow>
           <sphereGeometry args={[0.075, 20, 16]} />
           <meshStandardMaterial color={color} roughness={0.25} />
         </mesh>
-        <mesh position={[-0.145, 0.295, 0]} scale={[0.65, 0.18, 1.4]} castShadow>
+        <mesh position={[-0.145, 0.01, 0]} scale={[0.65, 0.18, 1.4]} castShadow>
           <sphereGeometry args={[0.085, 20, 14]} />
           <meshStandardMaterial color={color} roughness={0.28} />
         </mesh>
       </group>
+    </group>
+  )
+}
+
+function CarTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const carRootRef = useRef<THREE.Group>(null)
+  const chassisRef = useRef<THREE.Group>(null)
+  const frontSteerRefs = useRef<(THREE.Group | null)[]>([null, null])
+  const wheelSpinRefs = useRef<(THREE.Group | null)[]>([null, null, null, null])
+  const exhaustLeftRef = useRef<THREE.Group>(null)
+  const exhaustRightRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.35)
+  const steerRef = useRef(0)
+  const spinAngleRef = useRef(0)
+
+  useFrame((state, delta) => {
+    const carRoot = carRootRef.current
+    const chassis = chassisRef.current
+    if (!carRoot || !chassis) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      carRoot.position.set(0, 0, 0)
+      carRoot.rotation.set(0, yawRef.current, 0)
+      chassis.position.set(0, -0.015, 0)
+      chassis.rotation.set(-0.14, 0, -0.07)
+      for (const fg of frontSteerRefs.current) {
+        if (fg) fg.rotation.y = 0
+      }
+      if (exhaustLeftRef.current) exhaustLeftRef.current.visible = false
+      if (exhaustRightRef.current) exhaustRightRef.current.visible = false
+      return
+    }
+
+    // Smooth yaw heading into movement direction (+X is racecar nose)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(-m.dz, m.dx)
+      const alpha = 1 - Math.exp(-14 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.35, 1 - Math.exp(-4 * dt))
+    }
+
+    // Arrogant S-curve swerve weave & lateral drift while cruising (fades smoothly to 0 on park)
+    const swervePhase = t * 4.4 + seed
+    const swerveYaw = Math.sin(swervePhase) * 0.24 * blend
+    const swerveDrift = Math.sin(swervePhase - 0.55) * 0.068 * blend
+    const driftX = Math.sin(yawRef.current) * swerveDrift
+    const driftZ = Math.cos(yawRef.current) * swerveDrift
+    carRoot.position.set(driftX, 0, driftZ)
+    carRoot.rotation.set(0, yawRef.current + swerveYaw, 0)
+
+    // Front wheel steering follows cornering + arrogant weave carve, while all 4 slicks spin forward
+    const swerveSteer = Math.cos(swervePhase) * 0.34 * blend
+    const targetSteer =
+      m && m.dist > 0.06
+        ? THREE.MathUtils.clamp(yawDiff * 4.5 + swerveSteer, -0.48, 0.48)
+        : 0
+    steerRef.current = THREE.MathUtils.lerp(steerRef.current, targetSteer, 1 - Math.exp(-16 * dt))
+    for (const fg of frontSteerRefs.current) {
+      if (fg) fg.rotation.y = steerRef.current
+    }
+
+    if (blend > 0.005) {
+      spinAngleRef.current += dt * (3.0 + blend * 20.0) * blend
+    }
+    for (const wg of wheelSpinRefs.current) {
+      if (wg) wg.rotation.z = -spinAngleRef.current
+    }
+
+    // Idle racing-engine purr + impatient throttle pulse vs aggressive suspension squat, body roll & weave lean
+    const idleAmp = inJail ? 0.3 : isTurn ? 1.35 : 0.65
+    const throttlePulse = !inJail && isTurn ? Math.pow(Math.max(0, Math.sin(t * 2.4 + seed)), 6) : 0
+    const enginePurr = Math.sin(t * 32 + seed) * 0.0024 * idleAmp
+    const idleBreath = Math.sin(t * 3.6 + seed) * 0.0045 * idleAmp
+    const idleRoll = inJail ? 0 : Math.sin(t * 2.2 + seed) * (isTurn ? 0.028 : 0.01) + throttlePulse * 0.025
+    const idlePitch = inJail ? 0 : Math.cos(t * 3.6 + seed) * (isTurn ? 0.018 : 0.008) + throttlePulse * 0.032
+
+    const roadBounce = (Math.sin(t * 16 + seed) * 0.0075 + Math.sin(t * 7.0 + seed) * 0.0055) * blend
+    const swerveRoll = Math.cos(swervePhase) * 0.11 * blend
+    const driveSwayPitch = Math.cos(t * 16 + seed) * 0.022 * blend
+    const climbDelta = (m?.isMoving ? 1 : 0) - blend
+    const accelPitch = THREE.MathUtils.clamp(climbDelta * 0.25, -0.14, 0.18)
+    const turnRoll = THREE.MathUtils.clamp(yawDiff * 2.9, -0.28, 0.28) * blend
+
+    chassis.position.set(
+      0,
+      enginePurr * (1 - blend * 0.35) + idleBreath * (1 - blend * 0.5) + roadBounce,
+      0,
     )
-  }
+    chassis.rotation.set(
+      idleRoll * (1 - blend) + turnRoll + swerveRoll,
+      0,
+      idlePitch * (1 - blend) + accelPitch + driveSwayPitch,
+    )
 
-  if (shape === 'gem') {
-    const prongAngles = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2]
-    return (
-      <group>
-        {/* Multi-tiered golden chalice pedestal */}
-        <mesh position={[0, 0.036, 0]} castShadow>
-          <cylinderGeometry args={[0.19, 0.235, 0.065, 36]} />
-          <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.2} />
-        </mesh>
-        <mesh position={[0, 0.09, 0]} castShadow>
-          <cylinderGeometry args={[0.11, 0.17, 0.055, 32]} />
-          <meshStandardMaterial color="#eab308" metalness={0.6} roughness={0.22} />
-        </mesh>
-        <mesh position={[0, 0.125, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.12, 0.015, 16, 36]} />
-          <meshStandardMaterial color="#fde047" metalness={0.65} roughness={0.18} />
-        </mesh>
+    // Twin racing exhaust afterburner flare on throttle idle & high-speed weave
+    const showExhaust = !inJail && (isTurn || blend > 0.05)
+    const exhaustFlicker = 0.85 + Math.sin(t * 36 + seed) * 0.22
+    const exhaustLen = ((isTurn ? 0.4 + throttlePulse * 0.55 : 0.14) + blend * 1.35) * exhaustFlicker
+    const exhaustRad = 0.78 + blend * 0.5 + throttlePulse * 0.25
+    for (const ex of [exhaustLeftRef.current, exhaustRightRef.current]) {
+      if (!ex) continue
+      ex.visible = showExhaust
+      ex.scale.set(exhaustRad, exhaustLen, exhaustRad)
+    }
+  })
 
-        {/* 4 golden setting claws */}
-        {prongAngles.map((ang, idx) => (
-          <mesh
-            key={idx}
-            position={[Math.cos(ang) * 0.145, 0.22, Math.sin(ang) * 0.145]}
-            rotation={[Math.sin(ang) * 0.3, 0, -Math.cos(ang) * 0.3]}
-            castShadow
-          >
-            <capsuleGeometry args={[0.014, 0.14, 10, 14]} />
-            <meshStandardMaterial color="#facc15" metalness={0.7} roughness={0.18} />
+  const wheelConfigs: Array<{ pos: [number, number, number]; frontIndex: number | null }> = [
+    { pos: [-0.145, 0.068, 0.142], frontIndex: null },
+    { pos: [0.148, 0.068, 0.138], frontIndex: 0 },
+    { pos: [-0.145, 0.068, -0.142], frontIndex: null },
+    { pos: [0.148, 0.068, -0.138], frontIndex: 1 },
+  ]
+
+  return (
+    <group>
+      {/* Sleek circular pit-pad grounded on tile */}
+      <mesh position={[0, 0.02, 0]} castShadow>
+        <cylinderGeometry args={[0.245, 0.26, 0.024, 40]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.62} />
+      </mesh>
+      <mesh position={[0, 0.032, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.242, 0.008, 12, 40]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
+      </mesh>
+
+      <group ref={carRootRef}>
+        {/* Animated low-slung GT / racing supercar chassis */}
+        <group ref={chassisRef}>
+          {/* Carbon fiber aero undertray & side skirts */}
+          <mesh position={[0.005, 0.066, 0]} castShadow>
+            <boxGeometry args={[0.47, 0.024, 0.285]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.45} roughness={0.45} />
           </mesh>
-        ))}
+          {/* Protruding shark front aero splitter lip */}
+          <mesh position={[0.242, 0.064, 0]} scale={[0.7, 0.24, 1.55]} castShadow>
+            <cylinderGeometry args={[0.09, 0.105, 0.055, 24]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.35} />
+          </mesh>
+          <mesh position={[0.246, 0.073, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <capsuleGeometry args={[0.007, 0.21, 8, 14]} />
+            <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.25} />
+          </mesh>
 
-        {/* Brilliant-cut multi-facet diamond */}
-        <mesh position={[0, 0.22, 0]} rotation={[Math.PI, 0, 0]} castShadow>
-          <coneGeometry args={[0.175, 0.17, 16]} />
-          <meshPhysicalMaterial
-            color={color}
-            emissive={color}
-            emissiveIntensity={0.32}
-            roughness={0.06}
-            metalness={0.15}
-            clearcoat={1}
-          />
-        </mesh>
-        <mesh position={[0, 0.34, 0]} castShadow>
-          <cylinderGeometry args={[0.115, 0.175, 0.072, 16]} />
-          <meshPhysicalMaterial
-            color={color}
-            emissive={color}
-            emissiveIntensity={0.38}
-            roughness={0.05}
-            metalness={0.15}
-            clearcoat={1}
-          />
-        </mesh>
-        <mesh position={[0, 0.39, 0]}>
-          <cylinderGeometry args={[0.075, 0.115, 0.032, 16]} />
-          <meshPhysicalMaterial
-            color="#ffffff"
-            emissive={color}
-            emissiveIntensity={0.45}
-            roughness={0.04}
-            clearcoat={1}
-          />
-        </mesh>
-      </group>
-    )
-  }
+          {/* Low wide sculpted aerodynamic supercar monocoque body */}
+          <mesh position={[-0.005, 0.106, 0]} scale={[1.88, 0.38, 1.05]} castShadow>
+            <sphereGeometry args={[0.145, 34, 22]} />
+            <meshStandardMaterial color={color} metalness={0.45} roughness={0.16} />
+          </mesh>
+          {/* Sloped aggressive nose hood */}
+          <mesh position={[0.145, 0.102, 0]} rotation={[0, 0, -0.14]} scale={[1.15, 0.36, 0.92]} castShadow>
+            <sphereGeometry args={[0.115, 28, 18]} />
+            <meshStandardMaterial color={color} metalness={0.45} roughness={0.16} />
+          </mesh>
+          {/* Twin crisp white racing stripes over hood & roof */}
+          <mesh position={[0.135, 0.135, 0.022]} rotation={[0, 0, -0.14]}>
+            <boxGeometry args={[0.16, 0.008, 0.02]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.2} />
+          </mesh>
+          <mesh position={[0.135, 0.135, -0.022]} rotation={[0, 0, -0.14]}>
+            <boxGeometry args={[0.16, 0.008, 0.02]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.2} />
+          </mesh>
 
-  if (shape === 'cat') {
-    return (
-      <group>
-        {/* Sleek pedestal & player-colored rim */}
-        <mesh position={[0, 0.032, 0]} castShadow>
-          <cylinderGeometry args={[0.195, 0.225, 0.056, 36]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.3} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.062, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.197, 0.014, 16, 36]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.3} />
-        </mesh>
-
-        {/* Smooth sitting body & soft cream belly */}
-        <mesh position={[0, 0.155, -0.01]} scale={[0.96, 1.1, 1.02]} castShadow>
-          <sphereGeometry args={[0.14, 32, 24]} />
-          <meshStandardMaterial color={color} roughness={0.42} />
-        </mesh>
-        <mesh position={[0, 0.148, 0.05]} scale={[0.88, 0.95, 0.85]}>
-          <sphereGeometry args={[0.102, 24, 18]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.55} />
-        </mesh>
-
-        {/* Cute front paws */}
-        <mesh position={[-0.07, 0.088, 0.115]} scale={[0.95, 0.72, 1.2]} castShadow>
-          <sphereGeometry args={[0.034, 16, 14]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.5} />
-        </mesh>
-        <mesh position={[0.07, 0.088, 0.115]} scale={[0.95, 0.72, 1.2]} castShadow>
-          <sphereGeometry args={[0.034, 16, 14]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.5} />
-        </mesh>
-
-        {/* Red/gold collar & jingle bell */}
-        <mesh position={[0, 0.248, 0.008]} rotation={[Math.PI / 2 + 0.15, 0, 0]} castShadow>
-          <torusGeometry args={[0.098, 0.016, 14, 32]} />
-          <meshStandardMaterial color="#ef4444" roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.242, 0.116]} castShadow>
-          <sphereGeometry args={[0.03, 18, 16]} />
-          <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.18} />
-        </mesh>
-
-        {/* Smooth round head */}
-        <mesh position={[0, 0.355, 0.006]} scale={[1.05, 0.96, 0.98]} castShadow>
-          <sphereGeometry args={[0.142, 32, 24]} />
-          <meshStandardMaterial color={color} roughness={0.4} />
-        </mesh>
-
-        {/* Smooth 24-segment rounded ears with pink inner triangles */}
-        <mesh position={[-0.095, 0.485, -0.004]} rotation={[0.08, 0.2, 0.3]} castShadow>
-          <coneGeometry args={[0.056, 0.115, 24]} />
-          <meshStandardMaterial color={color} roughness={0.4} />
-        </mesh>
-        <mesh position={[-0.092, 0.48, 0.012]} rotation={[0.08, 0.2, 0.3]}>
-          <coneGeometry args={[0.034, 0.08, 20]} />
-          <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-        </mesh>
-        <mesh position={[0.095, 0.485, -0.004]} rotation={[0.08, -0.2, -0.3]} castShadow>
-          <coneGeometry args={[0.056, 0.115, 24]} />
-          <meshStandardMaterial color={color} roughness={0.4} />
-        </mesh>
-        <mesh position={[0.092, 0.48, 0.012]} rotation={[0.08, -0.2, -0.3]}>
-          <coneGeometry args={[0.034, 0.08, 20]} />
-          <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-        </mesh>
-
-        {/* Expressive eyes + catchlights, pink nose & rosy cheeks */}
-        <mesh position={[-0.056, 0.368, 0.128]}>
-          <sphereGeometry args={[0.025, 18, 16]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.1} />
-        </mesh>
-        <mesh position={[0.056, 0.368, 0.128]}>
-          <sphereGeometry args={[0.025, 18, 16]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.1} />
-        </mesh>
-        <mesh position={[-0.05, 0.376, 0.149]}>
-          <sphereGeometry args={[0.0085, 12, 12]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[0.062, 0.376, 0.149]}>
-          <sphereGeometry args={[0.0085, 12, 12]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[0, 0.338, 0.146]} scale={[1.15, 0.85, 0.8]}>
-          <sphereGeometry args={[0.017, 16, 14]} />
-          <meshStandardMaterial color="#f472b6" roughness={0.3} />
-        </mesh>
-        <mesh position={[-0.082, 0.332, 0.118]}>
-          <sphereGeometry args={[0.018, 12, 12]} />
-          <meshStandardMaterial color="#fda4af" roughness={0.65} />
-        </mesh>
-        <mesh position={[0.082, 0.332, 0.118]}>
-          <sphereGeometry args={[0.018, 12, 12]} />
-          <meshStandardMaterial color="#fda4af" roughness={0.65} />
-        </mesh>
-
-        {/* Delicate cat whiskers */}
-        {[-0.2, 0.15].map((ang, idx) => (
-          <group key={idx}>
-            <mesh position={[-0.085, 0.332 + idx * 0.012, 0.13]} rotation={[0, -0.2, Math.PI / 2 + ang]}>
-              <capsuleGeometry args={[0.0032, 0.065, 6, 8]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+          {/* Muscular flared wheel-arch haunches (front & rear) */}
+          {[
+            [-0.145, 0.108, 0.115],
+            [-0.145, 0.108, -0.115],
+            [0.145, 0.102, 0.11],
+            [0.145, 0.102, -0.11],
+          ].map(([fx, fy, fz], idx) => (
+            <mesh key={`fender-${idx}`} position={[fx, fy, fz]} scale={[1.15, 0.62, 0.62]} castShadow>
+              <sphereGeometry args={[0.072, 20, 14]} />
+              <meshStandardMaterial color={color} metalness={0.45} roughness={0.18} />
             </mesh>
-            <mesh position={[0.085, 0.332 + idx * 0.012, 0.13]} rotation={[0, 0.2, Math.PI / 2 - ang]}>
-              <capsuleGeometry args={[0.0032, 0.065, 6, 8]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+          ))}
+
+          {/* Dark sculpted side air intakes */}
+          <mesh position={[-0.03, 0.106, 0.136]} rotation={[0, 0.12, 0]}>
+            <boxGeometry args={[0.095, 0.038, 0.018]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.5} />
+          </mesh>
+          <mesh position={[-0.03, 0.106, -0.136]} rotation={[0, -0.12, 0]}>
+            <boxGeometry args={[0.095, 0.038, 0.018]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.5} />
+          </mesh>
+
+          {/* Sleek teardrop smoked-glass racing canopy & roof air scoop */}
+          <mesh position={[-0.018, 0.172, 0]} scale={[1.38, 0.56, 0.88]} castShadow>
+            <sphereGeometry args={[0.105, 32, 22]} />
+            <meshPhysicalMaterial color="#0f172a" roughness={0.06} metalness={0.25} clearcoat={1} />
+          </mesh>
+          <mesh position={[0.02, 0.17, 0]} scale={[1.1, 0.52, 0.82]}>
+            <sphereGeometry args={[0.092, 24, 16]} />
+            <meshPhysicalMaterial color="#38bdf8" roughness={0.08} metalness={0.15} clearcoat={1} />
+          </mesh>
+          {/* Roof air intake scoop */}
+          <mesh position={[-0.045, 0.222, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <capsuleGeometry args={[0.018, 0.055, 8, 14]} />
+            <meshStandardMaterial color={color} metalness={0.45} roughness={0.18} />
+          </mesh>
+          {/* Sleek aerodynamic side mirrors */}
+          <mesh position={[0.055, 0.15, 0.138]} rotation={[0, -0.25, 0]}>
+            <boxGeometry args={[0.028, 0.016, 0.034]} />
+            <meshStandardMaterial color={color} metalness={0.4} roughness={0.22} />
+          </mesh>
+          <mesh position={[0.055, 0.15, -0.138]} rotation={[0, 0.25, 0]}>
+            <boxGeometry args={[0.028, 0.016, 0.034]} />
+            <meshStandardMaterial color={color} metalness={0.4} roughness={0.22} />
+          </mesh>
+
+          {/* Mid-rear engine louver slats */}
+          {[-0.105, -0.135, -0.165].map((lx, idx) => (
+            <mesh key={`louver-${idx}`} position={[lx, 0.152 - idx * 0.008, 0]}>
+              <boxGeometry args={[0.014, 0.01, 0.11]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.35} />
+            </mesh>
+          ))}
+
+          {/* Elevated GT carbon-fiber racing rear wing + pylons + endplates */}
+          <mesh position={[-0.205, 0.18, 0.055]} rotation={[0, 0, 0.18]} castShadow>
+            <boxGeometry args={[0.028, 0.085, 0.012]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.3} />
+          </mesh>
+          <mesh position={[-0.205, 0.18, -0.055]} rotation={[0, 0, 0.18]} castShadow>
+            <boxGeometry args={[0.028, 0.085, 0.012]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.3} />
+          </mesh>
+          <mesh position={[-0.225, 0.224, 0]} rotation={[0, 0, -0.14]} castShadow>
+            <boxGeometry args={[0.068, 0.014, 0.305]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.45} roughness={0.28} />
+          </mesh>
+          <mesh position={[-0.225, 0.224, 0.154]} rotation={[0, 0, -0.08]} castShadow>
+            <boxGeometry args={[0.085, 0.046, 0.01]} />
+            <meshStandardMaterial color={color} metalness={0.4} roughness={0.2} />
+          </mesh>
+          <mesh position={[-0.225, 0.224, -0.154]} rotation={[0, 0, -0.08]} castShadow>
+            <boxGeometry args={[0.085, 0.046, 0.01]} />
+            <meshStandardMaterial color={color} metalness={0.4} roughness={0.2} />
+          </mesh>
+
+          {/* Sharp angled LED racing headlights & wide LED taillight blades */}
+          <mesh position={[0.232, 0.104, 0.072]} rotation={[0, -0.35, 0]}>
+            <boxGeometry args={[0.03, 0.014, 0.046]} />
+            <meshBasicMaterial color="#fef9c3" />
+          </mesh>
+          <mesh position={[0.232, 0.104, -0.072]} rotation={[0, 0.35, 0]}>
+            <boxGeometry args={[0.03, 0.014, 0.046]} />
+            <meshBasicMaterial color="#fef9c3" />
+          </mesh>
+          <mesh position={[-0.242, 0.122, 0.07]}>
+            <boxGeometry args={[0.016, 0.014, 0.054]} />
+            <meshBasicMaterial color="#ef4444" />
+          </mesh>
+          <mesh position={[-0.242, 0.122, -0.07]}>
+            <boxGeometry args={[0.016, 0.014, 0.054]} />
+            <meshBasicMaterial color="#ef4444" />
+          </mesh>
+
+          {/* Rear diffuser fins + twin large chrome exhaust pipes & afterburner pops */}
+          <mesh position={[-0.245, 0.084, 0.048]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.015, 0.017, 0.04, 16]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.18} />
+          </mesh>
+          <mesh position={[-0.245, 0.084, -0.048]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.015, 0.017, 0.04, 16]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.18} />
+          </mesh>
+          <group ref={exhaustLeftRef} position={[-0.268, 0.084, 0.048]} rotation={[0, 0, Math.PI / 2]}>
+            <mesh position={[0, 0.026, 0]}>
+              <coneGeometry args={[0.019, 0.062, 14]} />
+              <meshBasicMaterial color="#fb923c" transparent opacity={0.85} />
+            </mesh>
+            <mesh position={[0, 0.019, 0]}>
+              <coneGeometry args={[0.01, 0.04, 12]} />
+              <meshBasicMaterial color="#fef08a" />
             </mesh>
           </group>
+          <group ref={exhaustRightRef} position={[-0.268, 0.084, -0.048]} rotation={[0, 0, Math.PI / 2]}>
+            <mesh position={[0, 0.026, 0]}>
+              <coneGeometry args={[0.019, 0.062, 14]} />
+              <meshBasicMaterial color="#fb923c" transparent opacity={0.85} />
+            </mesh>
+            <mesh position={[0, 0.019, 0]}>
+              <coneGeometry args={[0.01, 0.04, 12]} />
+              <meshBasicMaterial color="#fef08a" />
+            </mesh>
+          </group>
+        </group>
+
+        {/* 4 wide low-profile racing slicks with multi-spoke rims & center-lock nuts */}
+        {wheelConfigs.map(({ pos, frontIndex }, idx) => (
+          <group
+            key={idx}
+            position={pos}
+            ref={(el) => {
+              if (frontIndex !== null) {
+                frontSteerRefs.current[frontIndex] = el
+              }
+            }}
+          >
+            <group
+              ref={(el) => {
+                wheelSpinRefs.current[idx] = el
+              }}
+            >
+              <mesh castShadow>
+                <torusGeometry args={[0.048, 0.024, 18, 30]} />
+                <meshStandardMaterial color="#090d16" roughness={0.85} />
+              </mesh>
+              <mesh rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.036, 0.036, 0.044, 22]} />
+                <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.22} />
+              </mesh>
+              {[0, Math.PI / 3, (Math.PI * 2) / 3].map((spokeAngle, sIdx) => (
+                <mesh key={sIdx} rotation={[0, 0, spokeAngle]}>
+                  <boxGeometry args={[0.064, 0.008, 0.046]} />
+                  <meshStandardMaterial color="#e2e8f0" metalness={0.75} roughness={0.2} />
+                </mesh>
+              ))}
+              <mesh rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.012, 0.012, 0.05, 14]} />
+                <meshStandardMaterial color={color} metalness={0.5} roughness={0.22} />
+              </mesh>
+            </group>
+          </group>
         ))}
-
-        {/* Smooth curved upright tail */}
-        <mesh position={[0, 0.195, -0.17]} rotation={[0.25, Math.PI / 2, -0.25]} castShadow>
-          <torusGeometry args={[0.095, 0.024, 16, 32, Math.PI * 1.15]} />
-          <meshStandardMaterial color={color} roughness={0.42} />
-        </mesh>
       </group>
+    </group>
+  )
+}
+
+function TurbanTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const tailRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    const head = headRef.current
+    if (!body || !head) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.02, 0)
+      body.rotation.set(0.35, yawRef.current, 0.42)
+      head.rotation.set(0.28, 0, 0.12)
+      if (tailRef.current) tailRef.current.rotation.set(0, 0, 0)
+      return
+    }
+
+    // Smooth yaw heading into movement direction (+Z is Sorban character front)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-13 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle breathing, dignified nod & gentle stance sway vs brisk charismatic walking stride
+    const idleAmp = inJail ? 0.35 : isTurn ? 1.25 : 0.7
+    const idleBreathY = Math.sin(t * 2.4 + seed) * 0.008 * idleAmp
+    const idleSwayRoll = inJail ? 0 : Math.sin(t * 1.35 + seed) * (isTurn ? 0.045 : 0.02)
+    const nodPulse = !inJail && isTurn ? Math.pow(Math.max(0, Math.sin(t * 1.4 + seed)), 6) * 0.14 : 0
+
+    const stridePhase = t * 11.5 + seed
+    const walkBounce = Math.abs(Math.sin(stridePhase)) * 0.058 * blend
+    const walkWaddleRoll = Math.sin(stridePhase) * 0.14 * blend
+    const walkStepTwist = Math.cos(stridePhase) * 0.12 * blend
+    const walkLeanForward = 0.18 * blend
+
+    body.position.set(0, idleBreathY * (1 - blend * 0.5) + walkBounce, 0)
+    body.rotation.set(
+      walkLeanForward,
+      yawRef.current + walkStepTwist,
+      idleSwayRoll * (1 - blend) + walkWaddleRoll,
     )
-  }
 
-  if (shape === 'turban') {
-    const turbanFolds: {
-      y: number
-      z: number
-      r: number
-      tube: number
-      rx: number
-      rz: number
-      shade: string
-    }[] = [
-      { y: -0.046, z: 0.012, r: 0.146, tube: 0.022, rx: Math.PI / 2 + 0.16, rz: 0.18, shade: color },
-      { y: -0.028, z: 0.009, r: 0.155, tube: 0.025, rx: Math.PI / 2 - 0.12, rz: -0.2, shade: '#ffffff' },
-      { y: -0.006, z: 0.005, r: 0.162, tube: 0.026, rx: Math.PI / 2 + 0.14, rz: -0.15, shade: '#f1f5f9' },
-      { y: 0.016, z: 0.001, r: 0.16, tube: 0.022, rx: Math.PI / 2 - 0.15, rz: 0.17, shade: color },
-      { y: 0.036, z: -0.003, r: 0.154, tube: 0.025, rx: Math.PI / 2 + 0.13, rz: 0.14, shade: '#ffffff' },
-      { y: 0.058, z: -0.007, r: 0.14, tube: 0.024, rx: Math.PI / 2 - 0.1, rz: -0.14, shade: '#f1f5f9' },
-      { y: 0.08, z: -0.01, r: 0.118, tube: 0.023, rx: Math.PI / 2 + 0.08, rz: 0.12, shade: '#ffffff' },
-      { y: 0.098, z: -0.012, r: 0.086, tube: 0.021, rx: Math.PI / 2 - 0.06, rz: -0.1, shade: '#e2e8f0' },
-    ]
+    // Head glances smoothly, nods with authority on turn, and stays upright/balanced while striding
+    const headIdleYaw = inJail ? 0 : Math.sin(t * 1.15 + seed) * (isTurn ? 0.18 : 0.08)
+    const headIdlePitch = Math.sin(t * 2.1 + seed) * 0.045 * idleAmp + nodPulse
+    const headTurnLook = THREE.MathUtils.clamp(yawDiff * 2.2, -0.35, 0.35) * blend
+    const headWalkBob = Math.sin(stridePhase * 2) * 0.055 * blend
+    const headCounterRoll = -Math.sin(stridePhase) * 0.065 * blend
 
-    return (
-      <group>
-        {/* Sleek pedestal & player-colored identification ring */}
-        <mesh position={[0, 0.036, 0]} castShadow>
-          <cylinderGeometry args={[0.21, 0.24, 0.064, 32]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.069, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.212, 0.015, 16, 36]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
-        </mesh>
+    head.rotation.set(
+      headIdlePitch * (1 - blend) - walkLeanForward * 0.45 + headWalkBob,
+      headIdleYaw * (1 - blend) + headTurnLook,
+      headCounterRoll,
+    )
 
+    // Flowing ekor sorban cloth streams backward & billows with every step
+    if (tailRef.current) {
+      const tailIdleZ = inJail ? 0 : Math.sin(t * 2.3 + seed) * 0.06
+      const tailIdleX = inJail ? 0 : Math.cos(t * 1.8 + seed) * 0.04
+      const tailWalkX = 0.32 * blend + Math.cos(stridePhase) * 0.11 * blend
+      const tailWalkZ = Math.sin(stridePhase) * 0.16 * blend
+      tailRef.current.rotation.set(
+        tailIdleX * (1 - blend) + tailWalkX,
+        0,
+        tailIdleZ * (1 - blend) + tailWalkZ,
+      )
+    }
+  })
+
+  const turbanFolds: {
+    y: number
+    z: number
+    r: number
+    tube: number
+    rx: number
+    rz: number
+    shade: string
+  }[] = [
+    { y: -0.046, z: 0.012, r: 0.146, tube: 0.022, rx: Math.PI / 2 + 0.16, rz: 0.18, shade: color },
+    { y: -0.028, z: 0.009, r: 0.155, tube: 0.025, rx: Math.PI / 2 - 0.12, rz: -0.2, shade: '#ffffff' },
+    { y: -0.006, z: 0.005, r: 0.162, tube: 0.026, rx: Math.PI / 2 + 0.14, rz: -0.15, shade: '#f1f5f9' },
+    { y: 0.016, z: 0.001, r: 0.16, tube: 0.022, rx: Math.PI / 2 - 0.15, rz: 0.17, shade: color },
+    { y: 0.036, z: -0.003, r: 0.154, tube: 0.025, rx: Math.PI / 2 + 0.13, rz: 0.14, shade: '#ffffff' },
+    { y: 0.058, z: -0.007, r: 0.14, tube: 0.024, rx: Math.PI / 2 - 0.1, rz: -0.14, shade: '#f1f5f9' },
+    { y: 0.08, z: -0.01, r: 0.118, tube: 0.023, rx: Math.PI / 2 + 0.08, rz: 0.12, shade: '#ffffff' },
+    { y: 0.098, z: -0.012, r: 0.086, tube: 0.021, rx: Math.PI / 2 - 0.06, rz: -0.1, shade: '#e2e8f0' },
+  ]
+
+  return (
+    <group>
+      {/* Sleek pedestal & player-colored identification ring grounded on tile */}
+      <mesh position={[0, 0.036, 0]} castShadow>
+        <cylinderGeometry args={[0.21, 0.24, 0.064, 32]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.069, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.212, 0.015, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
+      </mesh>
+
+      <group ref={bodyRef}>
         {/* Crisp white mandarin-collar shirt bust with flush player-colored collar, placket & hem */}
         <mesh position={[0, 0.068, 0]} scale={[1.06, 0.72, 0.92]} castShadow>
           <sphereGeometry args={[0.175, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
@@ -597,334 +739,2146 @@ function TokenModel({ shape, color }: { shape: TokenShape; color: string }) {
           <meshStandardMaterial color="#e3b28e" roughness={0.52} />
         </mesh>
 
-        {/* Smooth sculpted head & hairline */}
-        <mesh position={[0, 0.285, 0]} scale={[0.93, 1.07, 1.0]} castShadow>
-          <sphereGeometry args={[0.138, 32, 24]} />
-          <meshStandardMaterial color="#e3b28e" roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 0.326, -0.008]} scale={[0.95, 0.92, 0.98]}>
-          <sphereGeometry args={[0.134, 28, 20]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.78} />
-        </mesh>
-
-        {/* Smooth ears */}
-        <mesh position={[-0.13, 0.278, -0.008]} scale={[0.52, 0.95, 0.75]} castShadow>
-          <sphereGeometry args={[0.03, 16, 12]} />
-          <meshStandardMaterial color="#d8a079" roughness={0.55} />
-        </mesh>
-        <mesh position={[0.13, 0.278, -0.008]} scale={[0.52, 0.95, 0.75]} castShadow>
-          <sphereGeometry args={[0.03, 16, 12]} />
-          <meshStandardMaterial color="#d8a079" roughness={0.55} />
-        </mesh>
-
-        {/* Sculpted nose */}
-        <mesh position={[0, 0.274, 0.138]} scale={[0.8, 1.15, 1.05]} castShadow>
-          <sphereGeometry args={[0.022, 16, 14]} />
-          <meshStandardMaterial color="#d8a079" roughness={0.52} />
-        </mesh>
-
-        {/* Eyes with glossy catchlights & dark arched brows */}
-        <mesh position={[-0.047, 0.302, 0.123]}>
-          <sphereGeometry args={[0.02, 16, 14]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.12} />
-        </mesh>
-        <mesh position={[0.047, 0.302, 0.123]}>
-          <sphereGeometry args={[0.02, 16, 14]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.12} />
-        </mesh>
-        <mesh position={[-0.042, 0.309, 0.141]}>
-          <sphereGeometry args={[0.0065, 10, 10]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[0.052, 0.309, 0.141]}>
-          <sphereGeometry args={[0.0065, 10, 10]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[-0.048, 0.333, 0.126]} rotation={[0, 0, 1.38]}>
-          <capsuleGeometry args={[0.0085, 0.032, 8, 12]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.75} />
-        </mesh>
-        <mesh position={[0.048, 0.333, 0.126]} rotation={[0, 0, -1.38]}>
-          <capsuleGeometry args={[0.0085, 0.032, 8, 12]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.75} />
-        </mesh>
-
-        {/* Subtle jawline stubble, mouth & neat thin mustache */}
-        <mesh position={[0, 0.236, 0.015]} rotation={[Math.PI / 2 + 0.44, 0, 0]}>
-          <torusGeometry args={[0.11, 0.008, 16, 36, Math.PI]} />
-          <meshStandardMaterial color="#334155" roughness={0.82} />
-        </mesh>
-        <mesh position={[-0.11, 0.278, 0.018]} rotation={[0.25, 0, 0.16]}>
-          <capsuleGeometry args={[0.006, 0.042, 8, 12]} />
-          <meshStandardMaterial color="#334155" roughness={0.82} />
-        </mesh>
-        <mesh position={[0.11, 0.278, 0.018]} rotation={[0.25, 0, -0.16]}>
-          <capsuleGeometry args={[0.006, 0.042, 8, 12]} />
-          <meshStandardMaterial color="#334155" roughness={0.82} />
-        </mesh>
-        <mesh position={[0, 0.172, 0.095]} scale={[1.0, 0.5, 0.6]}>
-          <sphereGeometry args={[0.022, 16, 12]} />
-          <meshStandardMaterial color="#334155" roughness={0.82} />
-        </mesh>
-        <mesh position={[0, 0.214, 0.125]} rotation={[0, 0, Math.PI / 2]}>
-          <capsuleGeometry args={[0.006, 0.024, 8, 12]} />
-          <meshStandardMaterial color="#b57456" roughness={0.58} />
-        </mesh>
-        <mesh position={[-0.023, 0.236, 0.13]} rotation={[0.12, 0.18, 1.32]}>
-          <capsuleGeometry args={[0.0075, 0.024, 10, 14]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.75} />
-        </mesh>
-        <mesh position={[0.023, 0.236, 0.13]} rotation={[0.12, -0.18, -1.32]}>
-          <capsuleGeometry args={[0.0075, 0.024, 10, 14]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.75} />
-        </mesh>
-
-        {/* Authentic white tightly-wrapped sorban with subtle player-colored coil accents */}
-        <group position={[0, 0.398, -0.014]} rotation={[-0.22, 0, 0]}>
-          <mesh position={[0, 0.032, -0.004]} scale={[1.03, 0.78, 1.08]} castShadow>
-            <sphereGeometry args={[0.154, 32, 24]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.68} />
+        {/* Expressive animated head + sorban pivoted at neck */}
+        <group ref={headRef} position={[0, 0.21, 0]}>
+          {/* Smooth sculpted head & hairline */}
+          <mesh position={[0, 0.075, 0]} scale={[0.93, 1.07, 1.0]} castShadow>
+            <sphereGeometry args={[0.138, 32, 24]} />
+            <meshStandardMaterial color="#e3b28e" roughness={0.5} />
           </mesh>
-          {turbanFolds.map((f, idx) => (
-            <mesh
-              key={idx}
-              position={[0, f.y, f.z]}
-              rotation={[f.rx, 0, f.rz]}
-              scale={[1.02, 1.08, 1.0]}
-              castShadow
-            >
-              <torusGeometry args={[f.r, f.tube, 18, 48]} />
-              <meshStandardMaterial color={f.shade} roughness={f.shade === color ? 0.55 : 0.66} />
+          <mesh position={[0, 0.116, -0.008]} scale={[0.95, 0.92, 0.98]}>
+            <sphereGeometry args={[0.134, 28, 20]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.78} />
+          </mesh>
+
+          {/* Smooth ears */}
+          <mesh position={[-0.13, 0.068, -0.008]} scale={[0.52, 0.95, 0.75]} castShadow>
+            <sphereGeometry args={[0.03, 16, 12]} />
+            <meshStandardMaterial color="#d8a079" roughness={0.55} />
+          </mesh>
+          <mesh position={[0.13, 0.068, -0.008]} scale={[0.52, 0.95, 0.75]} castShadow>
+            <sphereGeometry args={[0.03, 16, 12]} />
+            <meshStandardMaterial color="#d8a079" roughness={0.55} />
+          </mesh>
+
+          {/* Sculpted nose */}
+          <mesh position={[0, 0.064, 0.138]} scale={[0.8, 1.15, 1.05]} castShadow>
+            <sphereGeometry args={[0.022, 16, 14]} />
+            <meshStandardMaterial color="#d8a079" roughness={0.52} />
+          </mesh>
+
+          {/* Eyes with glossy catchlights & dark arched brows */}
+          <mesh position={[-0.047, 0.092, 0.123]}>
+            <sphereGeometry args={[0.02, 16, 14]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.12} />
+          </mesh>
+          <mesh position={[0.047, 0.092, 0.123]}>
+            <sphereGeometry args={[0.02, 16, 14]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.12} />
+          </mesh>
+          <mesh position={[-0.042, 0.099, 0.141]}>
+            <sphereGeometry args={[0.0065, 10, 10]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0.052, 0.099, 0.141]}>
+            <sphereGeometry args={[0.0065, 10, 10]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[-0.048, 0.123, 0.126]} rotation={[0, 0, 1.38]}>
+            <capsuleGeometry args={[0.0085, 0.032, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+          <mesh position={[0.048, 0.123, 0.126]} rotation={[0, 0, -1.38]}>
+            <capsuleGeometry args={[0.0085, 0.032, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+
+          {/* Subtle jawline stubble, mouth & neat thin mustache */}
+          <mesh position={[0, 0.026, 0.015]} rotation={[Math.PI / 2 + 0.44, 0, 0]}>
+            <torusGeometry args={[0.11, 0.008, 16, 36, Math.PI]} />
+            <meshStandardMaterial color="#334155" roughness={0.82} />
+          </mesh>
+          <mesh position={[-0.11, 0.068, 0.018]} rotation={[0.25, 0, 0.16]}>
+            <capsuleGeometry args={[0.006, 0.042, 8, 12]} />
+            <meshStandardMaterial color="#334155" roughness={0.82} />
+          </mesh>
+          <mesh position={[0.11, 0.068, 0.018]} rotation={[0.25, 0, -0.16]}>
+            <capsuleGeometry args={[0.006, 0.042, 8, 12]} />
+            <meshStandardMaterial color="#334155" roughness={0.82} />
+          </mesh>
+          <mesh position={[0, -0.038, 0.095]} scale={[1.0, 0.5, 0.6]}>
+            <sphereGeometry args={[0.022, 16, 12]} />
+            <meshStandardMaterial color="#334155" roughness={0.82} />
+          </mesh>
+          <mesh position={[0, 0.004, 0.125]} rotation={[0, 0, Math.PI / 2]}>
+            <capsuleGeometry args={[0.006, 0.024, 8, 12]} />
+            <meshStandardMaterial color="#b57456" roughness={0.58} />
+          </mesh>
+          <mesh position={[-0.023, 0.026, 0.13]} rotation={[0.12, 0.18, 1.32]}>
+            <capsuleGeometry args={[0.0075, 0.024, 10, 14]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+          <mesh position={[0.023, 0.026, 0.13]} rotation={[0.12, -0.18, -1.32]}>
+            <capsuleGeometry args={[0.0075, 0.024, 10, 14]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+
+          {/* Authentic white tightly-wrapped sorban with subtle player-colored coil accents */}
+          <group position={[0, 0.188, -0.014]} rotation={[-0.22, 0, 0]}>
+            <mesh position={[0, 0.032, -0.004]} scale={[1.03, 0.78, 1.08]} castShadow>
+              <sphereGeometry args={[0.154, 32, 24]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.68} />
             </mesh>
-          ))}
-          <mesh position={[0, 0.102, -0.012]} scale={[1.0, 0.5, 1.0]} castShadow>
-            <sphereGeometry args={[0.08, 24, 18]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.66} />
-          </mesh>
-        </group>
-
-        {/* Flowing white side-back cloth tail (ekor sorban) with player-colored trim */}
-        <mesh
-          position={[-0.152, 0.242, -0.075]}
-          rotation={[0.16, 0.22, -0.22]}
-          scale={[0.52, 1.0, 0.95]}
-          castShadow
-        >
-          <coneGeometry args={[0.048, 0.24, 24]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.68} />
-        </mesh>
-        <mesh position={[-0.136, 0.268, -0.056]} rotation={[0.2, 0, 0.22]} castShadow>
-          <capsuleGeometry args={[0.018, 0.14, 10, 16]} />
-          <meshStandardMaterial color={color} roughness={0.58} />
-        </mesh>
-      </group>
-    )
-  }
-
-  if (shape === 'mouse') {
-    return (
-      <group>
-        {/* Sleek pedestal & glowing player-colored base ring */}
-        <mesh position={[0, 0.034, 0]} castShadow>
-          <cylinderGeometry args={[0.2, 0.23, 0.06, 32]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.065, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.202, 0.015, 16, 36]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.28} roughness={0.28} />
-        </mesh>
-
-        {/* Plump smooth sitting mouse body & cream tummy */}
-        <mesh position={[0, 0.15, -0.015]} scale={[0.96, 1.05, 1.06]} castShadow>
-          <sphereGeometry args={[0.142, 32, 24]} />
-          <meshStandardMaterial color="#94a3b8" roughness={0.62} />
-        </mesh>
-        <mesh position={[0, 0.142, 0.052]} scale={[0.9, 0.96, 0.85]} castShadow>
-          <sphereGeometry args={[0.104, 24, 18]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.68} />
-        </mesh>
-
-        {/* Cute pink hind feet & tiny front paws */}
-        <mesh position={[-0.088, 0.072, 0.09]} scale={[0.9, 0.62, 1.45]} castShadow>
-          <sphereGeometry args={[0.036, 16, 12]} />
-          <meshStandardMaterial color="#f9a8d4" roughness={0.55} />
-        </mesh>
-        <mesh position={[0.088, 0.072, 0.09]} scale={[0.9, 0.62, 1.45]} castShadow>
-          <sphereGeometry args={[0.036, 16, 12]} />
-          <meshStandardMaterial color="#f9a8d4" roughness={0.55} />
-        </mesh>
-        <mesh position={[-0.075, 0.162, 0.118]} scale={[0.9, 0.8, 1.1]} castShadow>
-          <sphereGeometry args={[0.028, 16, 12]} />
-          <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-        </mesh>
-        <mesh position={[0.075, 0.162, 0.118]} scale={[0.9, 0.8, 1.1]} castShadow>
-          <sphereGeometry args={[0.028, 16, 12]} />
-          <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-        </mesh>
-
-        {/* Tiny golden cheese slice in front */}
-        <group position={[0, 0.112, 0.142]} rotation={[0.15, 0.25, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.044, 0.044, 0.036, 3]} />
-            <meshStandardMaterial color="#facc15" roughness={0.42} />
-          </mesh>
-          <mesh position={[0.012, 0.016, 0.008]}>
-            <sphereGeometry args={[0.008, 10, 10]} />
-            <meshStandardMaterial color="#ca8a04" roughness={0.6} />
-          </mesh>
-          <mesh position={[-0.01, 0.016, -0.01]}>
-            <sphereGeometry args={[0.007, 10, 10]} />
-            <meshStandardMaterial color="#ca8a04" roughness={0.6} />
-          </mesh>
-        </group>
-
-        {/* Stylish player-colored neck scarf & knot */}
-        <mesh position={[0, 0.246, 0.008]} rotation={[Math.PI / 2 + 0.14, 0, 0]} castShadow>
-          <torusGeometry args={[0.104, 0.021, 16, 36]} />
-          <meshStandardMaterial color={color} roughness={0.48} />
-        </mesh>
-        <mesh position={[0.045, 0.228, 0.105]} rotation={[0.25, 0.1, -0.35]} castShadow>
-          <capsuleGeometry args={[0.016, 0.048, 10, 14]} />
-          <meshStandardMaterial color={color} roughness={0.48} />
-        </mesh>
-
-        {/* Smooth round head & tapered snout */}
-        <mesh position={[0, 0.34, -0.01]} scale={[1.04, 0.96, 1.02]} castShadow>
-          <sphereGeometry args={[0.128, 32, 24]} />
-          <meshStandardMaterial color="#94a3b8" roughness={0.58} />
-        </mesh>
-        <mesh position={[0, 0.312, 0.102]} scale={[0.92, 0.78, 1.24]} castShadow>
-          <sphereGeometry args={[0.072, 24, 18]} />
-          <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
-        </mesh>
-        {/* Cute pink nose tip */}
-        <mesh position={[0, 0.324, 0.19]} castShadow>
-          <sphereGeometry args={[0.022, 16, 14]} />
-          <meshStandardMaterial color="#f472b6" roughness={0.28} />
-        </mesh>
-
-        {/* Large iconic round mouse ears with soft pink inner pads */}
-        <group position={[-0.122, 0.452, -0.025]} rotation={[0.16, 0.36, 0.22]}>
-          <mesh scale={[1.0, 1.0, 0.32]} castShadow>
-            <sphereGeometry args={[0.092, 28, 20]} />
-            <meshStandardMaterial color="#94a3b8" roughness={0.58} />
-          </mesh>
-          <mesh position={[0, -0.004, 0.015]} scale={[0.72, 0.72, 0.28]}>
-            <sphereGeometry args={[0.088, 24, 18]} />
-            <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-          </mesh>
-        </group>
-        <group position={[0.122, 0.452, -0.025]} rotation={[0.16, -0.36, -0.22]}>
-          <mesh scale={[1.0, 1.0, 0.32]} castShadow>
-            <sphereGeometry args={[0.092, 28, 20]} />
-            <meshStandardMaterial color="#94a3b8" roughness={0.58} />
-          </mesh>
-          <mesh position={[0, -0.004, 0.015]} scale={[0.72, 0.72, 0.28]}>
-            <sphereGeometry args={[0.088, 24, 18]} />
-            <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
-          </mesh>
-        </group>
-
-        {/* Glossy eyes, catchlights & rosy cheeks */}
-        <mesh position={[-0.056, 0.362, 0.098]}>
-          <sphereGeometry args={[0.024, 18, 16]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.1} />
-        </mesh>
-        <mesh position={[0.056, 0.362, 0.098]}>
-          <sphereGeometry args={[0.024, 18, 16]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.1} />
-        </mesh>
-        <mesh position={[-0.05, 0.37, 0.119]}>
-          <sphereGeometry args={[0.008, 12, 12]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[0.062, 0.37, 0.119]}>
-          <sphereGeometry args={[0.008, 12, 12]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[-0.072, 0.312, 0.11]}>
-          <sphereGeometry args={[0.017, 12, 12]} />
-          <meshStandardMaterial color="#fda4af" roughness={0.65} />
-        </mesh>
-        <mesh position={[0.072, 0.312, 0.11]}>
-          <sphereGeometry args={[0.017, 12, 12]} />
-          <meshStandardMaterial color="#fda4af" roughness={0.65} />
-        </mesh>
-
-        {/* Delicate whiskers (3 per side) */}
-        {[-0.22, 0, 0.22].map((angle, idx) => (
-          <group key={idx}>
-            <mesh
-              position={[-0.076, 0.316 + idx * 0.006, 0.148]}
-              rotation={[0, -0.25, Math.PI / 2 + angle]}
-            >
-              <capsuleGeometry args={[0.003, 0.068, 6, 8]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.4} />
-            </mesh>
-            <mesh
-              position={[0.076, 0.316 + idx * 0.006, 0.148]}
-              rotation={[0, 0.25, Math.PI / 2 - angle]}
-            >
-              <capsuleGeometry args={[0.003, 0.068, 6, 8]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+            {turbanFolds.map((f, idx) => (
+              <mesh
+                key={idx}
+                position={[0, f.y, f.z]}
+                rotation={[f.rx, 0, f.rz]}
+                scale={[1.02, 1.08, 1.0]}
+                castShadow
+              >
+                <torusGeometry args={[f.r, f.tube, 18, 48]} />
+                <meshStandardMaterial color={f.shade} roughness={f.shade === color ? 0.55 : 0.66} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.102, -0.012]} scale={[1.0, 0.5, 1.0]} castShadow>
+              <sphereGeometry args={[0.08, 24, 18]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.66} />
             </mesh>
           </group>
-        ))}
 
-        {/* Curved smooth pink tail sweeping up behind */}
-        <mesh position={[0, 0.152, -0.178]} rotation={[0.3, Math.PI / 2, -0.2]} castShadow>
-          <torusGeometry args={[0.095, 0.014, 14, 32, Math.PI * 1.15]} />
-          <meshStandardMaterial color="#f9a8d4" roughness={0.5} />
+          {/* Animated flowing white side-back cloth tail (ekor sorban) with player-colored trim */}
+          <group ref={tailRef} position={[-0.142, 0.135, -0.055]}>
+            <mesh
+              position={[-0.01, -0.103, -0.02]}
+              rotation={[0.16, 0.22, -0.22]}
+              scale={[0.52, 1.0, 0.95]}
+              castShadow
+            >
+              <coneGeometry args={[0.048, 0.24, 24]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.68} />
+            </mesh>
+            <mesh position={[0.006, -0.077, -0.001]} rotation={[0.2, 0, 0.22]} castShadow>
+              <capsuleGeometry args={[0.018, 0.14, 10, 16]} />
+              <meshStandardMaterial color={color} roughness={0.58} />
+            </mesh>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function ShipTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const shipRootRef = useRef<THREE.Group>(null)
+  const hullRef = useRef<THREE.Group>(null)
+  const waterPadRef = useRef<THREE.Group>(null)
+  const wakeRippleRef = useRef<THREE.Mesh>(null)
+  const bowWakeLeftRef = useRef<THREE.Mesh>(null)
+  const bowWakeRightRef = useRef<THREE.Mesh>(null)
+  const sternFoamRefs = useRef<(THREE.Mesh | null)[]>([null, null, null, null])
+  const radarRef = useRef<THREE.Mesh>(null)
+  const yawRef = useRef(0.35)
+
+  const { hullGeo, deckGeo } = useMemo(() => {
+    const createBoatOutline = (scaleX: number, scaleZ: number) => {
+      const s = new THREE.Shape()
+      s.moveTo(-0.22 * scaleX, -0.088 * scaleZ)
+      s.lineTo(-0.22 * scaleX, 0.088 * scaleZ)
+      s.quadraticCurveTo(0.04 * scaleX, 0.148 * scaleZ, 0.278 * scaleX, 0)
+      s.quadraticCurveTo(0.04 * scaleX, -0.148 * scaleZ, -0.22 * scaleX, -0.088 * scaleZ)
+      return s
+    }
+
+    const hull = new THREE.ExtrudeGeometry(createBoatOutline(1, 1), {
+      depth: 0.07,
+      bevelEnabled: true,
+      bevelThickness: 0.015,
+      bevelSize: 0.012,
+      bevelSegments: 3,
+      curveSegments: 20,
+    })
+
+    const deck = new THREE.ExtrudeGeometry(createBoatOutline(0.92, 0.87), {
+      depth: 0.012,
+      bevelEnabled: false,
+      curveSegments: 18,
+    })
+
+    return { hullGeo: hull, deckGeo: deck }
+  }, [])
+
+  useFrame((state, delta) => {
+    const shipRoot = shipRootRef.current
+    const hull = hullRef.current
+    if (!shipRoot || !hull) return
+
+    if (hull.rotation.order !== 'YZX') {
+      hull.rotation.order = 'YZX'
+    }
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      shipRoot.position.set(0, 0, 0)
+      shipRoot.rotation.set(0, yawRef.current, 0)
+      hull.position.set(0, -0.025, 0)
+      hull.rotation.set(0.48, 0, -0.16)
+      if (waterPadRef.current) waterPadRef.current.visible = false
+      return
+    }
+    if (waterPadRef.current) waterPadRef.current.visible = !inJail
+
+    // Smooth yaw heading into sailing direction (+X is pointed yacht bow)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(-m.dz, m.dx)
+      const alpha = 1 - Math.exp(-12 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.35, 1 - Math.exp(-4 * dt))
+    }
+
+    // Lively S-curve sea carving zig-zag weave while cruising
+    const swayPhase = t * 4.2 + seed
+    const seaDrift = Math.sin(swayPhase - 0.5) * 0.068 * blend
+    const seaWeaveYaw = Math.sin(swayPhase) * 0.23 * blend
+    shipRoot.position.set(Math.sin(yawRef.current) * seaDrift, 0, Math.cos(yawRef.current) * seaDrift)
+    shipRoot.rotation.set(0, yawRef.current + seaWeaveYaw, 0)
+
+    const idleAmp = inJail ? 0.3 : isTurn ? 1.25 : 0.75
+    const idleFloatY = Math.sin(t * 2.1 + seed) * 0.018 * idleAmp
+    const idleRoll = inJail ? 0 : Math.sin(t * 1.7 + seed) * 0.06 * idleAmp
+    const idlePitch = inJail ? 0 : Math.cos(t * 2.1 + seed) * 0.036 * idleAmp
+
+    const cruiseFloatY = Math.sin(t * 5.2 + seed) * 0.038 * blend
+    const bowLift = 0.13 * blend
+    const cruisePitch = Math.cos(t * 5.2 + seed) * 0.065 * blend + bowLift
+    const cruiseRoll =
+      Math.cos(swayPhase) * 0.19 * blend +
+      THREE.MathUtils.clamp(yawDiff * 2.6, -0.35, 0.35) * blend
+
+    hull.position.set(0, idleFloatY * (1 - blend * 0.5) + cruiseFloatY, 0)
+    hull.rotation.set(idleRoll * (1 - blend) + cruiseRoll, 0, idlePitch * (1 - blend) + cruisePitch)
+
+    // Animated ocean water patch, V-bow waves & trailing stern foam bubbles
+    if (wakeRippleRef.current) {
+      const ripple = 1 + Math.sin(t * 3.2 + seed) * 0.05 + blend * 0.14
+      wakeRippleRef.current.scale.set(1.55 * ripple, 0.96 * ripple, 1.0)
+    }
+    const bowWavePulse = 0.85 + Math.sin(t * 14 + seed) * 0.18
+    for (const [idx, bowWave] of [bowWakeLeftRef.current, bowWakeRightRef.current].entries()) {
+      if (!bowWave) continue
+      bowWave.visible = !inJail && blend > 0.06
+      const sideSign = idx === 0 ? 1 : -1
+      bowWave.position.set(0.02 - blend * 0.04, 0.024, sideSign * (0.115 + blend * 0.035))
+      bowWave.scale.set(0.45 + blend * 0.85 * bowWavePulse, 1, 0.7 + blend * 0.6)
+    }
+
+    for (let i = 0; i < sternFoamRefs.current.length; i += 1) {
+      const foam = sternFoamRefs.current[i]
+      if (!foam) continue
+      if (inJail || blend < 0.08) {
+        foam.visible = false
+        continue
+      }
+      foam.visible = true
+      const life = ((t * 2.8 + i * 0.25 + seed) % 1 + 1) % 1
+      const spreadSide = (i % 2 === 0 ? 1 : -1) * (0.028 + life * 0.075)
+      foam.position.set(-0.22 - life * 0.24, 0.024 + (1 - life) * 0.008, spreadSide)
+      const s = (0.45 + life * 1.15) * blend * (1 - life * 0.55)
+      foam.scale.set(s * 1.35, s * 0.55, s)
+    }
+
+    if (radarRef.current) {
+      radarRef.current.rotation.y += dt * (inJail ? 0.4 : isTurn ? 4.2 : 2.2 + blend * 4.5)
+    }
+  })
+
+  return (
+    <group ref={shipRootRef}>
+      {/* Glossy ocean water surface + dynamic bow waves + trailing stern foam */}
+      <group ref={waterPadRef}>
+        <mesh position={[-0.02, 0.012, 0]} scale={[1.55, 1.0, 0.98]}>
+          <cylinderGeometry args={[0.195, 0.21, 0.014, 40]} />
+          <meshPhysicalMaterial
+            color="#0284c7"
+            emissive="#0369a1"
+            emissiveIntensity={0.28}
+            roughness={0.08}
+            metalness={0.12}
+            clearcoat={1}
+            transparent
+            opacity={0.78}
+          />
+        </mesh>
+        <mesh ref={wakeRippleRef} position={[-0.02, 0.02, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.55, 0.96, 1.0]}>
+          <torusGeometry args={[0.195, 0.011, 12, 40]} />
+          <meshStandardMaterial color="#7dd3fc" emissive="#38bdf8" emissiveIntensity={0.4} transparent opacity={0.85} />
+        </mesh>
+        {/* V-shaped foamy bow wake streaks */}
+        <mesh
+          ref={bowWakeLeftRef}
+          position={[0.02, 0.024, 0.12]}
+          rotation={[0, 0.36, 0]}
+        >
+          <boxGeometry args={[0.26, 0.012, 0.022]} />
+          <meshStandardMaterial color="#e0f2fe" emissive="#bae6fd" emissiveIntensity={0.45} transparent opacity={0.85} />
+        </mesh>
+        <mesh
+          ref={bowWakeRightRef}
+          position={[0.02, 0.024, -0.12]}
+          rotation={[0, -0.36, 0]}
+        >
+          <boxGeometry args={[0.26, 0.012, 0.022]} />
+          <meshStandardMaterial color="#e0f2fe" emissive="#bae6fd" emissiveIntensity={0.45} transparent opacity={0.85} />
+        </mesh>
+        {/* Churning stern wake foam puffs */}
+        {[0, 1, 2, 3].map((idx) => (
+          <mesh
+            key={`foam-${idx}`}
+            ref={(el) => {
+              sternFoamRefs.current[idx] = el
+            }}
+            position={[-0.25, 0.024, 0]}
+          >
+            <sphereGeometry args={[0.03, 12, 10]} />
+            <meshStandardMaterial color="#f0f9ff" emissive="#bae6fd" emissiveIntensity={0.35} transparent opacity={0.8} />
+          </mesh>
+        ))}
+      </group>
+
+      <group ref={hullRef}>
+        {/* Sharp V-hull marine body + crisp white waterline stripe + warm teak deck */}
+        <mesh geometry={hullGeo} position={[0, 0.036, 0]} rotation={[-Math.PI / 2, 0, 0]} castShadow>
+          <meshStandardMaterial color={color} metalness={0.28} roughness={0.24} />
+        </mesh>
+        <mesh geometry={hullGeo} position={[0, 0.034, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[1.015, 1.015, 0.24]}>
+          <meshStandardMaterial color="#0f172a" roughness={0.5} />
+        </mesh>
+        <mesh geometry={deckGeo} position={[0, 0.118, 0]} rotation={[-Math.PI / 2, 0, 0]} castShadow>
+          <meshStandardMaterial color="#d97706" roughness={0.62} />
+        </mesh>
+
+        {/* Sleek chrome bow anchor & V-shaped foredeck guard rail */}
+        <mesh position={[0.215, 0.145, 0.038]} rotation={[0.12, -0.35, Math.PI / 2]}>
+          <capsuleGeometry args={[0.005, 0.11, 6, 10]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.2} />
+        </mesh>
+        <mesh position={[0.215, 0.145, -0.038]} rotation={[-0.12, 0.35, Math.PI / 2]}>
+          <capsuleGeometry args={[0.005, 0.11, 6, 10]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.2} />
+        </mesh>
+        <mesh position={[0.19, 0.136, 0]} castShadow>
+          <cylinderGeometry args={[0.015, 0.018, 0.016, 14]} />
+          <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.3} />
+        </mesh>
+
+        {/* Crisp white lower cabin deckhouse with slanted bow brow & panoramic dark glass */}
+        <mesh position={[-0.035, 0.162, 0]} castShadow>
+          <boxGeometry args={[0.23, 0.068, 0.165]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.26} />
+        </mesh>
+        <mesh position={[0.082, 0.158, 0]} rotation={[0, 0, -0.45]} castShadow>
+          <boxGeometry args={[0.055, 0.066, 0.158]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.26} />
+        </mesh>
+        {/* Dark wraparound cabin windows */}
+        <mesh position={[0.02, 0.168, 0]}>
+          <boxGeometry args={[0.18, 0.026, 0.171]} />
+          <meshPhysicalMaterial color="#0f172a" roughness={0.06} metalness={0.25} clearcoat={1} />
+        </mesh>
+        <mesh position={[0.085, 0.168, 0]} rotation={[0, 0, -0.45]}>
+          <boxGeometry args={[0.042, 0.03, 0.162]} />
+          <meshPhysicalMaterial color="#38bdf8" roughness={0.08} metalness={0.18} clearcoat={1} />
+        </mesh>
+
+        {/* Upper captain's bridge / sun deck with tinted bridge windshield & colored sunshade */}
+        <mesh position={[-0.055, 0.222, 0]} castShadow>
+          <boxGeometry args={[0.145, 0.052, 0.128]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.25} />
+        </mesh>
+        <mesh position={[0.018, 0.219, 0]} rotation={[0, 0, -0.35]} castShadow>
+          <boxGeometry args={[0.036, 0.05, 0.122]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.25} />
+        </mesh>
+        <mesh position={[0.024, 0.224, 0]} rotation={[0, 0, -0.35]}>
+          <boxGeometry args={[0.026, 0.026, 0.126]} />
+          <meshPhysicalMaterial color="#0284c7" roughness={0.06} metalness={0.2} clearcoat={1} />
+        </mesh>
+        <mesh position={[-0.058, 0.254, 0]} castShadow>
+          <boxGeometry args={[0.155, 0.014, 0.136]} />
+          <meshStandardMaterial color={color} roughness={0.28} />
+        </mesh>
+
+        {/* Port (red) & starboard (green) navigation lights */}
+        <mesh position={[0.075, 0.182, -0.086]}>
+          <sphereGeometry args={[0.01, 10, 10]} />
+          <meshBasicMaterial color="#ef4444" />
+        </mesh>
+        <mesh position={[0.075, 0.182, 0.086]}>
+          <sphereGeometry args={[0.01, 10, 10]} />
+          <meshBasicMaterial color="#22c55e" />
+        </mesh>
+
+        {/* Stern swim deck steps */}
+        <mesh position={[-0.21, 0.095, 0]} castShadow>
+          <boxGeometry args={[0.045, 0.035, 0.165]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+        </mesh>
+
+        {/* Twin sleek angled cruise funnels (smokestacks) + spinning radar mast */}
+        <group position={[-0.082, 0.295, 0]} rotation={[0, 0, 0.22]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.026, 0.034, 0.085, 22]} />
+            <meshStandardMaterial color="#facc15" metalness={0.45} roughness={0.22} />
+          </mesh>
+          <mesh position={[0, 0.046, 0]}>
+            <cylinderGeometry args={[0.024, 0.027, 0.016, 20]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.5} />
+          </mesh>
+        </group>
+        <group position={[-0.138, 0.288, 0]} rotation={[0, 0, 0.22]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.022, 0.03, 0.074, 22]} />
+            <meshStandardMaterial color="#facc15" metalness={0.45} roughness={0.22} />
+          </mesh>
+          <mesh position={[0, 0.04, 0]}>
+            <cylinderGeometry args={[0.02, 0.023, 0.014, 20]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.5} />
+          </mesh>
+        </group>
+
+        {/* Tall communication mast + spinning radar bar */}
+        <mesh position={[-0.015, 0.31, 0]} castShadow>
+          <cylinderGeometry args={[0.007, 0.011, 0.115, 12]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.2} />
+        </mesh>
+        <mesh ref={radarRef} position={[-0.015, 0.365, 0]}>
+          <boxGeometry args={[0.062, 0.011, 0.014]} />
+          <meshStandardMaterial color="#f8fafc" metalness={0.6} roughness={0.22} />
         </mesh>
       </group>
-    )
-  }
+    </group>
+  )
+}
 
-  // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)
+function RocketTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const yawGroupRef = useRef<THREE.Group>(null)
+  const tiltGroupRef = useRef<THREE.Group>(null)
+  const hullSpinRef = useRef<THREE.Group>(null)
+  const flameRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+  const spinRef = useRef(0)
+
+  useFrame((state, delta) => {
+    const yawGroup = yawGroupRef.current
+    const tiltGroup = tiltGroupRef.current
+    const hullSpin = hullSpinRef.current
+    if (!yawGroup || !tiltGroup || !hullSpin) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      yawGroup.position.set(0, 0, 0)
+      yawGroup.rotation.set(0, yawRef.current, 0)
+      tiltGroup.position.set(0, 0.06, 0)
+      tiltGroup.rotation.set(0.35, 0, 0.92)
+      if (flameRef.current) flameRef.current.visible = false
+      return
+    }
+
+    // Smooth yaw alignment (+Z is porthole face & pitch-forward direction in flight)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-13 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Flight sway & altitude lift
+    const swayPhase = t * 4.4 + seed
+    const lateralSway = Math.sin(swayPhase) * 0.055 * blend
+    yawGroup.position.set(Math.cos(yawRef.current) * lateralSway, 0, -Math.sin(yawRef.current) * lateralSway)
+    yawGroup.rotation.set(0, yawRef.current, 0)
+
+    const idleAmp = inJail ? 0.25 : isTurn ? 1.3 : 0.7
+    const preLaunchTremble = !inJail && isTurn ? Math.sin(t * 36 + seed) * 0.003 : 0
+    const idleHoverY = 0.03 + Math.sin(t * 2.6 + seed) * 0.022 * idleAmp
+    const idleTiltX = inJail ? 0 : Math.sin(t * 1.9 + seed) * 0.045 * idleAmp
+    const idleTiltZ = inJail ? 0 : Math.cos(t * 1.7 + seed) * 0.045 * idleAmp
+
+    const cruiseLift = blend * 0.48
+    const flightBobY = Math.sin(t * 5.6 + seed) * 0.065 * blend
+    const forwardPitch = 0.68 * blend + Math.cos(t * 5.6 + seed) * 0.08 * blend
+    const bankRoll = Math.sin(swayPhase) * 0.16 * blend - THREE.MathUtils.clamp(yawDiff * 2.4, -0.35, 0.35) * blend
+
+    tiltGroup.position.set(
+      preLaunchTremble * (1 - blend),
+      idleHoverY * (1 - blend * 0.6) + cruiseLift + flightBobY,
+      0,
+    )
+    tiltGroup.rotation.set(
+      idleTiltX * (1 - blend) + forwardPitch,
+      0,
+      idleTiltZ * (1 - blend) + bankRoll,
+    )
+
+    // Gentle axial roll spin while blasting across board, settling forward on pad
+    if (blend > 0.05) {
+      spinRef.current = (spinRef.current + dt * 2.4 * blend) % (Math.PI * 2)
+    } else {
+      spinRef.current = lerpAngle(spinRef.current, 0, 1 - Math.exp(-5 * dt))
+    }
+    hullSpin.rotation.y = spinRef.current
+
+    // Thruster flame flare
+    if (flameRef.current) {
+      flameRef.current.visible = !inJail
+      const flicker = 0.88 + Math.sin(t * 42 + seed) * 0.18
+      const flameLen = (inJail ? 0.25 : (isTurn ? 0.75 : 0.45) + blend * 1.5) * flicker
+      const flameRad = 0.8 + blend * 0.45
+      flameRef.current.scale.set(flameRad, flameLen, flameRad)
+    }
+  })
+
+  const finAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]
+
   return (
     <group>
-      {/* Sleek pedestal & player-colored rim */}
+      {/* Grounded launchpad base */}
+      <mesh position={[0, 0.03, 0]} castShadow>
+        <cylinderGeometry args={[0.205, 0.235, 0.055, 36]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.058, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.206, 0.013, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
+      </mesh>
+
+      <group ref={yawGroupRef}>
+        <group ref={tiltGroupRef}>
+          <group ref={hullSpinRef}>
+            {/* Thruster nozzle */}
+            <mesh position={[0, 0.155, 0]} castShadow>
+              <cylinderGeometry args={[0.08, 0.11, 0.07, 28]} />
+              <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.25} />
+            </mesh>
+
+            {/* Glowing plasma exhaust plume blasting down out of nozzle */}
+            <group ref={flameRef} position={[0, 0.125, 0]}>
+              <mesh position={[0, -0.065, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.088, 0.14, 24]} />
+                <meshBasicMaterial color="#fb923c" transparent opacity={0.86} />
+              </mesh>
+              <mesh position={[0, -0.045, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.048, 0.095, 20]} />
+                <meshBasicMaterial color="#fef08a" />
+              </mesh>
+            </group>
+
+            {/* Smooth contoured fuselage */}
+            <mesh position={[0, 0.34, 0]} scale={[1.0, 1.55, 1.0]} castShadow>
+              <sphereGeometry args={[0.145, 32, 24]} />
+              <meshStandardMaterial color="#f8fafc" metalness={0.2} roughness={0.22} />
+            </mesh>
+            {/* Player-colored nose cap & mid ring */}
+            <mesh position={[0, 0.515, 0]} castShadow>
+              <coneGeometry args={[0.098, 0.16, 32]} />
+              <meshStandardMaterial color={color} metalness={0.2} roughness={0.25} />
+            </mesh>
+            <mesh position={[0, 0.455, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.108, 0.015, 16, 36]} />
+              <meshStandardMaterial color={color} roughness={0.28} />
+            </mesh>
+
+            {/* Circular porthole window */}
+            <mesh position={[0, 0.365, 0.138]} castShadow>
+              <torusGeometry args={[0.044, 0.012, 16, 28]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, 0.365, 0.132]}>
+              <sphereGeometry args={[0.042, 20, 18]} />
+              <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.35} roughness={0.1} metalness={0.2} />
+            </mesh>
+
+            {/* 3 smooth radial swept fins */}
+            {finAngles.map((ang, idx) => (
+              <group key={idx} rotation={[0, ang, 0]}>
+                <mesh position={[0.145, 0.21, 0]} rotation={[0, 0, -0.34]} scale={[0.9, 1.45, 0.35]} castShadow>
+                  <sphereGeometry args={[0.075, 20, 16]} />
+                  <meshStandardMaterial color={color} roughness={0.3} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function CatTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const torsoRef = useRef<THREE.Group>(null)
+  const collarRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const leftEarRef = useRef<THREE.Group>(null)
+  const rightEarRef = useRef<THREE.Group>(null)
+  const leftFrontLegRef = useRef<THREE.Group>(null)
+  const rightFrontLegRef = useRef<THREE.Group>(null)
+  const leftHindLegRef = useRef<THREE.Group>(null)
+  const rightHindLegRef = useRef<THREE.Group>(null)
+  const bellRef = useRef<THREE.Mesh>(null)
+  const tailRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    const torso = torsoRef.current
+    const collar = collarRef.current
+    const head = headRef.current
+    if (!body || !torso || !collar || !head) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.02, 0)
+      body.rotation.set(0.32, yawRef.current, 0.48)
+      torso.position.set(0, 0.155, -0.01)
+      torso.rotation.set(0, 0, 0)
+      torso.scale.set(0.96, 1.1, 1.02)
+      collar.position.set(0, 0.248, 0.008)
+      collar.rotation.set(0.15, 0, 0)
+      head.position.set(0, 0.255, 0.006)
+      head.rotation.set(0.25, 0.2, 0.15)
+      if (tailRef.current) {
+        tailRef.current.position.set(0, 0.115, -0.11)
+        tailRef.current.rotation.set(0.35, 0, 0.2)
+      }
+      return
+    }
+
+    // Smooth yaw heading into movement direction (+Z is cat front)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-13 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle sitting posture vs realistic 4-legged quadrupedal cat walk pose morph (controlled by blend 0..1)
+    const idleAmp = inJail ? 0.3 : isTurn ? 1.25 : 0.75
+    const idleBreathY = Math.sin(t * 2.5 + seed) * 0.008 * idleAmp
+    const idleShiftRoll = inJail ? 0 : Math.sin(t * 1.4 + seed) * 0.035 * idleAmp
+
+    const stridePhase = t * 11.0 + seed
+    const weavePhase = t * 4.4 + seed
+    const catWeaveYaw = Math.sin(weavePhase) * 0.13 * blend
+    const lateralDrift = Math.sin(weavePhase - 0.4) * 0.04 * blend
+    const walkBobY = Math.abs(Math.sin(stridePhase)) * 0.022 * blend
+    const walkRoll = Math.sin(stridePhase) * 0.075 * blend
+
+    body.position.set(
+      Math.cos(yawRef.current) * lateralDrift,
+      idleBreathY * (1 - blend * 0.5) + walkBobY,
+      -Math.sin(yawRef.current) * lateralDrift,
+    )
+    body.rotation.set(0, yawRef.current + catWeaveYaw, idleShiftRoll * (1 - blend) + walkRoll)
+
+    // Smoothly transition torso from upright sitting (blend=0) to horizontal quadruped spine (blend=1)
+    torso.position.set(
+      0,
+      THREE.MathUtils.lerp(0.155, 0.195, blend),
+      THREE.MathUtils.lerp(-0.01, 0, blend),
+    )
+    torso.rotation.set(
+      1.24 * blend + Math.cos(stridePhase * 2) * 0.07 * blend,
+      0,
+      0,
+    )
+    torso.scale.set(
+      THREE.MathUtils.lerp(0.96, 0.88, blend),
+      THREE.MathUtils.lerp(1.1, 1.38, blend),
+      THREE.MathUtils.lerp(1.02, 0.92, blend),
+    )
+
+    // Collar + bell follow forward chest/neck shift
+    collar.position.set(
+      0,
+      0.248,
+      THREE.MathUtils.lerp(0.008, 0.145, blend),
+    )
+    collar.rotation.set(THREE.MathUtils.lerp(0.15, 0.56, blend), 0, 0)
+    if (bellRef.current) {
+      bellRef.current.position.set(Math.sin(stridePhase) * 0.012 * blend, -0.006, 0.108)
+    }
+
+    // 4 articulated cat legs: tucked sitting pose -> synchronized diagonal quadrupedal cat gait
+    const swingAmp = 0.62 * blend
+    const frontSwingL = Math.sin(stridePhase) * swingAmp
+    const frontSwingR = -Math.sin(stridePhase) * swingAmp
+    const hindSwingL = -Math.sin(stridePhase) * swingAmp
+    const hindSwingR = Math.sin(stridePhase) * swingAmp
+
+    const idlePawWave = !inJail && isTurn ? Math.pow(Math.max(0, Math.sin(t * 2.2 + seed)), 6) * 0.35 : 0
+    if (leftFrontLegRef.current) {
+      const lift = Math.max(0, -frontSwingL) * 0.018
+      leftFrontLegRef.current.position.set(
+        THREE.MathUtils.lerp(-0.07, -0.068, blend),
+        THREE.MathUtils.lerp(0.155, 0.168, blend) + lift,
+        THREE.MathUtils.lerp(0.085, 0.112, blend),
+      )
+      leftFrontLegRef.current.rotation.set(
+        THREE.MathUtils.lerp(-0.35 - idlePawWave, frontSwingL, blend),
+        0,
+        0,
+      )
+    }
+    if (rightFrontLegRef.current) {
+      const lift = Math.max(0, -frontSwingR) * 0.018
+      rightFrontLegRef.current.position.set(
+        THREE.MathUtils.lerp(0.07, 0.068, blend),
+        THREE.MathUtils.lerp(0.155, 0.168, blend) + lift,
+        THREE.MathUtils.lerp(0.085, 0.112, blend),
+      )
+      rightFrontLegRef.current.rotation.set(
+        THREE.MathUtils.lerp(-0.35, frontSwingR, blend),
+        0,
+        0,
+      )
+    }
+    if (leftHindLegRef.current) {
+      const lift = Math.max(0, -hindSwingL) * 0.018
+      const hindScale = THREE.MathUtils.lerp(0.84, 1.0, blend)
+      leftHindLegRef.current.position.set(
+        THREE.MathUtils.lerp(-0.082, -0.07, blend),
+        THREE.MathUtils.lerp(0.118, 0.168, blend) + lift,
+        THREE.MathUtils.lerp(-0.03, -0.115, blend),
+      )
+      leftHindLegRef.current.rotation.set(THREE.MathUtils.lerp(-1.12, hindSwingL, blend), 0, 0)
+      leftHindLegRef.current.scale.setScalar(hindScale)
+    }
+    if (rightHindLegRef.current) {
+      const lift = Math.max(0, -hindSwingR) * 0.018
+      const hindScale = THREE.MathUtils.lerp(0.84, 1.0, blend)
+      rightHindLegRef.current.position.set(
+        THREE.MathUtils.lerp(0.082, 0.07, blend),
+        THREE.MathUtils.lerp(0.118, 0.168, blend) + lift,
+        THREE.MathUtils.lerp(-0.03, -0.115, blend),
+      )
+      rightHindLegRef.current.rotation.set(THREE.MathUtils.lerp(-1.12, hindSwingR, blend), 0, 0)
+      rightHindLegRef.current.scale.setScalar(hindScale)
+    }
+
+    // Head shifts forward over front shoulders while walking, staying upright & expressive
+    head.position.set(
+      0,
+      THREE.MathUtils.lerp(0.255, 0.245, blend),
+      THREE.MathUtils.lerp(0.006, 0.162, blend),
+    )
+    const headIdleRoll = inJail ? 0.04 : Math.sin(t * 1.25 + seed) * (isTurn ? 0.16 : 0.07)
+    const headIdleYaw = inJail ? 0 : Math.sin(t * 0.9 + seed) * (isTurn ? 0.18 : 0.08)
+    const headTurnLook = THREE.MathUtils.clamp(yawDiff * 2.2, -0.35, 0.35) * blend
+    const headWalkBob = Math.sin(stridePhase * 2) * 0.055 * blend
+    head.rotation.set(
+      headWalkBob,
+      headIdleYaw * (1 - blend) + headTurnLook,
+      headIdleRoll * (1 - blend) - walkRoll * 0.4,
+    )
+
+    const leftTwitch = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 3.1 + seed)), 16) * 0.25
+    const rightTwitch = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 2.7 + seed + 1.4)), 18) * 0.25
+    const earDroop = inJail ? 0.22 : 0
+    if (leftEarRef.current) {
+      leftEarRef.current.rotation.set(0.08 - 0.1 * blend, 0.2, 0.3 + earDroop + leftTwitch)
+    }
+    if (rightEarRef.current) {
+      rightEarRef.current.rotation.set(0.08 - 0.1 * blend, -0.2, -0.3 - earDroop - rightTwitch)
+    }
+
+    // Tail rises smoothly onto hindquarters & waves perkily as cat walks
+    if (tailRef.current) {
+      tailRef.current.position.set(
+        0,
+        THREE.MathUtils.lerp(0.115, 0.185, blend),
+        THREE.MathUtils.lerp(-0.11, -0.175, blend),
+      )
+      const tailIdleZ = inJail ? 0 : Math.sin(t * 2.4 + seed) * (isTurn ? 0.28 : 0.15)
+      const tailIdleX = inJail ? 0.25 : Math.cos(t * 1.8 + seed) * 0.09
+      const tailWalkZ = Math.sin(stridePhase) * 0.34 * blend
+      const tailWalkX = -0.22 * blend + Math.cos(stridePhase * 2) * 0.1 * blend
+      tailRef.current.rotation.set(
+        tailIdleX * (1 - blend) + tailWalkX,
+        0,
+        tailIdleZ * (1 - blend) + tailWalkZ,
+      )
+    }
+  })
+
+  const renderLimb = (legRef: RefObject<THREE.Group | null>, initPos: [number, number, number]) => (
+    <group ref={legRef} position={initPos}>
+      <mesh position={[0, -0.042, 0]} castShadow>
+        <capsuleGeometry args={[0.022, 0.056, 10, 14]} />
+        <meshStandardMaterial color={color} roughness={0.42} />
+      </mesh>
+      <mesh position={[0, -0.078, 0.012]} scale={[0.92, 0.72, 1.22]} castShadow>
+        <sphereGeometry args={[0.029, 14, 12]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.5} />
+      </mesh>
+    </group>
+  )
+
+  return (
+    <group>
+      {/* Sleek pedestal & player-colored rim grounded on tile */}
+      <mesh position={[0, 0.032, 0]} castShadow>
+        <cylinderGeometry args={[0.195, 0.225, 0.056, 36]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.3} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.062, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.197, 0.014, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.3} />
+      </mesh>
+
+      <group ref={bodyRef}>
+        {/* Torso + cream chest/belly (morphs upright sitting <-> horizontal quadrupedal walk) */}
+        <group ref={torsoRef} position={[0, 0.155, -0.01]} scale={[0.96, 1.1, 1.02]}>
+          <mesh castShadow>
+            <sphereGeometry args={[0.14, 32, 24]} />
+            <meshStandardMaterial color={color} roughness={0.42} />
+          </mesh>
+          <mesh position={[0, -0.006, 0.058]} scale={[0.9, 0.88, 0.82]}>
+            <sphereGeometry args={[0.102, 24, 18]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+          </mesh>
+        </group>
+
+        {/* 4 articulated legs (2 front, 2 hind) for true quadrupedal walking */}
+        {renderLimb(leftFrontLegRef, [-0.07, 0.155, 0.085])}
+        {renderLimb(rightFrontLegRef, [0.07, 0.155, 0.085])}
+        {renderLimb(leftHindLegRef, [-0.082, 0.118, -0.03])}
+        {renderLimb(rightHindLegRef, [0.082, 0.118, -0.03])}
+
+        {/* Red/gold collar & swinging jingle bell following neck */}
+        <group ref={collarRef} position={[0, 0.248, 0.008]} rotation={[0.15, 0, 0]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <torusGeometry args={[0.098, 0.016, 14, 32]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.35} />
+          </mesh>
+          <mesh ref={bellRef} position={[0, -0.006, 0.108]} castShadow>
+            <sphereGeometry args={[0.03, 18, 16]} />
+            <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.18} />
+          </mesh>
+        </group>
+
+        {/* Animated kitty head pivoted at neck */}
+        <group ref={headRef} position={[0, 0.255, 0.006]}>
+          {/* Smooth round head */}
+          <mesh position={[0, 0.1, 0]} scale={[1.05, 0.96, 0.98]} castShadow>
+            <sphereGeometry args={[0.142, 32, 24]} />
+            <meshStandardMaterial color={color} roughness={0.4} />
+          </mesh>
+
+          {/* Smooth 24-segment rounded ears with twitching pivots & pink inner triangles */}
+          <group ref={leftEarRef} position={[-0.095, 0.23, -0.01]} rotation={[0.08, 0.2, 0.3]}>
+            <mesh castShadow>
+              <coneGeometry args={[0.056, 0.115, 24]} />
+              <meshStandardMaterial color={color} roughness={0.4} />
+            </mesh>
+            <mesh position={[0.003, -0.005, 0.016]}>
+              <coneGeometry args={[0.034, 0.08, 20]} />
+              <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+            </mesh>
+          </group>
+          <group ref={rightEarRef} position={[0.095, 0.23, -0.01]} rotation={[0.08, -0.2, -0.3]}>
+            <mesh castShadow>
+              <coneGeometry args={[0.056, 0.115, 24]} />
+              <meshStandardMaterial color={color} roughness={0.4} />
+            </mesh>
+            <mesh position={[-0.003, -0.005, 0.016]}>
+              <coneGeometry args={[0.034, 0.08, 20]} />
+              <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+            </mesh>
+          </group>
+
+          {/* Expressive eyes + catchlights, pink nose & rosy cheeks */}
+          <mesh position={[-0.056, 0.113, 0.122]}>
+            <sphereGeometry args={[0.025, 18, 16]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.1} />
+          </mesh>
+          <mesh position={[0.056, 0.113, 0.122]}>
+            <sphereGeometry args={[0.025, 18, 16]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.1} />
+          </mesh>
+          <mesh position={[-0.05, 0.121, 0.143]}>
+            <sphereGeometry args={[0.0085, 12, 12]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0.062, 0.121, 0.143]}>
+            <sphereGeometry args={[0.0085, 12, 12]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0, 0.083, 0.14]} scale={[1.15, 0.85, 0.8]}>
+            <sphereGeometry args={[0.017, 16, 14]} />
+            <meshStandardMaterial color="#f472b6" roughness={0.3} />
+          </mesh>
+          <mesh position={[-0.082, 0.077, 0.112]}>
+            <sphereGeometry args={[0.018, 12, 12]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.65} />
+          </mesh>
+          <mesh position={[0.082, 0.077, 0.112]}>
+            <sphereGeometry args={[0.018, 12, 12]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.65} />
+          </mesh>
+
+          {/* Delicate cat whiskers */}
+          {[-0.2, 0.15].map((ang, idx) => (
+            <group key={idx}>
+              <mesh position={[-0.085, 0.077 + idx * 0.012, 0.124]} rotation={[0, -0.2, Math.PI / 2 + ang]}>
+                <capsuleGeometry args={[0.0032, 0.065, 6, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+              <mesh position={[0.085, 0.077 + idx * 0.012, 0.124]} rotation={[0, 0.2, Math.PI / 2 - ang]}>
+                <capsuleGeometry args={[0.0032, 0.065, 6, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+
+        {/* Smooth curved upright swaying tail */}
+        <group ref={tailRef} position={[0, 0.115, -0.11]}>
+          <mesh position={[0, 0.08, -0.06]} rotation={[0.25, Math.PI / 2, -0.25]} castShadow>
+            <torusGeometry args={[0.095, 0.024, 16, 32, Math.PI * 1.15]} />
+            <meshStandardMaterial color={color} roughness={0.42} />
+          </mesh>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function MouseTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const leftEarRef = useRef<THREE.Group>(null)
+  const rightEarRef = useRef<THREE.Group>(null)
+  const leftArmRef = useRef<THREE.Group>(null)
+  const rightArmRef = useRef<THREE.Group>(null)
+  const leftFootRef = useRef<THREE.Mesh>(null)
+  const rightFootRef = useRef<THREE.Mesh>(null)
+  const tieRef = useRef<THREE.Group>(null)
+  const briefcaseRef = useRef<THREE.Group>(null)
+  const tailRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    const head = headRef.current
+    if (!body || !head) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.02, 0)
+      body.rotation.set(0.35, yawRef.current, 0.5)
+      head.rotation.set(0.28, -0.15, 0.18)
+      if (tailRef.current) tailRef.current.rotation.set(0.3, 0, 0.2)
+      return
+    }
+
+    // Smooth yaw heading into movement direction (+Z is corrupt-rat front)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-14 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle shifty sniffing + proud briefcase heft vs fast sneaky hunched-forward scuttle
+    const idleAmp = inJail ? 0.3 : isTurn ? 1.3 : 0.75
+    const idleBreathY = Math.sin(t * 2.6 + seed) * 0.007 * idleAmp
+    const idleSwayRoll = inJail ? 0 : Math.sin(t * 1.5 + seed) * 0.04 * idleAmp
+
+    const stridePhase = t * 14.5 + seed
+    const weavePhase = t * 4.8 + seed
+    const scuttleYaw = Math.sin(weavePhase) * 0.15 * blend
+    const lateralDrift = Math.sin(weavePhase - 0.35) * 0.042 * blend
+    const scuttleBounce = Math.abs(Math.sin(stridePhase)) * 0.045 * blend
+    const scuttleLean = 0.26 * blend
+    const scuttleWaddle = Math.sin(stridePhase) * 0.13 * blend
+
+    body.position.set(
+      Math.cos(yawRef.current) * lateralDrift,
+      idleBreathY * (1 - blend * 0.5) + scuttleBounce,
+      -Math.sin(yawRef.current) * lateralDrift,
+    )
+    body.rotation.set(
+      scuttleLean,
+      yawRef.current + scuttleYaw,
+      idleSwayRoll * (1 - blend) + scuttleWaddle,
+    )
+
+    // Shifty left-right surveillance glances & quick nose sniffs while parked
+    const sniffPulse = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 3.8 + seed)), 10) * 0.09
+    const shiftyLook = inJail ? 0 : Math.sin(t * 1.35 + seed) * (isTurn ? 0.28 : 0.12)
+    const headTurnLook = THREE.MathUtils.clamp(yawDiff * 2.2, -0.38, 0.38) * blend
+    const headJailDroop = inJail ? 0.16 : 0
+    head.rotation.set(
+      headJailDroop + sniffPulse * (1 - blend) - scuttleLean * 0.55 + Math.sin(stridePhase * 2) * 0.05 * blend,
+      shiftyLook * (1 - blend) + headTurnLook,
+      -scuttleWaddle * 0.45,
+    )
+
+    const earTwitchL = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 3.4 + seed)), 16) * 0.22
+    const earTwitchR = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 2.9 + seed + 1.2)), 16) * 0.22
+    const earDroop = inJail ? 0.25 : 0
+    if (leftEarRef.current) {
+      leftEarRef.current.rotation.set(0.16, 0.36, 0.22 + earDroop + earTwitchL)
+    }
+    if (rightEarRef.current) {
+      rightEarRef.current.rotation.set(0.16, -0.36, -0.22 - earDroop - earTwitchR)
+    }
+
+    // Swinging suit arms & briefcase of cash
+    const idleHeft = !inJail && isTurn ? Math.sin(t * 3.2 + seed) * 0.12 : 0
+    const armSwing = Math.sin(stridePhase) * 0.55 * blend
+    if (leftArmRef.current) {
+      leftArmRef.current.rotation.set(-armSwing, 0, -0.14 - 0.1 * blend)
+    }
+    if (rightArmRef.current) {
+      rightArmRef.current.rotation.set(armSwing + idleHeft * (1 - blend), 0, 0.14 + 0.1 * blend)
+    }
+    if (briefcaseRef.current) {
+      briefcaseRef.current.rotation.set(-armSwing * 0.45, 0, Math.sin(stridePhase) * 0.08 * blend)
+    }
+
+    // Alternating leather shoe scuttle
+    const leftStep = Math.max(0, Math.sin(stridePhase)) * blend
+    const rightStep = Math.max(0, -Math.sin(stridePhase)) * blend
+    if (leftFootRef.current) {
+      leftFootRef.current.position.set(-0.072, 0.072 + leftStep * 0.032, 0.078 + Math.sin(stridePhase) * 0.048 * blend)
+    }
+    if (rightFootRef.current) {
+      rightFootRef.current.position.set(0.072, 0.072 + rightStep * 0.032, 0.078 - Math.sin(stridePhase) * 0.048 * blend)
+    }
+
+    // Necktie swing & mischievous pink tail whip
+    if (tieRef.current) {
+      tieRef.current.rotation.set(
+        -0.18 - Math.abs(Math.sin(stridePhase)) * 0.12 * blend,
+        0,
+        Math.sin(stridePhase) * 0.14 * blend,
+      )
+    }
+    if (tailRef.current) {
+      const tailIdleZ = inJail ? 0 : Math.sin(t * 2.2 + seed) * (isTurn ? 0.26 : 0.14)
+      const tailIdleX = inJail ? 0.28 : 0
+      const tailRunZ = Math.sin(stridePhase) * 0.42 * blend
+      const tailRunX = 0.25 * blend + Math.cos(stridePhase * 2) * 0.1 * blend
+      tailRef.current.rotation.set(tailIdleX * (1 - blend) + tailRunX, 0, tailIdleZ * (1 - blend) + tailRunZ)
+    }
+  })
+
+  return (
+    <group>
+      {/* Sleek pedestal & glowing player-colored base ring grounded on tile */}
+      <mesh position={[0, 0.034, 0]} castShadow>
+        <cylinderGeometry args={[0.2, 0.23, 0.06, 32]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.065, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.202, 0.015, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.28} roughness={0.28} />
+      </mesh>
+
+      <group ref={bodyRef}>
+        {/* Plump tailored dark business suit torso + crisp white V-shirt chest */}
+        <mesh position={[0, 0.155, -0.012]} scale={[0.98, 1.06, 0.98]} castShadow>
+          <sphereGeometry args={[0.142, 32, 24]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.48} metalness={0.18} />
+        </mesh>
+        <mesh position={[0, 0.165, 0.056]} scale={[0.74, 0.92, 0.8]} castShadow>
+          <sphereGeometry args={[0.098, 24, 18]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.5} />
+        </mesh>
+
+        {/* Tailored suit lapels & gold jacket buttons */}
+        <mesh position={[-0.044, 0.182, 0.114]} rotation={[0.15, 0.25, -0.35]} castShadow>
+          <boxGeometry args={[0.024, 0.095, 0.014]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.45} />
+        </mesh>
+        <mesh position={[0.044, 0.182, 0.114]} rotation={[0.15, -0.25, 0.35]} castShadow>
+          <boxGeometry args={[0.024, 0.095, 0.014]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.45} />
+        </mesh>
+        {/* Player-colored luxury pocket square on chest */}
+        <mesh position={[-0.072, 0.182, 0.104]} rotation={[0.15, 0.45, 0.15]}>
+          <boxGeometry args={[0.024, 0.02, 0.008]} />
+          <meshStandardMaterial color={color} roughness={0.35} />
+        </mesh>
+        <mesh position={[0, 0.112, 0.128]}>
+          <sphereGeometry args={[0.009, 10, 10]} />
+          <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 0.088, 0.123]}>
+          <sphereGeometry args={[0.009, 10, 10]} />
+          <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
+        </mesh>
+
+        {/* Crisp white shirt collar & animated dangling player-colored necktie + gold tie clip */}
+        <mesh position={[0, 0.242, 0.008]} rotation={[Math.PI / 2 + 0.14, 0, 0]} castShadow>
+          <torusGeometry args={[0.095, 0.015, 14, 32]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.45} />
+        </mesh>
+        <group ref={tieRef} position={[0, 0.23, 0.112]} rotation={[-0.18, 0, 0]}>
+          {/* Tie knot */}
+          <mesh position={[0, 0, 0.006]} castShadow>
+            <boxGeometry args={[0.028, 0.024, 0.018]} />
+            <meshStandardMaterial color={color} roughness={0.32} metalness={0.15} />
+          </mesh>
+          {/* Main hanging tie blade */}
+          <mesh position={[0, -0.056, 0.01]} rotation={[-0.08, 0, 0]} castShadow>
+            <boxGeometry args={[0.028, 0.088, 0.01]} />
+            <meshStandardMaterial color={color} roughness={0.32} metalness={0.15} />
+          </mesh>
+          {/* Pointed tip */}
+          <mesh position={[0, -0.11, 0.014]} rotation={[Math.PI - 0.08, Math.PI / 4, 0]} castShadow>
+            <coneGeometry args={[0.02, 0.028, 4]} />
+            <meshStandardMaterial color={color} roughness={0.32} metalness={0.15} />
+          </mesh>
+          {/* Shiny gold tie clip */}
+          <mesh position={[0.004, -0.048, 0.018]}>
+            <boxGeometry args={[0.026, 0.007, 0.008]} />
+            <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
+          </mesh>
+        </group>
+
+        {/* Glossy black dress shoes */}
+        <mesh ref={leftFootRef} position={[-0.072, 0.072, 0.078]} scale={[0.9, 0.65, 1.45]} castShadow>
+          <sphereGeometry args={[0.036, 16, 12]} />
+          <meshStandardMaterial color="#090d16" roughness={0.2} metalness={0.3} />
+        </mesh>
+        <mesh ref={rightFootRef} position={[0.072, 0.072, 0.078]} scale={[0.9, 0.65, 1.45]} castShadow>
+          <sphereGeometry args={[0.036, 16, 12]} />
+          <meshStandardMaterial color="#090d16" roughness={0.2} metalness={0.3} />
+        </mesh>
+
+        {/* Suit arms + right paw carrying a briefcase overflowing with cash */}
+        <group ref={leftArmRef} position={[-0.122, 0.21, 0.028]} rotation={[0, 0, -0.14]}>
+          <mesh position={[-0.008, -0.042, 0.018]} rotation={[0.35, 0, 0.1]} castShadow>
+            <capsuleGeometry args={[0.021, 0.052, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.48} />
+          </mesh>
+          <mesh position={[-0.012, -0.076, 0.036]} scale={[0.95, 0.85, 1.1]} castShadow>
+            <sphereGeometry args={[0.024, 14, 12]} />
+            <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+          </mesh>
+        </group>
+        <group ref={rightArmRef} position={[0.122, 0.21, 0.028]} rotation={[0, 0, 0.14]}>
+          <mesh position={[0.008, -0.042, 0.018]} rotation={[0.35, 0, -0.1]} castShadow>
+            <capsuleGeometry args={[0.021, 0.052, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.48} />
+          </mesh>
+          <mesh position={[0.012, -0.076, 0.036]} scale={[0.95, 0.85, 1.1]} castShadow>
+            <sphereGeometry args={[0.024, 14, 12]} />
+            <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+          </mesh>
+          {/* Sleek black briefcase with gold locks & green bills peeking out */}
+          <group ref={briefcaseRef} position={[0.028, -0.118, 0.042]}>
+            <mesh position={[0, 0.038, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[0.016, 0.004, 8, 16, Math.PI]} />
+              <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
+            </mesh>
+            <mesh castShadow>
+              <boxGeometry args={[0.044, 0.072, 0.106]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.25} />
+            </mesh>
+            <mesh position={[0.022, 0.02, 0.026]}>
+              <boxGeometry args={[0.008, 0.012, 0.016]} />
+              <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
+            </mesh>
+            <mesh position={[0.022, 0.02, -0.026]}>
+              <boxGeometry args={[0.008, 0.012, 0.016]} />
+              <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
+            </mesh>
+            {/* Peeking cash bills */}
+            <mesh position={[0, 0.038, 0.02]} rotation={[0.15, 0.1, 0.08]}>
+              <boxGeometry args={[0.018, 0.018, 0.036]} />
+              <meshStandardMaterial color="#22c55e" roughness={0.5} />
+            </mesh>
+            <mesh position={[0.004, 0.038, -0.018]} rotation={[-0.12, -0.1, -0.08]}>
+              <boxGeometry args={[0.018, 0.018, 0.034]} />
+              <meshStandardMaterial color="#16a34a" roughness={0.5} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Animated corrupt-rat head pivoted at neck [0, 0.245, 0.005] */}
+        <group ref={headRef} position={[0, 0.245, 0.005]}>
+          {/* Smooth round head & tapered snout */}
+          <mesh position={[0, 0.095, -0.015]} scale={[1.04, 0.96, 1.02]} castShadow>
+            <sphereGeometry args={[0.128, 32, 24]} />
+            <meshStandardMaterial color="#94a3b8" roughness={0.58} />
+          </mesh>
+          <mesh position={[0, 0.067, 0.097]} scale={[0.92, 0.78, 1.24]} castShadow>
+            <sphereGeometry args={[0.072, 24, 18]} />
+            <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
+          </mesh>
+          {/* Pink nose tip */}
+          <mesh position={[0, 0.079, 0.185]} castShadow>
+            <sphereGeometry args={[0.022, 16, 14]} />
+            <meshStandardMaterial color="#f472b6" roughness={0.28} />
+          </mesh>
+
+          {/* Large iconic round mouse ears with soft pink inner pads */}
+          <group ref={leftEarRef} position={[-0.122, 0.207, -0.03]} rotation={[0.16, 0.36, 0.22]}>
+            <mesh scale={[1.0, 1.0, 0.32]} castShadow>
+              <sphereGeometry args={[0.092, 28, 20]} />
+              <meshStandardMaterial color="#94a3b8" roughness={0.58} />
+            </mesh>
+            <mesh position={[0, -0.004, 0.015]} scale={[0.72, 0.72, 0.28]}>
+              <sphereGeometry args={[0.088, 24, 18]} />
+              <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+            </mesh>
+          </group>
+          <group ref={rightEarRef} position={[0.122, 0.207, -0.03]} rotation={[0.16, -0.36, -0.22]}>
+            <mesh scale={[1.0, 1.0, 0.32]} castShadow>
+              <sphereGeometry args={[0.092, 28, 20]} />
+              <meshStandardMaterial color="#94a3b8" roughness={0.58} />
+            </mesh>
+            <mesh position={[0, -0.004, 0.015]} scale={[0.72, 0.72, 0.28]}>
+              <sphereGeometry args={[0.088, 24, 18]} />
+              <meshStandardMaterial color="#fbcfe8" roughness={0.55} />
+            </mesh>
+          </group>
+
+          {/* Glossy eyes, catchlights, shrewd slanted eyebrows & gold monocle */}
+          <mesh position={[-0.056, 0.117, 0.093]}>
+            <sphereGeometry args={[0.024, 18, 16]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.1} />
+          </mesh>
+          <mesh position={[0.056, 0.117, 0.093]}>
+            <sphereGeometry args={[0.024, 18, 16]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.1} />
+          </mesh>
+          <mesh position={[-0.05, 0.125, 0.114]}>
+            <sphereGeometry args={[0.008, 12, 12]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0.062, 0.125, 0.114]}>
+            <sphereGeometry args={[0.008, 12, 12]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          {/* Shrewd slanted brows */}
+          <mesh position={[-0.056, 0.148, 0.098]} rotation={[0.1, 0.2, -0.34]}>
+            <capsuleGeometry args={[0.007, 0.034, 8, 10]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.7} />
+          </mesh>
+          <mesh position={[0.056, 0.148, 0.098]} rotation={[0.1, -0.2, 0.34]}>
+            <capsuleGeometry args={[0.007, 0.034, 8, 10]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.7} />
+          </mesh>
+          {/* Gold monocle */}
+          <mesh position={[0.056, 0.117, 0.115]} rotation={[0, -0.18, 0]}>
+            <torusGeometry args={[0.03, 0.0045, 10, 24]} />
+            <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
+          </mesh>
+
+          {/* Rosy cheeks & whiskers */}
+          <mesh position={[-0.072, 0.067, 0.105]}>
+            <sphereGeometry args={[0.017, 12, 12]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.65} />
+          </mesh>
+          <mesh position={[0.072, 0.067, 0.105]}>
+            <sphereGeometry args={[0.017, 12, 12]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.65} />
+          </mesh>
+          {[-0.22, 0, 0.22].map((angle, idx) => (
+            <group key={idx}>
+              <mesh
+                position={[-0.076, 0.071 + idx * 0.006, 0.143]}
+                rotation={[0, -0.25, Math.PI / 2 + angle]}
+              >
+                <capsuleGeometry args={[0.003, 0.068, 6, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+              <mesh
+                position={[0.076, 0.071 + idx * 0.006, 0.143]}
+                rotation={[0, 0.25, Math.PI / 2 - angle]}
+              >
+                <capsuleGeometry args={[0.003, 0.068, 6, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+
+        {/* Curved smooth pink tail sweeping up behind suit jacket */}
+        <group ref={tailRef} position={[0, 0.11, -0.11]}>
+          <mesh position={[0, 0.042, -0.068]} rotation={[0.3, Math.PI / 2, -0.2]} castShadow>
+            <torusGeometry args={[0.095, 0.014, 14, 32, Math.PI * 1.15]} />
+            <meshStandardMaterial color="#f9a8d4" roughness={0.5} />
+          </mesh>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function CrownTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const crownDirRef = useRef<THREE.Group>(null)
+  const crownRef = useRef<THREE.Group>(null)
+  const finialRef = useRef<THREE.Mesh>(null)
+  const yawRef = useRef(0.3)
+  const spinRef = useRef(0)
+
+  useFrame((state, delta) => {
+    const crownDir = crownDirRef.current
+    const crown = crownRef.current
+    if (!crownDir || !crown) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      crownDir.position.set(0, 0, 0)
+      crownDir.rotation.set(0, 0, 0)
+      crown.position.set(0, -0.02, 0)
+      crown.rotation.set(0.32, spinRef.current, 0.46)
+      return
+    }
+
+    // Align glide tilt direction along travel vector (+Z leans forward)
+    if (m && m.dist > 0.06) {
+      yawRef.current = lerpAngle(yawRef.current, Math.atan2(m.dx, m.dz), 1 - Math.exp(-12 * dt))
+    }
+
+    const swayPhase = t * 4.2 + seed
+    const lateralSway = Math.sin(swayPhase) * 0.045 * blend
+    crownDir.position.set(
+      Math.cos(yawRef.current) * lateralSway,
+      0,
+      -Math.sin(yawRef.current) * lateralSway,
+    )
+    crownDir.rotation.set(0.2 * blend, yawRef.current, Math.sin(swayPhase) * 0.1 * blend)
+
+    // Regal hover + turntable spin (faster & higher while gliding across tiles)
+    const idleAmp = inJail ? 0.25 : isTurn ? 1.3 : 0.75
+    const idleHoverY = (inJail ? 0.005 : 0.028) + Math.sin(t * 2.2 + seed) * 0.018 * idleAmp
+    const idleTiltZ = inJail ? 0 : Math.sin(t * 1.4 + seed) * 0.055 * idleAmp
+    const glideLift = 0.24 * blend + Math.cos(t * 5.0 + seed) * 0.032 * blend
+
+    spinRef.current = (spinRef.current + dt * ((inJail ? 0.15 : isTurn ? 0.95 : 0.45) + blend * 2.4)) % (Math.PI * 2)
+    crown.position.set(0, idleHoverY * (1 - blend * 0.5) + glideLift, 0)
+    crown.rotation.set(0, spinRef.current, idleTiltZ * (1 - blend))
+
+    if (finialRef.current) {
+      const shimmer = 1 + Math.sin(t * 4.5 + seed) * (isTurn ? 0.14 : 0.07) + blend * 0.12
+      finialRef.current.scale.setScalar(shimmer)
+    }
+  })
+
+  const prongAngles = Array.from({ length: 8 }, (_, i) => (i * Math.PI * 2) / 8)
+
+  return (
+    <group>
+      {/* Sleek dark & player-colored pedestal grounded on tile */}
+      <mesh position={[0, 0.036, 0]} castShadow>
+        <cylinderGeometry args={[0.215, 0.245, 0.064, 36]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.068, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.216, 0.015, 16, 40]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.28} />
+      </mesh>
+
+      <group ref={crownDirRef}>
+        <group ref={crownRef}>
+          {/* Plush player-colored velvet dome cushion */}
+          <mesh position={[0, 0.23, 0]} scale={[1.0, 0.72, 1.0]} castShadow>
+            <sphereGeometry args={[0.175, 32, 24]} />
+            <meshStandardMaterial color={color} roughness={0.78} />
+          </mesh>
+
+          {/* Sculpted golden crown circlet & lower beaded rim */}
+          <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <torusGeometry args={[0.186, 0.018, 16, 40]} />
+            <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.19, 0]} castShadow>
+            <cylinderGeometry args={[0.215, 0.185, 0.11, 36, 1, true]} />
+            <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.22} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, 0.19, 0]} castShadow>
+            <cylinderGeometry args={[0.213, 0.183, 0.11, 36]} />
+            <meshStandardMaterial color="#eab308" metalness={0.6} roughness={0.25} />
+          </mesh>
+
+          {/* 8 smooth golden prongs with pearl/gem tips & band jewels */}
+          {prongAngles.map((ang, idx) => {
+            const px = Math.cos(ang) * 0.215
+            const pz = Math.sin(ang) * 0.215
+            const jx = Math.cos(ang) * 0.204
+            const jz = Math.sin(ang) * 0.204
+            return (
+              <group key={idx}>
+                <mesh position={[px, 0.29, pz]} castShadow>
+                  <coneGeometry args={[0.036, 0.11, 16]} />
+                  <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.2} />
+                </mesh>
+                <mesh position={[px, 0.348, pz]} castShadow>
+                  <sphereGeometry args={[0.022, 16, 14]} />
+                  <meshStandardMaterial color="#fde047" metalness={0.5} roughness={0.18} />
+                </mesh>
+                <mesh position={[jx, 0.192, jz]}>
+                  <sphereGeometry args={[0.018, 14, 12]} />
+                  <meshStandardMaterial
+                    color={idx % 2 === 0 ? color : '#ffffff'}
+                    emissive={idx % 2 === 0 ? color : '#38bdf8'}
+                    emissiveIntensity={0.45}
+                    roughness={0.15}
+                  />
+                </mesh>
+              </group>
+            )
+          })}
+
+          {/* Royal crown orb & finial jewel */}
+          <mesh position={[0, 0.372, 0]} castShadow>
+            <sphereGeometry args={[0.05, 24, 20]} />
+            <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.18} />
+          </mesh>
+          <mesh ref={finialRef} position={[0, 0.432, 0]}>
+            <sphereGeometry args={[0.032, 20, 18]} />
+            <meshStandardMaterial
+              color="#ffffff"
+              emissive={color}
+              emissiveIntensity={0.55}
+              roughness={0.1}
+            />
+          </mesh>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function GemTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const chaliceRef = useRef<THREE.Group>(null)
+  const clawsRef = useRef<THREE.Group>(null)
+  const diamondRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+  const spinRef = useRef(0)
+
+  useFrame((state, delta) => {
+    const chalice = chaliceRef.current
+    const diamond = diamondRef.current
+    if (!chalice || !diamond) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      chalice.position.set(0, -0.015, 0)
+      chalice.rotation.set(0.38, 0, 0.55)
+      diamond.position.set(0, 0.25, 0)
+      diamond.rotation.set(0.25, spinRef.current, 0.3)
+      return
+    }
+
+    if (m && m.dist > 0.06) {
+      yawRef.current = lerpAngle(yawRef.current, Math.atan2(m.dx, m.dz), 1 - Math.exp(-12 * dt))
+    }
+
+    // Chalice glides smoothly with subtle orbital sway; crystal levitates above claws & spins vividly
+    const swayPhase = t * 4.5 + seed
+    const lateralSway = Math.sin(swayPhase) * 0.048 * blend
+    chalice.position.set(
+      Math.cos(yawRef.current) * lateralSway,
+      0.045 * blend + Math.sin(t * 5.2 + seed) * 0.018 * blend,
+      -Math.sin(yawRef.current) * lateralSway,
+    )
+    chalice.rotation.set(
+      Math.cos(yawRef.current) * 0.14 * blend,
+      0,
+      -Math.sin(yawRef.current) * 0.14 * blend + Math.sin(swayPhase) * 0.08 * blend,
+    )
+
+    const idleAmp = inJail ? 0.2 : isTurn ? 1.3 : 0.75
+    const crystalLift = inJail ? -0.015 : 0.042 + Math.sin(t * 2.6 + seed) * 0.028 * idleAmp + 0.22 * blend
+    const spinRate = (inJail ? 0.2 : isTurn ? 1.85 : 0.85) + blend * 5.5
+    spinRef.current = (spinRef.current + dt * spinRate) % (Math.PI * 2)
+
+    diamond.position.set(0, 0.28 + crystalLift, 0)
+    diamond.rotation.set(
+      (inJail ? 0 : Math.sin(t * 1.9 + seed) * 0.085) + 0.22 * blend,
+      spinRef.current,
+      inJail ? 0 : Math.cos(t * 1.7 + seed) * 0.085,
+    )
+
+    if (clawsRef.current) {
+      const clawSpread = inJail ? 0.96 : 1 + Math.sin(t * 2.6 + seed) * (isTurn ? 0.055 : 0.025) + blend * 0.12
+      clawsRef.current.scale.set(clawSpread, 1, clawSpread)
+    }
+  })
+
+  const prongAngles = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2]
+
+  return (
+    <group ref={chaliceRef}>
+      {/* Multi-tiered golden chalice pedestal */}
+      <mesh position={[0, 0.036, 0]} castShadow>
+        <cylinderGeometry args={[0.19, 0.235, 0.065, 36]} />
+        <meshStandardMaterial color="#facc15" metalness={0.62} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0.09, 0]} castShadow>
+        <cylinderGeometry args={[0.11, 0.17, 0.055, 32]} />
+        <meshStandardMaterial color="#eab308" metalness={0.6} roughness={0.22} />
+      </mesh>
+      <mesh position={[0, 0.125, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.12, 0.015, 16, 36]} />
+        <meshStandardMaterial color="#fde047" metalness={0.65} roughness={0.18} />
+      </mesh>
+
+      {/* 4 golden setting claws */}
+      <group ref={clawsRef}>
+        {prongAngles.map((ang, idx) => (
+          <mesh
+            key={idx}
+            position={[Math.cos(ang) * 0.145, 0.22, Math.sin(ang) * 0.145]}
+            rotation={[Math.sin(ang) * 0.3, 0, -Math.cos(ang) * 0.3]}
+            castShadow
+          >
+            <capsuleGeometry args={[0.014, 0.14, 10, 14]} />
+            <meshStandardMaterial color="#facc15" metalness={0.7} roughness={0.18} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Levitating spinning multi-facet diamond pivoted at its center */}
+      <group ref={diamondRef} position={[0, 0.28, 0]}>
+        <mesh position={[0, -0.06, 0]} rotation={[Math.PI, 0, 0]} castShadow>
+          <coneGeometry args={[0.175, 0.17, 16]} />
+          <meshPhysicalMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={0.32}
+            roughness={0.06}
+            metalness={0.15}
+            clearcoat={1}
+          />
+        </mesh>
+        <mesh position={[0, 0.06, 0]} castShadow>
+          <cylinderGeometry args={[0.115, 0.175, 0.072, 16]} />
+          <meshPhysicalMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={0.38}
+            roughness={0.05}
+            metalness={0.15}
+            clearcoat={1}
+          />
+        </mesh>
+        <mesh position={[0, 0.11, 0]}>
+          <cylinderGeometry args={[0.075, 0.115, 0.032, 16]} />
+          <meshPhysicalMaterial
+            color="#ffffff"
+            emissive={color}
+            emissiveIntensity={0.45}
+            roughness={0.04}
+            clearcoat={1}
+          />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+function HatTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const hatRef = useRef<THREE.Group>(null)
+  const featherRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const hat = hatRef.current
+    if (!hat) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      hat.position.set(0, 0.015, 0)
+      hat.rotation.set(0.4, yawRef.current, 0.65)
+      if (featherRef.current) featherRef.current.rotation.set(0, 0, 0)
+      return
+    }
+
+    // Face golden buckle (+Z) toward direction of travel smoothly
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-13 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle gentle levitation & polite magician "tip o' the hat" nod vs jaunty bounding stride
+    const idleAmp = inJail ? 0.25 : isTurn ? 1.25 : 0.7
+    const idleHoverY = inJail ? 0.005 : 0.015 + Math.sin(t * 2.3 + seed) * 0.015 * idleAmp
+    const tipGreeting = !inJail && isTurn ? Math.pow(Math.max(0, Math.sin(t * 1.5 + seed)), 6) * 0.24 : 0
+    const idleSwayZ = inJail ? 0 : Math.sin(t * 1.6 + seed) * 0.045 * idleAmp
+
+    const stridePhase = t * 10.5 + seed
+    const weavePhase = t * 4.4 + seed
+    const hatArcY = Math.abs(Math.sin(stridePhase)) * 0.11 * blend
+    const lateralWeave = Math.sin(weavePhase) * 0.045 * blend
+    const jauntyYaw = Math.sin(weavePhase) * 0.18 * blend
+    const jauntyRoll = Math.sin(stridePhase) * 0.18 * blend + THREE.MathUtils.clamp(yawDiff * 1.8, -0.3, 0.3) * blend
+    const brimDip = (0.16 + Math.cos(stridePhase * 2) * 0.09) * blend
+
+    hat.position.set(
+      Math.cos(yawRef.current) * lateralWeave,
+      idleHoverY * (1 - blend * 0.5) + hatArcY,
+      -Math.sin(yawRef.current) * lateralWeave,
+    )
+    hat.rotation.set(
+      tipGreeting * (1 - blend) + brimDip,
+      yawRef.current + jauntyYaw,
+      idleSwayZ * (1 - blend) + jauntyRoll,
+    )
+
+    if (featherRef.current) {
+      const featherWave = inJail ? 0 : Math.sin(t * 4.5 + seed) * 0.1 + Math.sin(stridePhase) * 0.22 * blend
+      featherRef.current.rotation.set(0, 0, featherWave)
+    }
+  })
+
+  return (
+    <group>
+      {/* Grounded pedestal */}
       <mesh position={[0, 0.028, 0]} castShadow>
         <cylinderGeometry args={[0.23, 0.25, 0.04, 36]} />
         <meshStandardMaterial color="#0f172a" roughness={0.45} />
       </mesh>
-      <mesh position={[0, 0.064, 0]} scale={[1.05, 0.55, 0.96]} castShadow>
-        <cylinderGeometry args={[0.26, 0.26, 0.04, 40]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.42} />
+
+      <group ref={hatRef}>
+        <mesh position={[0, 0.064, 0]} scale={[1.05, 0.55, 0.96]} castShadow>
+          <cylinderGeometry args={[0.26, 0.26, 0.04, 40]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.42} />
+        </mesh>
+        <mesh position={[0, 0.072, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.05, 0.96, 1.0]}>
+          <torusGeometry args={[0.256, 0.015, 16, 44]} />
+          <meshStandardMaterial color="#334155" roughness={0.35} />
+        </mesh>
+        {/* Silk ribbon band & golden buckle */}
+        <mesh position={[0, 0.12, 0]} castShadow>
+          <cylinderGeometry args={[0.168, 0.175, 0.078, 36]} />
+          <meshStandardMaterial color={color} roughness={0.32} />
+        </mesh>
+        <mesh position={[0, 0.122, 0.17]} castShadow>
+          <torusGeometry args={[0.026, 0.008, 12, 24]} />
+          <meshStandardMaterial color="#facc15" metalness={0.7} roughness={0.2} />
+        </mesh>
+        {/* Curved flared velvet crown */}
+        <mesh position={[0, 0.265, 0]} castShadow>
+          <cylinderGeometry args={[0.195, 0.162, 0.23, 36]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.48} />
+        </mesh>
+        <mesh position={[0, 0.382, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.19, 0.014, 16, 40]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.45} />
+        </mesh>
+        <mesh position={[0, 0.382, 0]} scale={[1.0, 0.22, 1.0]}>
+          <sphereGeometry args={[0.188, 32, 16]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.48} />
+        </mesh>
+        {/* Stylish bouncing golden feather tucked at ribbon */}
+        <group ref={featherRef} position={[0.155, 0.148, 0.04]}>
+          <mesh position={[0.013, 0.067, 0]} rotation={[0.18, 0, -0.28]} castShadow>
+            <capsuleGeometry args={[0.012, 0.12, 10, 14]} />
+            <meshStandardMaterial color="#fde047" metalness={0.35} roughness={0.3} />
+          </mesh>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function PigTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const pigYawRef = useRef<THREE.Group>(null)
+  const pigRollPivotRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const leftEarRef = useRef<THREE.Group>(null)
+  const rightEarRef = useRef<THREE.Group>(null)
+  const leftFrontLegRef = useRef<THREE.Group>(null)
+  const rightFrontLegRef = useRef<THREE.Group>(null)
+  const leftHindLegRef = useRef<THREE.Group>(null)
+  const rightHindLegRef = useRef<THREE.Group>(null)
+  const tailRef = useRef<THREE.Group>(null)
+  const mudDropRefs = useRef<(THREE.Mesh | null)[]>([null, null, null, null, null, null])
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const pigYaw = pigYawRef.current
+    const pigRollPivot = pigRollPivotRef.current
+    const head = headRef.current
+    if (!pigYaw || !pigRollPivot || !head) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      pigYaw.position.set(0, 0, 0)
+      pigYaw.rotation.set(0, yawRef.current, 0)
+      pigRollPivot.position.set(0, 0.145, 0)
+      pigRollPivot.rotation.set(0.18, 0, 1.52)
+      head.rotation.set(0.25, 0, 0.15)
+      for (const drop of mudDropRefs.current) {
+        if (drop) drop.visible = false
+      }
+      return
+    }
+
+    // Smooth yaw heading (+Z is pig snout front)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-12 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle routine (~6.4s cycle): stand cheerfully -> flop down & roll around in mud -> hop back up & shake off
+    const cycle = ((t + seed * 1.7) % 6.4 + 6.4) % 6.4
+    let rollWeight = 0
+    let mudWallowAngle = 0
+    let shakeRoll = 0
+    if (!inJail) {
+      if (cycle >= 1.8 && cycle < 2.35) {
+        rollWeight = THREE.MathUtils.smoothstep((cycle - 1.8) / 0.55, 0, 1)
+        mudWallowAngle = rollWeight * 2.55
+      } else if (cycle >= 2.35 && cycle < 4.75) {
+        rollWeight = 1
+        mudWallowAngle = 2.65 + Math.sin((cycle - 2.35) * 6.4) * 1.1
+      } else if (cycle >= 4.75 && cycle < 5.3) {
+        rollWeight = 1 - THREE.MathUtils.smoothstep((cycle - 4.75) / 0.55, 0, 1)
+        mudWallowAngle = rollWeight * 2.55
+      } else if (cycle >= 5.35 && cycle < 5.95) {
+        shakeRoll = Math.sin((cycle - 5.35) * 38) * 0.16 * (1 - (cycle - 5.35) / 0.6)
+      }
+    }
+
+    const idleRollWeight = rollWeight * (1 - blend)
+    const activeWallowZ = mudWallowAngle * (1 - blend)
+
+    // Cheerful, messy scrambling pig trot across tiles (multi-frequency playful chaos, continuous X/Z glide)
+    const stridePhase = t * 16.5 + seed
+    const weavePhase = t * 5.2 + seed
+    const messyYaw = (Math.sin(weavePhase) * 0.24 + Math.sin(t * 8.7 + seed) * 0.11) * blend
+    const lateralChaos = (Math.sin(weavePhase - 0.4) * 0.056 + Math.sin(t * 8.7 + seed) * 0.018) * blend
+    const trotHopY = Math.abs(Math.sin(stridePhase * 0.65)) * 0.075 * blend
+    const trotWaddleZ = Math.sin(stridePhase * 0.72) * 0.24 * blend
+    const trotPitchX = (0.08 + Math.cos(stridePhase * 1.3) * 0.11) * blend
+
+    pigYaw.position.set(
+      Math.cos(yawRef.current) * lateralChaos,
+      trotHopY,
+      -Math.sin(yawRef.current) * lateralChaos,
+    )
+    pigYaw.rotation.set(0, yawRef.current + messyYaw, 0)
+
+    const standBreathY = inJail ? 0.003 : Math.sin(t * 2.8 + seed) * (isTurn ? 0.008 : 0.005)
+    const pivotY = THREE.MathUtils.lerp(0.165 + standBreathY, 0.15, idleRollWeight)
+    pigRollPivot.position.set(0, pivotY, 0)
+    pigRollPivot.rotation.set(
+      trotPitchX + Math.sin(t * 9 + seed) * 0.08 * idleRollWeight,
+      0,
+      activeWallowZ + shakeRoll * (1 - blend) + trotWaddleZ,
+    )
+
+    // Cheerful bobbing snout, curious idle sniffs & goofy mud-bath grins
+    const sniffPulse = !inJail && rollWeight < 0.1 ? Math.pow(Math.max(0, Math.sin(t * 3.4 + seed)), 10) * 0.14 : 0
+    const idleHeadYaw = inJail ? 0 : Math.sin(t * 1.45 + seed) * (isTurn ? 0.22 : 0.1) * (1 - idleRollWeight)
+    const wallowHeadWiggle = Math.sin(t * 11 + seed) * 0.22 * idleRollWeight
+    const trotHeadBob = Math.sin(t * 12 + seed) * 0.15 * blend
+    const headTurnLook = THREE.MathUtils.clamp(yawDiff * 2.0, -0.35, 0.35) * blend
+    head.rotation.set(
+      (inJail ? 0.14 : sniffPulse) * (1 - blend) + trotHeadBob,
+      idleHeadYaw + wallowHeadWiggle + headTurnLook,
+      shakeRoll * 1.3 * (1 - blend) - trotWaddleZ * 0.45,
+    )
+
+    // Floppy ears slap cheerfully while scrambling or rolling
+    const earFlapL = inJail
+      ? -0.2
+      : Math.sin(t * 18 + seed) * 0.36 * blend + Math.sin(t * 13 + seed) * 0.22 * idleRollWeight + shakeRoll * 1.8
+    const earFlapR = inJail
+      ? -0.2
+      : Math.cos(t * 18 + seed) * 0.36 * blend - Math.sin(t * 13 + seed) * 0.22 * idleRollWeight - shakeRoll * 1.8
+    if (leftEarRef.current) leftEarRef.current.rotation.set(0.42 + earFlapL, 0.25, 0.62 + earFlapL * 0.5)
+    if (rightEarRef.current) rightEarRef.current.rotation.set(0.42 + earFlapR, -0.25, -0.62 - earFlapR * 0.5)
+
+    // Messy uncoordinated scrambling legs when walking + frantic air-paddling during mud bath
+    const legMotions = [
+      { ref: leftFrontLegRef.current, phase: stridePhase, kickOff: 0 },
+      { ref: rightFrontLegRef.current, phase: stridePhase + 2.45, kickOff: 1.4 },
+      { ref: leftHindLegRef.current, phase: stridePhase + 2.9, kickOff: 2.7 },
+      { ref: rightHindLegRef.current, phase: stridePhase + 0.55, kickOff: 4.1 },
+    ]
+    for (const { ref, phase, kickOff } of legMotions) {
+      if (!ref) continue
+      const walkSwing = Math.sin(phase) * 0.72 * blend
+      const mudKick = Math.sin(t * 15 + kickOff + seed) * 0.62 * idleRollWeight
+      ref.rotation.set(walkSwing + mudKick, 0, Math.cos(t * 13 + kickOff) * 0.22 * idleRollWeight)
+    }
+
+    // Hyperactive curly tail spin!
+    if (tailRef.current) {
+      tailRef.current.rotation.z += dt * ((inJail ? 0.5 : isTurn ? 6.5 : 3.2) + blend * 12.0 + idleRollWeight * 9.0)
+    }
+
+    // Splashing mud droplets around puddle when wallowing or kicking mud in messy sprint
+    const splashActivity = Math.max(idleRollWeight, blend)
+    for (let i = 0; i < mudDropRefs.current.length; i += 1) {
+      const drop = mudDropRefs.current[i]
+      if (!drop) continue
+      if (inJail || splashActivity < 0.12) {
+        drop.visible = false
+        continue
+      }
+      drop.visible = true
+      const life = ((t * 2.6 + i * 0.17 + seed) % 1 + 1) % 1
+      const ang = i * 1.05 + seed
+      const radius = 0.14 + life * 0.14
+      const arcY = 0.03 + Math.sin(life * Math.PI) * (0.095 + blend * 0.04)
+      drop.position.set(Math.cos(ang) * radius, arcY, Math.sin(ang) * radius)
+      drop.scale.setScalar((0.55 + Math.sin(life * Math.PI) * 0.65) * splashActivity)
+    }
+  })
+
+  const renderTrotter = (legRef: RefObject<THREE.Group | null>, pos: [number, number, number]) => (
+    <group ref={legRef} position={pos}>
+      <mesh position={[0, -0.034, 0]} castShadow>
+        <capsuleGeometry args={[0.023, 0.042, 10, 14]} />
+        <meshStandardMaterial color="#fda4af" roughness={0.52} />
       </mesh>
-      <mesh position={[0, 0.072, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.05, 0.96, 1.0]}>
-        <torusGeometry args={[0.256, 0.015, 16, 44]} />
-        <meshStandardMaterial color="#334155" roughness={0.35} />
-      </mesh>
-      {/* Silk ribbon band & golden buckle */}
-      <mesh position={[0, 0.12, 0]} castShadow>
-        <cylinderGeometry args={[0.168, 0.175, 0.078, 36]} />
-        <meshStandardMaterial color={color} roughness={0.32} />
-      </mesh>
-      <mesh position={[0, 0.122, 0.17]} castShadow>
-        <torusGeometry args={[0.026, 0.008, 12, 24]} />
-        <meshStandardMaterial color="#facc15" metalness={0.7} roughness={0.2} />
-      </mesh>
-      {/* Curved flared velvet crown */}
-      <mesh position={[0, 0.265, 0]} castShadow>
-        <cylinderGeometry args={[0.195, 0.162, 0.23, 36]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.48} />
-      </mesh>
-      <mesh position={[0, 0.382, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.19, 0.014, 16, 40]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.382, 0]} scale={[1.0, 0.22, 1.0]}>
-        <sphereGeometry args={[0.188, 32, 16]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.48} />
-      </mesh>
-      {/* Stylish golden feather tucked on side */}
-      <mesh position={[0.168, 0.215, 0.04]} rotation={[0.18, 0, -0.28]} castShadow>
-        <capsuleGeometry args={[0.012, 0.12, 10, 14]} />
-        <meshStandardMaterial color="#fde047" metalness={0.35} roughness={0.3} />
+      <mesh position={[0, -0.066, 0.004]} castShadow>
+        <cylinderGeometry args={[0.022, 0.026, 0.022, 16]} />
+        <meshStandardMaterial color="#451a03" roughness={0.45} />
       </mesh>
     </group>
   )
+
+  return (
+    <group>
+      {/* Glossy wet brown mud puddle + player-colored puddle rim grounded on tile */}
+      <mesh position={[0, 0.016, 0]} castShadow>
+        <cylinderGeometry args={[0.245, 0.26, 0.024, 36]} />
+        <meshPhysicalMaterial color="#5c3a21" roughness={0.14} metalness={0.1} clearcoat={0.9} />
+      </mesh>
+      <mesh position={[0, 0.028, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.248, 0.013, 14, 40]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.32} />
+      </mesh>
+      {[
+        [-0.18, 0.02, 0.11, 0.055],
+        [0.19, 0.02, -0.09, 0.05],
+        [-0.12, 0.02, -0.17, 0.046],
+        [0.14, 0.02, 0.16, 0.048],
+      ].map(([mx, my, mz, mr], idx) => (
+        <mesh key={`mud-${idx}`} position={[mx, my, mz]} scale={[1.2, 0.35, 1.0]}>
+          <sphereGeometry args={[mr, 14, 10]} />
+          <meshPhysicalMaterial color="#451a03" roughness={0.16} clearcoat={0.85} />
+        </mesh>
+      ))}
+      {/* Dynamic flying mud droplets */}
+      {[0, 1, 2, 3, 4, 5].map((idx) => (
+        <mesh
+          key={`drop-${idx}`}
+          ref={(el) => {
+            mudDropRefs.current[idx] = el
+          }}
+          position={[0, 0.03, 0]}
+        >
+          <sphereGeometry args={[0.018, 10, 8]} />
+          <meshStandardMaterial color="#5c3a21" roughness={0.25} />
+        </mesh>
+      ))}
+
+      <group ref={pigYawRef}>
+        {/* Pivot centered at torso height [0, 0.165, 0] so belly-up mud rolling rotates cleanly on puddle */}
+        <group ref={pigRollPivotRef} position={[0, 0.165, 0]}>
+          {/* Plump rosy-pink piglet barrel body + mud patches */}
+          <mesh position={[0, 0, -0.01]} scale={[1.02, 0.94, 1.24]} castShadow>
+            <sphereGeometry args={[0.135, 32, 24]} />
+            <meshStandardMaterial color="#fda4af" roughness={0.48} />
+          </mesh>
+          <mesh position={[-0.085, -0.04, -0.02]} scale={[0.7, 0.85, 1.1]}>
+            <sphereGeometry args={[0.052, 16, 12]} />
+            <meshStandardMaterial color="#78350f" roughness={0.35} />
+          </mesh>
+          <mesh position={[0.075, -0.06, 0.03]} scale={[0.85, 0.65, 0.95]}>
+            <sphereGeometry args={[0.046, 16, 12]} />
+            <meshStandardMaterial color="#5c3a21" roughness={0.35} />
+          </mesh>
+
+          {/* Sporty player-colored neck bandana */}
+          <mesh position={[0, 0.032, 0.105]} rotation={[Math.PI / 2 + 0.35, 0, 0]} castShadow>
+            <torusGeometry args={[0.095, 0.016, 14, 30]} />
+            <meshStandardMaterial color={color} roughness={0.42} />
+          </mesh>
+
+          {/* 4 stubby trotters with dark hooves */}
+          {renderTrotter(leftFrontLegRef, [-0.076, -0.05, 0.086])}
+          {renderTrotter(rightFrontLegRef, [0.076, -0.05, 0.086])}
+          {renderTrotter(leftHindLegRef, [-0.078, -0.05, -0.092])}
+          {renderTrotter(rightHindLegRef, [0.078, -0.05, -0.092])}
+
+          {/* Piggy head with flat pink oval snout & floppy ears */}
+          <group ref={headRef} position={[0, 0.05, 0.125]}>
+            <mesh position={[0, 0.02, 0.042]} scale={[1.04, 0.96, 1.0]} castShadow>
+              <sphereGeometry args={[0.112, 28, 22]} />
+              <meshStandardMaterial color="#fda4af" roughness={0.48} />
+            </mesh>
+            {/* Flat oval snout + nostrils */}
+            <mesh position={[0, 0.004, 0.145]} rotation={[Math.PI / 2, 0, 0]} scale={[1.18, 1.0, 0.82]} castShadow>
+              <cylinderGeometry args={[0.046, 0.048, 0.036, 24]} />
+              <meshStandardMaterial color="#f472b6" roughness={0.4} />
+            </mesh>
+            <mesh position={[-0.018, 0.005, 0.164]}>
+              <sphereGeometry args={[0.01, 10, 10]} />
+              <meshStandardMaterial color="#831843" roughness={0.3} />
+            </mesh>
+            <mesh position={[0.018, 0.005, 0.164]}>
+              <sphereGeometry args={[0.01, 10, 10]} />
+              <meshStandardMaterial color="#831843" roughness={0.3} />
+            </mesh>
+
+            {/* Bright happy eyes & rosy cheeks */}
+            <mesh position={[-0.052, 0.046, 0.125]}>
+              <sphereGeometry args={[0.02, 16, 14]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.12} />
+            </mesh>
+            <mesh position={[0.052, 0.046, 0.125]}>
+              <sphereGeometry args={[0.02, 16, 14]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.12} />
+            </mesh>
+            <mesh position={[-0.047, 0.053, 0.142]}>
+              <sphereGeometry args={[0.007, 10, 10]} />
+              <meshBasicMaterial color="#ffffff" />
+            </mesh>
+            <mesh position={[0.057, 0.053, 0.142]}>
+              <sphereGeometry args={[0.007, 10, 10]} />
+              <meshBasicMaterial color="#ffffff" />
+            </mesh>
+            <mesh position={[-0.072, 0.006, 0.105]}>
+              <sphereGeometry args={[0.016, 12, 12]} />
+              <meshStandardMaterial color="#fb7185" roughness={0.6} />
+            </mesh>
+            <mesh position={[0.072, 0.006, 0.105]}>
+              <sphereGeometry args={[0.016, 12, 12]} />
+              <meshStandardMaterial color="#fb7185" roughness={0.6} />
+            </mesh>
+
+            {/* Floppy pig ears */}
+            <group ref={leftEarRef} position={[-0.086, 0.1, 0.025]} rotation={[0.42, 0.25, 0.62]}>
+              <mesh scale={[0.9, 1.15, 0.38]} castShadow>
+                <sphereGeometry args={[0.048, 18, 14]} />
+                <meshStandardMaterial color="#f472b6" roughness={0.5} />
+              </mesh>
+            </group>
+            <group ref={rightEarRef} position={[0.086, 0.1, 0.025]} rotation={[0.42, -0.25, -0.62]}>
+              <mesh scale={[0.9, 1.15, 0.38]} castShadow>
+                <sphereGeometry args={[0.048, 18, 14]} />
+                <meshStandardMaterial color="#f472b6" roughness={0.5} />
+              </mesh>
+            </group>
+          </group>
+
+          {/* Curly corkscrew piglet tail */}
+          <group ref={tailRef} position={[0, 0.025, -0.172]}>
+            <mesh position={[0.008, 0, -0.016]} rotation={[0.25, 0.2, 0]} castShadow>
+              <torusGeometry args={[0.024, 0.009, 12, 22, Math.PI * 1.55]} />
+              <meshStandardMaterial color="#f472b6" roughness={0.48} />
+            </mesh>
+            <mesh position={[-0.006, 0.012, -0.028]} rotation={[-0.2, -0.2, 1.2]}>
+              <torusGeometry args={[0.016, 0.007, 10, 18, Math.PI * 1.4]} />
+              <meshStandardMaterial color="#f472b6" roughness={0.48} />
+            </mesh>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function TokenModel({
+  shape,
+  color,
+  motionRef,
+}: {
+  shape: TokenShape
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  if (shape === 'crown') {
+    return <CrownTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'rocket') {
+    return <RocketTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'car') {
+    return <CarTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'ship') {
+    return <ShipTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'plane') {
+    return <PlaneTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'gem') {
+    return <GemTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'cat') {
+    return <CatTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'turban') {
+    return <TurbanTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'mouse') {
+    return <MouseTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'pig') {
+    return <PigTokenModel color={color} motionRef={motionRef} />
+  }
+
+  // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)
+  return <HatTokenModel color={color} motionRef={motionRef} />
 }
 
 function JailCage3D() {
@@ -1066,33 +3020,105 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
   const currentPosRef = useRef(new THREE.Vector3(targetX, 0.25, targetZ))
   const hopProgressRef = useRef(1)
   const lastTargetRef = useRef(`${targetX.toFixed(2)},${targetZ.toFixed(2)}`)
+  const motionRef = useRef<TokenMotionState>({
+    dx: 0,
+    dz: 0,
+    dist: 0,
+    isMoving: false,
+    moveBlend: 0,
+    hopProgress: 1,
+    isCurrentTurn,
+    inJail: player.inJail,
+    bankrupt: player.bankrupt,
+    slotSeed: slotIndex * 1.37,
+  })
 
   useFrame((state, delta) => {
     const group = groupRef.current
     if (!group) return
 
-    const key = `${targetX.toFixed(2)},${targetZ.toFixed(2)}`
-    if (key !== lastTargetRef.current) {
-      lastTargetRef.current = key
-      hopProgressRef.current = 0
-    }
-
     const dt = Math.min(delta, 0.1)
-    const lerpSpeed = 1 - Math.exp(-16 * dt)
-    currentPosRef.current.x = THREE.MathUtils.lerp(currentPosRef.current.x, targetX, lerpSpeed)
-    currentPosRef.current.z = THREE.MathUtils.lerp(currentPosRef.current.z, targetZ, lerpSpeed)
-
-    const dist = Math.hypot(targetX - currentPosRef.current.x, targetZ - currentPosRef.current.z)
+    const activeMove = useGameStore.getState().activeTokenMove
+    let dx = 0
+    let dz = 0
+    let dist = 0
+    let isMoving = false
     let hopY = 0
-    if (dist > 0.03) {
-      hopProgressRef.current = Math.min(1, hopProgressRef.current + dt * 6.5)
-      hopY = Math.sin(hopProgressRef.current * Math.PI) * 0.55
+
+    if (activeMove && activeMove.playerId === player.id && activeMove.steps !== 0) {
+      // Linear continuous interpolation across all tiles in the move so speed stays constant without per-tile braking
+      const totalSteps = Math.abs(activeMove.steps)
+      const dir = activeMove.steps >= 0 ? 1 : -1
+      const elapsedMs = Math.max(0, performance.now() - activeMove.startedAt)
+      const u = Math.min(totalSteps, elapsedMs / Math.max(1, activeMove.stepMs))
+      const idx0 = Math.min(totalSteps - 1, Math.floor(u))
+      const idx1 = idx0 + 1
+      const frac = Math.min(1, Math.max(0, u - idx0))
+
+      const tile0 = (((activeMove.from + idx0 * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+      const tile1 = (((activeMove.from + idx1 * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+      const [x0, z0] = getTokenWorldTarget(tile0, slotIndex)
+      const [x1, z1] = getTokenWorldTarget(tile1, slotIndex)
+
+      currentPosRef.current.x = THREE.MathUtils.lerp(x0, x1, frac)
+      currentPosRef.current.z = THREE.MathUtils.lerp(z0, z1, frac)
+
+      if (totalSteps - u > 0.005) {
+        dx = x1 - x0
+        dz = z1 - z0
+        dist = Math.hypot(dx, dz)
+        isMoving = true
+        hopProgressRef.current = frac
+        hopY = Math.sin(frac * Math.PI) * 0.55
+      } else {
+        hopProgressRef.current = 1
+      }
     } else {
-      hopProgressRef.current = 1
+      const key = `${targetX.toFixed(2)},${targetZ.toFixed(2)}`
+      if (key !== lastTargetRef.current) {
+        lastTargetRef.current = key
+        hopProgressRef.current = 0
+      }
+
+      const lerpSpeed = 1 - Math.exp(-9 * dt)
+      currentPosRef.current.x = THREE.MathUtils.lerp(currentPosRef.current.x, targetX, lerpSpeed)
+      currentPosRef.current.z = THREE.MathUtils.lerp(currentPosRef.current.z, targetZ, lerpSpeed)
+
+      dx = targetX - currentPosRef.current.x
+      dz = targetZ - currentPosRef.current.z
+      dist = Math.hypot(dx, dz)
+      isMoving = dist > 0.03
+      if (isMoving) {
+        hopProgressRef.current = Math.min(1, hopProgressRef.current + dt * 4.2)
+        hopY = Math.sin(hopProgressRef.current * Math.PI) * 0.55
+      } else {
+        hopProgressRef.current = 1
+      }
     }
 
-    const idleBob = isCurrentTurn && !player.bankrupt ? Math.sin(state.clock.elapsedTime * 4) * 0.04 : 0
-    group.position.set(currentPosRef.current.x, 0.25 + hopY + idleBob, currentPosRef.current.z)
+    const m = motionRef.current
+    m.dx = dx
+    m.dz = dz
+    m.dist = dist
+    m.isMoving = isMoving
+    m.moveBlend = THREE.MathUtils.lerp(
+      m.moveBlend,
+      isMoving ? 1 : 0,
+      1 - Math.exp((isMoving ? -10 : -5.5) * dt),
+    )
+    m.hopProgress = hopProgressRef.current
+    m.isCurrentTurn = isCurrentTurn
+    m.inJail = player.inJail
+    m.bankrupt = player.bankrupt
+    m.slotSeed = slotIndex * 1.37
+
+    const hasCustomMotion = CUSTOM_MOTION_TOKENS.has(player.token)
+    const idleBob =
+      !hasCustomMotion && isCurrentTurn && !player.bankrupt
+        ? Math.sin(state.clock.elapsedTime * 4) * 0.04
+        : 0
+    const appliedHopY = hasCustomMotion ? 0 : hopY
+    group.position.set(currentPosRef.current.x, 0.25 + appliedHopY + idleBob, currentPosRef.current.z)
 
     if (player.bankrupt) {
       group.scale.setScalar(0.55)
@@ -1123,8 +3149,10 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
         </mesh>
       )}
       {player.inJail && !player.bankrupt && <JailCage3D />}
-      <HopParticles triggerKey={`${visualTileId}`} color={player.color} />
-      <TokenModel shape={player.token} color={player.color} />
+      {!CUSTOM_MOTION_TOKENS.has(player.token) && (
+        <HopParticles triggerKey={`${visualTileId}`} color={player.color} />
+      )}
+      <TokenModel shape={player.token} color={player.color} motionRef={motionRef} />
       {emote && (
         <Html
           position={[0, 1.32, 0]}
