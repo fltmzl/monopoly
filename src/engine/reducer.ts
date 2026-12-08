@@ -14,6 +14,8 @@ import {
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
 import {
+  ACTIVE_SKILLS,
+  PASSIVE_SKILLS,
   getActiveSkill,
   getInstantCashBonus,
   getPassiveSkill,
@@ -209,6 +211,49 @@ export function canFreeUpgradeTile(
   }
   const minLevel = Math.min(...groupTiles.map((t) => state.houses[t.id] ?? 0))
   return currLevel <= minLevel
+}
+
+export const PICKPOCKET_MAX_DISTANCE = 4
+
+export interface PickpocketCandidate {
+  player: Player
+  distance: number
+  direction: 'same' | 'ahead' | 'behind'
+  inRange: boolean
+}
+
+export function getPickpocketCandidates(
+  players: readonly Player[],
+  casterId: string,
+): PickpocketCandidate[] {
+  const caster = players.find((p) => p.id === casterId)
+  if (!caster) return []
+  return players
+    .filter((p) => !p.bankrupt && p.id !== casterId)
+    .map((p) => {
+      const forward = (p.position - caster.position + BOARD_SIZE) % BOARD_SIZE
+      const backward = (caster.position - p.position + BOARD_SIZE) % BOARD_SIZE
+      const direction: PickpocketCandidate['direction'] =
+        forward === 0 ? 'same' : forward <= backward ? 'ahead' : 'behind'
+      const distance = forward === 0 ? 0 : Math.min(forward, backward)
+      return {
+        player: p,
+        distance,
+        direction,
+        inRange: distance <= PICKPOCKET_MAX_DISTANCE && p.cash > 0,
+      }
+    })
+    .sort((a, b) => {
+      if (a.inRange !== b.inRange) return a.inRange ? -1 : 1
+      return a.distance - b.distance
+    })
+}
+
+export function getPickpocketTargets(
+  players: readonly Player[],
+  casterId: string,
+): PickpocketCandidate[] {
+  return getPickpocketCandidates(players, casterId).filter((c) => c.inRange)
 }
 
 export function canBuildHouse(
@@ -584,6 +629,21 @@ function isPlayerBlockedFirstRound(state: GameState, player: Player): boolean {
   return Boolean(state.config.firstRoundSafe && player.laps < 1)
 }
 
+function applyStartPassivesForPlayer(p: Player): Player {
+  if (p.bankrupt) return p
+  const nextCash = p.passiveSkill === 'sabotage_ward' ? p.cash + 200 : p.cash
+  const nextShields =
+    p.passiveSkill === 'sabotage_ward'
+      ? (p.takeoverShieldCards ?? 0) + 1
+      : p.takeoverShieldCards
+  return {
+    ...p,
+    cash: nextCash,
+    takeoverShieldCards: nextShields,
+    activeSkillCooldown: 0,
+  }
+}
+
 export function createInitialGameState(
   setups: PlayerSetupConfig[],
   options?: { shuffleDecks?: boolean; config?: Partial<GameConfig> },
@@ -594,11 +654,20 @@ export function createInitialGameState(
 
   const shuffle = options?.shuffleDecks ?? true
   const config = normalizeGameConfig(options?.config)
+  const useRandomSkills = Boolean(config.skillsEnabled && config.skillDraftMode === 'random')
+  const passiveOrder = useRandomSkills ? createDeckOrder(PASSIVE_SKILLS.length, shuffle) : []
+  const activeOrder = useRandomSkills ? createDeckOrder(ACTIVE_SKILLS.length, shuffle) : []
   const assignedColors: string[] = []
-  const players: Player[] = setups.map((s) => {
+  const players: Player[] = setups.map((s, idx) => {
     const uniqueColor = pickUnusedColor(assignedColors, s.color)
     assignedColors.push(uniqueColor)
-    return {
+    const passiveSkill = useRandomSkills
+      ? PASSIVE_SKILLS[passiveOrder[idx % passiveOrder.length]].id
+      : null
+    const activeSkill = useRandomSkills
+      ? ACTIVE_SKILLS[activeOrder[idx % activeOrder.length]].id
+      : null
+    const basePlayer: Player = {
       id: s.id,
       name: s.name,
       isBot: s.isBot,
@@ -617,18 +686,30 @@ export function createInitialGameState(
       heldAngelCards: [],
       heldBuildDiscountCards: [],
       heldTakeoverShieldCards: [],
-      passiveSkill: null,
-      activeSkill: null,
+      passiveSkill,
+      activeSkill,
       activeSkillCooldown: 0,
       rentImmunity: false,
       queuedRollTotal: null,
       queuedRollParity: null,
       bankrupt: false,
     }
+    return useRandomSkills ? applyStartPassivesForPlayer(basePlayer) : basePlayer
   })
 
-  const chooseSkills = Boolean(config.skillsEnabled)
+  const chooseSkills = Boolean(config.skillsEnabled && config.skillDraftMode !== 'random')
   const determineOrder = config.rollForOrder
+  const randomSkillLogs = useRandomSkills
+    ? players
+        .map((p) => {
+          const pDef = getPassiveSkill(p.passiveSkill)
+          const aDef = getActiveSkill(p.activeSkill)
+          return pDef && aDef
+            ? `🎲 Skill Acak ${p.name}: ${pDef.emoji} ${pDef.name} & ${aDef.emoji} ${aDef.name}`
+            : null
+        })
+        .filter((msg): msg is string => Boolean(msg))
+    : []
   return {
     config,
     freeParkingPot: 0,
@@ -678,6 +759,7 @@ export function createInitialGameState(
         : determineOrder
           ? `Adu dadu penentu urutan dimulai! ${players[0].name} melempar dadu pertama.`
           : `Permainan dimulai! Giliran ${players[0].name} melempar dadu.`,
+      ...randomSkillLogs,
     ],
   }
 }
@@ -1235,15 +1317,8 @@ function handleSelectPlayerSkills(
     }
   }
 
-  // Draft complete -> apply game-start passives (e.g. Pengawal Aset) & proceed to order roll or roll
-  const finalPlayers = updatedPlayers.map((p) => {
-    if (p.bankrupt || p.passiveSkill !== 'sabotage_ward') return p
-    return {
-      ...p,
-      cash: p.cash + 200,
-      takeoverShieldCards: (p.takeoverShieldCards ?? 0) + 1,
-    }
-  })
+  // Draft complete -> apply game-start passives (e.g. Pengawal Aset) & proceed
+  const finalPlayers = updatedPlayers.map(applyStartPassivesForPlayer)
 
   const nextPhase: 'determining_order' | 'awaiting_roll' = state.config.rollForOrder
     ? 'determining_order'
@@ -1275,6 +1350,7 @@ function handleSelectPlayerSkills(
 
 function handleActivateActiveSkill(state: GameState, currentPlayer: Player): ReducerResult {
   if (state.phase !== 'awaiting_roll') return { state, events: [] }
+  if (currentPlayer.laps < 1) return { state, events: [] }
   const skillDef = getActiveSkill(currentPlayer.activeSkill)
   if (!skillDef || (currentPlayer.activeSkillCooldown ?? 0) > 0) {
     return { state, events: [] }
@@ -1377,10 +1453,8 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
   }
 
   if (skillDef.id === 'pickpocket') {
-    const hasOpp = state.players.some(
-      (p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0,
-    )
-    if (!hasOpp) return { state, events: [] }
+    const targets = getPickpocketTargets(state.players, currentPlayer.id)
+    if (targets.length === 0) return { state, events: [] }
     return {
       state: {
         ...state,
@@ -1392,7 +1466,10 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
           cardTitle: `${skillDef.emoji} ${skillDef.name}`,
           nextPhaseAfter: 'awaiting_roll',
         },
-        logs: appendLog(state.logs, `🦊 ${currentPlayer.name} mengincar kas lawan dengan Copet!`),
+        logs: appendLog(
+          state.logs,
+          `🦊 ${currentPlayer.name} mengincar kas lawan dalam jarak ±${PICKPOCKET_MAX_DISTANCE} petak dengan Copet!`,
+        ),
       },
       events: [],
     }
@@ -4858,11 +4935,12 @@ function handleResolveCardTarget(
 
   if (cardAct.kind === 'pickpocket') {
     const targetPid = action.targetPlayerId
-    if (!targetPid || targetPid === currentPlayer.id) return { state, events: [] }
-    const targetPlayer = state.players.find((p) => p.id === targetPid)
-    if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.cash <= 0) {
+    const validTargets = getPickpocketTargets(state.players, currentPlayer.id)
+    const match = validTargets.find((t) => t.player.id === targetPid)
+    if (!match) {
       return { state, events: [] }
     }
+    const targetPlayer = match.player
     const stolen = getPickpocketAmount(targetPlayer.cash)
     const players = state.players.map((p) => {
       if (p.id === targetPlayer.id) return { ...p, cash: p.cash - stolen }

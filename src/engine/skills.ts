@@ -91,10 +91,10 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
     id: 'instant_cash',
     name: 'Dana Darurat',
     emoji: '💰',
-    cooldown: 4,
+    cooldown: 5,
     needsTargetModal: false,
-    shortLabel: 'Kas +$160–$320',
-    description: 'Suntik kas +$320 dikurangi $20 per properti milikmu (minimal +$160).',
+    shortLabel: 'Kas +$120–$240',
+    description: 'Suntik kas +$240 dikurangi $20 per properti milikmu (minimal +$120).',
   },
   {
     id: 'rent_immunity',
@@ -120,8 +120,9 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
     emoji: '🦊',
     cooldown: 4,
     needsTargetModal: true,
-    shortLabel: 'Curi 15% Kas ($40–$300)',
-    description: 'Pilih 1 lawan dan sedot 15% uang tunainya ($40–$300) ke kasmu.',
+    shortLabel: 'Copet ±4 Petak 10% ($30–$180)',
+    description:
+      'Curi 10% uang tunai ($30–$180) dari 1 lawan dalam jarak maks 4 petak di depan atau belakangmu.',
   },
   {
     id: 'deploy_trap',
@@ -153,12 +154,12 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
 ] as const
 
 export function getInstantCashBonus(ownedPropertyCount: number): number {
-  return Math.max(160, 320 - Math.max(0, ownedPropertyCount) * 20)
+  return Math.max(120, 240 - Math.max(0, ownedPropertyCount) * 20)
 }
 
 export function getPickpocketAmount(targetCash: number): number {
   if (targetCash <= 0) return 0
-  return Math.min(targetCash, Math.max(40, Math.min(300, Math.round(targetCash * 0.15))))
+  return Math.min(targetCash, Math.max(30, Math.min(180, Math.round(targetCash * 0.1))))
 }
 
 export function getPassiveSkill(id: PassiveSkillId | null | undefined): PassiveSkillDef | null {

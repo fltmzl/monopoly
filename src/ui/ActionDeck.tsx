@@ -36,6 +36,7 @@ import {
   canFreeUpgradeTile,
   getActiveSkill,
   getEffectiveJailBailCost,
+  getPickpocketTargets,
   getTileById,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
@@ -823,8 +824,13 @@ export function ActionDeck() {
 
   const activeSkillDef = currentPlayer ? getActiveSkill(currentPlayer.activeSkill) : null
   const activeSkillCooldown = currentPlayer?.activeSkillCooldown ?? 0
+  const activeSkillNeedsFirstLap = Boolean(currentPlayer && currentPlayer.laps < 1)
+  const hasPickpocketTarget = Boolean(
+    currentPlayer && getPickpocketTargets(game.players, currentPlayer.id).length > 0,
+  )
   const canUseActiveSkill = Boolean(
     activeSkillDef &&
+      !activeSkillNeedsFirstLap &&
       activeSkillCooldown === 0 &&
       currentPlayer &&
       (activeSkillDef.id === 'precision_roll'
@@ -832,7 +838,7 @@ export function ActionDeck() {
           currentPlayer.queuedRollParity == null &&
           currentPlayer.queuedRollTotal == null
         : activeSkillDef.id === 'pickpocket'
-          ? game.players.some((p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0)
+          ? hasPickpocketTarget
           : activeSkillDef.id === 'freeze_rent'
             ? Object.entries(game.owners).some(([tid, o]) => {
                 const owner = game.players.find((p) => p.id === o)
@@ -920,9 +926,13 @@ export function ActionDeck() {
             variant={canUseActiveSkill ? 'gold' : 'slate'}
             disabled={isAnimating || !canUseActiveSkill}
             title={
-              activeSkillCooldown > 0
-                ? `${activeSkillDef.name} (Cooldown ${activeSkillCooldown} giliran)`
-                : activeSkillDef.description
+              activeSkillNeedsFirstLap
+                ? `${activeSkillDef.name} — Terbuka setelah melewati petak MULAI (1 putaran papan)`
+                : activeSkillCooldown > 0
+                  ? `${activeSkillDef.name} (Cooldown ${activeSkillCooldown} giliran)`
+                  : activeSkillDef.id === 'pickpocket' && !hasPickpocketTarget
+                    ? `${activeSkillDef.name} — Tidak ada lawan berkas dalam jarak ±4 petak`
+                    : activeSkillDef.description
             }
             onClick={() =>
               void dispatchAction({ type: 'ACTIVATE_ACTIVE_SKILL', playerId: currentPlayer.id })
@@ -932,7 +942,11 @@ export function ActionDeck() {
             <Zap className="h-4 w-4 sm:h-5 sm:w-5" />
             <span>
               {activeSkillDef.emoji} {activeSkillDef.name}
-              {activeSkillCooldown > 0 ? ` (${activeSkillCooldown}t)` : ''}
+              {activeSkillNeedsFirstLap
+                ? ' (Lewat MULAI)'
+                : activeSkillCooldown > 0
+                  ? ` (${activeSkillCooldown}t)`
+                  : ''}
             </span>
           </GameButton>
         )}

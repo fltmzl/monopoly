@@ -29,6 +29,7 @@ export type TokenShape =
   | 'plane'
   | 'gem'
   | 'cat'
+  | 'turban'
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
 
@@ -284,6 +285,8 @@ export interface AmnestyOffer {
   offerTileIds: number[]
 }
 
+export type SkillDraftMode = 'pick' | 'random'
+
 export interface GameConfig {
   startingCash: number
   goSalary: number
@@ -295,6 +298,7 @@ export interface GameConfig {
   rollForOrder: boolean
   countryBuyFirst: boolean
   skillsEnabled?: boolean
+  skillDraftMode?: SkillDraftMode
 }
 
 export interface GameState {

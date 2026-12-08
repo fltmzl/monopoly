@@ -20,8 +20,10 @@ import {
   BOARD_SIZE,
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
   getPickpocketAmount,
+  getPickpocketCandidates,
   getTileById,
   isOwnableTile,
 } from '../engine'
@@ -113,7 +115,7 @@ export function CardTargetModal() {
 
   const pickpocketOpponents = useMemo(() => {
     if (!cardPlayer) return []
-    return game.players.filter((p) => !p.bankrupt && p.id !== cardPlayer.id && p.cash > 0)
+    return getPickpocketCandidates(game.players, cardPlayer.id)
   }, [cardPlayer, game.players])
 
   const oppMortgageableTiles = useMemo(() => {
@@ -191,7 +193,7 @@ export function CardTargetModal() {
     } else if (pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'pickpocket') {
-      setSelectedTargetPlayerId(pickpocketOpponents[0]?.id ?? null)
+      setSelectedTargetPlayerId(pickpocketOpponents.find((c) => c.inRange)?.player.id ?? null)
     } else if (pendingCard.kind === 'precision_roll') {
       setSelectedRollParity('odd')
     } else if (pendingCard.kind === 'force_mortgage') {
@@ -523,7 +525,7 @@ export function CardTargetModal() {
                                     : pendingCard.kind === 'precision_roll'
                                       ? 'Pilih hasil lemparan dadumu berikutnya harus Ganjil atau Genap:'
                                       : pendingCard.kind === 'pickpocket'
-                                        ? 'Pilih 1 pemain lawan untuk dicopet 15% uang tunainya ($40–$300):'
+                                        ? `Pilih 1 lawan dalam jarak maks ±${PICKPOCKET_MAX_DISTANCE} petak untuk dicopet 10% uang tunainya ($30–$180):`
                                         : 'Pilih pemain untuk bertukar posisi petak di papan:'}
               </p>
             </div>
@@ -1130,29 +1132,58 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'pickpocket' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {pickpocketOpponents.map((opp) => {
+            {pickpocketOpponents.map(({ player: opp, distance, direction, inRange }) => {
               const estLoot = getPickpocketAmount(opp.cash)
-              const selected = selectedTargetPlayerId === opp.id
+              const selected = inRange && selectedTargetPlayerId === opp.id
+              const distLabel =
+                direction === 'same'
+                  ? 'Sepetak'
+                  : direction === 'ahead'
+                    ? `+${distance} depan`
+                    : `-${distance} belakang`
+              const outOfRange = distance > PICKPOCKET_MAX_DISTANCE
               return (
                 <button
                   key={opp.id}
                   type="button"
-                  onClick={() => setSelectedTargetPlayerId(opp.id)}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
-                    selected
-                      ? 'border-amber-300 bg-amber-400/20 text-white shadow'
-                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  disabled={!inRange}
+                  onClick={() => {
+                    if (inRange) setSelectedTargetPlayerId(opp.id)
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    !inRange
+                      ? 'cursor-not-allowed border-white/5 bg-slate-950/35 text-slate-500 opacity-50'
+                      : selected
+                        ? 'cursor-pointer border-amber-300 bg-amber-400/20 text-white shadow'
+                        : 'cursor-pointer border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full border border-white/60"
                       style={{ backgroundColor: opp.color }}
                     />
-                    <span>{opp.name}</span>
+                    <span className="truncate">{opp.name}</span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                        inRange
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {outOfRange ? `Di luar jangkauan (${distLabel})` : distLabel}
+                    </span>
                   </span>
-                  <span className="text-[11px] text-emerald-300">
-                    Kas ${opp.cash.toLocaleString()} • Copet +${estLoot}
+                  <span
+                    className={`shrink-0 text-[11px] ${
+                      inRange ? 'text-emerald-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {outOfRange
+                      ? `Kas $${opp.cash.toLocaleString()}`
+                      : opp.cash <= 0
+                        ? 'Kas $0'
+                        : `Kas $${opp.cash.toLocaleString()} • Copet +$${estLoot}`}
                   </span>
                 </button>
               )

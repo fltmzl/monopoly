@@ -223,7 +223,7 @@ export function SkillDraftModal() {
               <div>
                 <div className="mb-2 flex items-center gap-1.5 font-display text-xs font-extrabold tracking-wide text-cyan-300 uppercase">
                   <Zap className="h-4 w-4" />
-                  <span>2. Pilih 1 Skill Aktif (Tombol Jurus Saat Giliran)</span>
+                  <span>2. Pilih 1 Skill Aktif (Aktif Setelah Lewat MULAI)</span>
                 </div>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {ACTIVE_SKILLS.map((sk) => {

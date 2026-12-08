@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Dices, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, Dices, RotateCcw, Shuffle, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { DEFAULT_GAME_CONFIG, type GameConfig } from '../../engine'
 import { GamePillButton } from './GamePillButton'
 
@@ -119,6 +119,7 @@ export function MatchConfigPanel({
 
   const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
   const isSkillsOn = Boolean(config.skillsEnabled)
+  const isRandomSkills = isSkillsOn && config.skillDraftMode === 'random'
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
@@ -134,32 +135,45 @@ export function MatchConfigPanel({
             </span>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
             disabled={readOnly}
-            onClick={() => onChange({ skillsEnabled: true })}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition ${
-              isSkillsOn
+            onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'pick' })}
+            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              isSkillsOn && !isRandomSkills
                 ? 'border-amber-300 bg-amber-400/20 text-white shadow'
                 : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
             } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
           >
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            <span>Pakai Skill (8+8)</span>
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate">Pilih Sendiri</span>
+          </button>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'random' })}
+            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              isRandomSkills
+                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <Shuffle className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            <span className="truncate">Random Sistem</span>
           </button>
           <button
             type="button"
             disabled={readOnly}
             onClick={() => onChange({ skillsEnabled: false })}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
               !isSkillsOn
                 ? 'border-sky-300 bg-sky-500/20 text-white shadow'
                 : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
             } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
           >
-            <Dices className="h-3.5 w-3.5 text-sky-300" />
-            <span>Tanpa Skill (Klasik)</span>
+            <Dices className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+            <span className="truncate">Tanpa Skill</span>
           </button>
         </div>
       </div>
@@ -186,7 +200,7 @@ export function MatchConfigPanel({
             {config.rollForOrder ? ' • Undi Urutan' : ''}
             {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
-            {isSkillsOn ? ' • Mode Skill' : ' • Tanpa Skill'}
+            {isSkillsOn ? (isRandomSkills ? ' • Skill Acak' : ' • Pilih Skill') : ' • Tanpa Skill'}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>
         </div>
@@ -280,11 +294,21 @@ export function MatchConfigPanel({
 
           <ToggleRuleRow
             label="Skill Pemain (8 Pasif + 8 Aktif)"
-            description="Setiap pemain memilih 1 Skill Pasif & 1 Skill Aktif sebelum adu dadu urutan dimulai"
+            description="Setiap pemain mendapat 1 Skill Pasif & 1 Skill Aktif"
             checked={Boolean(config.skillsEnabled)}
             disabled={readOnly}
             onChange={(skillsEnabled) => onChange({ skillsEnabled })}
           />
+
+          {isSkillsOn && (
+            <ToggleRuleRow
+              label="Acak Skill Otomatis (Random Sistem)"
+              description="Jika aktif, sistem langsung mengacak skill tiap pemain tanpa fase pilih sendiri"
+              checked={isRandomSkills}
+              disabled={readOnly}
+              onChange={(checked) => onChange({ skillDraftMode: checked ? 'random' : 'pick' })}
+            />
+          )}
 
           {!readOnly && (
             <div className="flex justify-end pt-1">

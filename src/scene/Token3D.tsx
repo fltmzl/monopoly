@@ -216,6 +216,174 @@ function TokenModel({ shape, color }: { shape: TokenShape; color: string }) {
     )
   }
 
+  if (shape === 'turban') {
+    return (
+      <group>
+        {/* Smooth pedestal & golden base ring */}
+        <mesh position={[0, 0.04, 0]} castShadow>
+          <cylinderGeometry args={[0.21, 0.245, 0.07, 32]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.35} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0.075, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.212, 0.014, 16, 36]} />
+          <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.2} />
+        </mesh>
+
+        {/* Draped shoulders & neck collar */}
+        <mesh position={[0, 0.075, 0]} scale={[1.05, 0.72, 0.92]} castShadow>
+          <sphereGeometry args={[0.175, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+          <meshStandardMaterial color={color} roughness={0.5} />
+        </mesh>
+        <mesh position={[0, 0.165, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <torusGeometry args={[0.105, 0.024, 16, 32]} />
+          <meshStandardMaterial color="#facc15" metalness={0.5} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0.18, 0]} castShadow>
+          <cylinderGeometry args={[0.068, 0.088, 0.085, 24]} />
+          <meshStandardMaterial color="#e4b48c" roughness={0.52} />
+        </mesh>
+
+        {/* Smooth sculpted head */}
+        <mesh position={[0, 0.285, 0]} scale={[0.94, 1.08, 1.0]} castShadow>
+          <sphereGeometry args={[0.14, 32, 24]} />
+          <meshStandardMaterial color="#e4b48c" roughness={0.5} />
+        </mesh>
+
+        {/* Smooth ears */}
+        <mesh position={[-0.132, 0.28, -0.008]} scale={[0.55, 1.0, 0.78]} castShadow>
+          <sphereGeometry args={[0.032, 16, 12]} />
+          <meshStandardMaterial color="#dba379" roughness={0.55} />
+        </mesh>
+        <mesh position={[0.132, 0.28, -0.008]} scale={[0.55, 1.0, 0.78]} castShadow>
+          <sphereGeometry args={[0.032, 16, 12]} />
+          <meshStandardMaterial color="#dba379" roughness={0.55} />
+        </mesh>
+
+        {/* Sculpted nose */}
+        <mesh position={[0, 0.278, 0.138]} scale={[0.85, 1.15, 1.05]} castShadow>
+          <sphereGeometry args={[0.024, 16, 14]} />
+          <meshStandardMaterial color="#dba379" roughness={0.52} />
+        </mesh>
+
+        {/* Eyes with glossy catchlights & arched brows */}
+        <mesh position={[-0.048, 0.305, 0.123]}>
+          <sphereGeometry args={[0.021, 16, 14]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.12} />
+        </mesh>
+        <mesh position={[0.048, 0.305, 0.123]}>
+          <sphereGeometry args={[0.021, 16, 14]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.12} />
+        </mesh>
+        <mesh position={[-0.042, 0.312, 0.141]}>
+          <sphereGeometry args={[0.007, 10, 10]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+        <mesh position={[0.054, 0.312, 0.141]}>
+          <sphereGeometry args={[0.007, 10, 10]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+        <mesh position={[-0.05, 0.338, 0.126]} rotation={[0, 0, 1.38]}>
+          <capsuleGeometry args={[0.008, 0.032, 8, 12]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.75} />
+        </mesh>
+        <mesh position={[0.05, 0.338, 0.126]} rotation={[0, 0, -1.38]}>
+          <capsuleGeometry args={[0.008, 0.032, 8, 12]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.75} />
+        </mesh>
+
+        {/* Thin neat jawline beard, subtle smile & trimmed mustache */}
+        <mesh position={[0, 0.232, 0.016]} rotation={[Math.PI / 2 + 0.46, 0, 0]} castShadow>
+          <torusGeometry args={[0.114, 0.016, 16, 36, Math.PI]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.78} />
+        </mesh>
+        <mesh position={[-0.114, 0.278, 0.022]} rotation={[0.25, 0, 0.16]} castShadow>
+          <capsuleGeometry args={[0.01, 0.052, 8, 12]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.78} />
+        </mesh>
+        <mesh position={[0.114, 0.278, 0.022]} rotation={[0.25, 0, -0.16]} castShadow>
+          <capsuleGeometry args={[0.01, 0.052, 8, 12]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.78} />
+        </mesh>
+        <mesh position={[0, 0.165, 0.088]} scale={[1.05, 0.65, 0.72]} castShadow>
+          <sphereGeometry args={[0.042, 20, 16]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.78} />
+        </mesh>
+        <mesh position={[0, 0.214, 0.126]} rotation={[0, 0, Math.PI / 2]}>
+          <capsuleGeometry args={[0.006, 0.024, 8, 12]} />
+          <meshStandardMaterial color="#b57456" roughness={0.6} />
+        </mesh>
+        <mesh position={[-0.024, 0.238, 0.132]} rotation={[0.12, 0.18, 1.32]} castShadow>
+          <capsuleGeometry args={[0.009, 0.026, 10, 14]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.72} />
+        </mesh>
+        <mesh position={[0.024, 0.238, 0.132]} rotation={[0.12, -0.18, -1.32]} castShadow>
+          <capsuleGeometry args={[0.009, 0.026, 10, 14]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.72} />
+        </mesh>
+
+        {/* Inner turban dome */}
+        <mesh position={[0, 0.422, -0.005]} scale={[1.03, 0.88, 1.03]} castShadow>
+          <sphereGeometry args={[0.164, 32, 24]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.62} />
+        </mesh>
+
+        {/* 4 smooth overlapping diagonal cloth folds */}
+        <mesh position={[0, 0.365, -0.002]} rotation={[Math.PI / 2 + 0.18, 0, 0.22]} castShadow>
+          <torusGeometry args={[0.154, 0.044, 20, 48]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.62} />
+        </mesh>
+        <mesh position={[0, 0.398, -0.002]} rotation={[Math.PI / 2 - 0.16, 0, -0.24]} castShadow>
+          <torusGeometry args={[0.164, 0.048, 20, 48]} />
+          <meshStandardMaterial color={color} roughness={0.55} />
+        </mesh>
+        <mesh position={[0, 0.432, -0.003]} rotation={[Math.PI / 2 + 0.22, 0, -0.18]} castShadow>
+          <torusGeometry args={[0.152, 0.046, 20, 48]} />
+          <meshStandardMaterial color="#f1f5f9" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.464, -0.004]} rotation={[Math.PI / 2 - 0.14, 0, 0.2]} castShadow>
+          <torusGeometry args={[0.132, 0.042, 20, 48]} />
+          <meshStandardMaterial color={color} roughness={0.55} />
+        </mesh>
+
+        {/* Crown loop & top cap */}
+        <mesh position={[0, 0.502, -0.008]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <torusGeometry args={[0.086, 0.036, 18, 36]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.514, -0.008]} castShadow>
+          <sphereGeometry args={[0.076, 24, 18]} />
+          <meshStandardMaterial color={color} roughness={0.55} />
+        </mesh>
+
+        {/* Draped turban tail behind ear */}
+        <mesh position={[-0.162, 0.312, -0.065]} rotation={[0.25, 0, 0.28]} castShadow>
+          <capsuleGeometry args={[0.03, 0.15, 12, 20]} />
+          <meshStandardMaterial color={color} roughness={0.58} />
+        </mesh>
+
+        {/* Front golden kalgi brooch, jewel & feather plume */}
+        <mesh position={[0, 0.452, 0.186]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.038, 0.038, 0.02, 24]} />
+          <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 0.452, 0.197]}>
+          <sphereGeometry args={[0.022, 16, 16]} />
+          <meshStandardMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={0.45}
+            metalness={0.2}
+            roughness={0.15}
+          />
+        </mesh>
+        <mesh position={[0, 0.514, 0.178]} rotation={[-0.18, 0, 0]} castShadow>
+          <capsuleGeometry args={[0.011, 0.062, 10, 14]} />
+          <meshStandardMaterial color="#fde047" metalness={0.45} roughness={0.25} />
+        </mesh>
+      </group>
+    )
+  }
+
   // Default: top hat
   return (
     <group>

@@ -10,6 +10,7 @@ import {
   canUnmortgageProperty,
   getEffectiveJailBailCost,
   getEffectivePropertyBuyPrice,
+  getPickpocketTargets,
   ownsFullColorGroup,
 } from './reducer'
 import type {
@@ -202,12 +203,15 @@ export function decideBotAction(state: GameState): GameAction | null {
       }
     }
 
-    // Activate ready Active Skill before rolling when advantageous
-    if (currentPlayer.activeSkill && (currentPlayer.activeSkillCooldown ?? 0) === 0) {
+    // Activate ready Active Skill before rolling when advantageous (requires 1 full lap past START)
+    if (
+      currentPlayer.activeSkill &&
+      currentPlayer.laps >= 1 &&
+      (currentPlayer.activeSkillCooldown ?? 0) === 0
+    ) {
       const sk = currentPlayer.activeSkill
-      const oppHasCash = state.players.some(
-        (p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash >= 300,
-      )
+      const pickpocketTargets = getPickpocketTargets(state.players, currentPlayer.id)
+      const oppHasCash = pickpocketTargets.some((t) => t.player.cash >= 300)
       const hasHouseOnBoard = Object.entries(state.owners).some(
         ([tidStr, ownerId]) =>
           ownerId === currentPlayer.id && (state.houses[Number(tidStr)] ?? 0) >= 1,
@@ -629,14 +633,14 @@ export function decideBotAction(state: GameState): GameAction | null {
     }
 
     if (kind === 'pickpocket') {
-      const opps = state.players
-        .filter((p) => !p.bankrupt && p.id !== currentPlayer.id && p.cash > 0)
-        .sort((a, b) => b.cash - a.cash)
-      if (opps.length > 0) {
+      const targets = getPickpocketTargets(state.players, currentPlayer.id).sort(
+        (a, b) => b.player.cash - a.player.cash,
+      )
+      if (targets.length > 0) {
         return {
           type: 'RESOLVE_CARD_TARGET',
           playerId: currentPlayer.id,
-          targetPlayerId: opps[0].id,
+          targetPlayerId: targets[0].player.id,
         }
       }
       return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }

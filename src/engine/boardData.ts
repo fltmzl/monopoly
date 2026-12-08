@@ -47,6 +47,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   rollForOrder: true,
   countryBuyFirst: true,
   skillsEnabled: true,
+  skillDraftMode: 'pick',
 }
 
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
@@ -86,6 +87,10 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       typeof partial?.skillsEnabled === 'boolean'
         ? partial.skillsEnabled
         : DEFAULT_GAME_CONFIG.skillsEnabled,
+    skillDraftMode:
+      partial?.skillDraftMode === 'random' || partial?.skillDraftMode === 'pick'
+        ? partial.skillDraftMode
+        : DEFAULT_GAME_CONFIG.skillDraftMode,
   }
 }
 

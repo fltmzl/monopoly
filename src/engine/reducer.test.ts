@@ -13,6 +13,8 @@ import {
   createInitialGameState,
   decideBotAction,
   gameReducer,
+  getPickpocketCandidates,
+  getPickpocketTargets,
   getTileById,
   isTileBlockedFromTrade,
 } from './index'
@@ -1777,6 +1779,73 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(afterHuman.state.players[0].cash).toBe(STARTING_CASH + 200)
     expect(afterHuman.state.players[0].takeoverShieldCards).toBe(1)
     expect(afterHuman.events.some((e) => e.type === 'SKILLS_DRAFT_COMPLETED')).toBe(true)
+
+    // Roll for order: p2 wins (11 vs 5) -> both start with laps=0 so active skills are locked until passing START (laps >= 1)
+    const r1 = gameReducer(afterHuman.state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [2, 3] })
+    const r2 = gameReducer(r1.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [5, 6] })
+    expect(r2.state.phase).toBe('awaiting_roll')
+    expect(r2.state.currentPlayerIndex).toBe(1) // p2 goes first
+    expect(r2.state.players[1].activeSkillCooldown).toBe(0)
+    expect(r2.state.players[1].laps).toBe(0)
+    // p2 cannot activate active skill before passing START (laps < 1)
+    expect(
+      gameReducer(r2.state, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p2' }).events,
+    ).toHaveLength(0)
+
+    // Even on p1's next turn (after p2 ends turn), p1 still has laps=0 -> locked
+    const p2RollT1 = gameReducer(r2.state, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 3] })
+    const p2EndT1 = gameReducer(p2RollT1.state, { type: 'END_TURN', playerId: 'p2' })
+    expect(p2EndT1.state.currentPlayerIndex).toBe(0)
+    expect(
+      gameReducer(p2EndT1.state, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' }).events,
+    ).toHaveLength(0)
+
+    // Once p1 passes START (position 38 + 4 -> #2, laps = 1), active skill unlocks on next awaiting_roll!
+    const nearStart: GameState = {
+      ...p2EndT1.state,
+      players: p2EndT1.state.players.map((p) => (p.id === 'p1' ? { ...p, position: 38 } : p)),
+    }
+    const crossedStart = gameReducer(nearStart, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 3] })
+    expect(crossedStart.state.players[0].laps).toBe(1)
+    const p1ReadyNextTurn: GameState = {
+      ...crossedStart.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll',
+    }
+    const unlockedAct = gameReducer(p1ReadyNextTurn, {
+      type: 'ACTIVATE_ACTIVE_SKILL',
+      playerId: 'p1',
+    })
+    expect(unlockedAct.state.phase).toBe('awaiting_card_target')
+    expect(unlockedAct.state.pendingCardAction?.kind).toBe('precision_roll')
+  })
+
+  it('supports skillDraftMode random to auto-assign unique skills and skip choosing_skills', () => {
+    const eightPlayers = Array.from({ length: 8 }, (_, idx) => ({
+      id: `p${idx + 1}`,
+      name: `Player ${idx + 1}`,
+      isBot: idx > 0,
+      color: PLAYER_COLORS[idx],
+      token: 'crown' as const,
+    }))
+    const randomState = createInitialGameState(eightPlayers, {
+      config: { rollForOrder: true, skillsEnabled: true, skillDraftMode: 'random' },
+    })
+    expect(randomState.config.skillDraftMode).toBe('random')
+    expect(randomState.phase).toBe('determining_order')
+    const passives = randomState.players.map((p) => p.passiveSkill)
+    const actives = randomState.players.map((p) => p.activeSkill)
+    expect(new Set(passives).size).toBe(8)
+    expect(new Set(actives).size).toBe(8)
+    const wardPlayer = randomState.players.find((p) => p.passiveSkill === 'sabotage_ward')
+    expect(wardPlayer?.cash).toBe(STARTING_CASH + 200)
+    expect(wardPlayer?.takeoverShieldCards).toBe(1)
+
+    const noOrderRandom = createInitialGameState(PLAYERS, {
+      config: { rollForOrder: false, skillsEnabled: true, skillDraftMode: 'random' },
+    })
+    expect(noOrderRandom.phase).toBe('awaiting_roll')
+    expect(noOrderRandom.players.every((p) => p.passiveSkill && p.activeSkill)).toBe(true)
   })
 
   it('executes passive skills, active skills, and cooldown decrements accurately', () => {
@@ -1890,12 +1959,19 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(landedTycoon.state.players[0].cash).toBe(500 + GO_SALARY - 8)
     expect(landedTycoon.state.players[1].cash).toBe(508)
 
-    // 2) Active skills: precision_roll (odd/even) + cooldown decrement + rent_immunity (CD 4t) + instant_cash (catch-up) + pickpocket (15%) + turbo_boost (1.5x) + quick_upgrade (full group & even)
+    // 2) Active skills: precision_roll (odd/even) + cooldown decrement + rent_immunity (CD 4t) + instant_cash (catch-up) + pickpocket (10%) + turbo_boost (1.5x) + quick_upgrade (full group & even)
     const precState: GameState = {
       ...base,
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, position: 0, cash: 500, activeSkill: 'precision_roll', activeSkillCooldown: 0 }
+          ? {
+              ...p,
+              position: 0,
+              laps: 1,
+              cash: 500,
+              activeSkill: 'precision_roll',
+              activeSkillCooldown: 0,
+            }
           : p,
       ),
     }
@@ -1922,7 +1998,7 @@ describe('Monopoly Fase 1 Engine', () => {
         ...base,
         players: base.players.map((p) =>
           p.id === 'p1'
-            ? { ...p, position: 0, activeSkill: 'precision_roll', activeSkillCooldown: 0 }
+            ? { ...p, position: 0, laps: 1, activeSkill: 'precision_roll', activeSkillCooldown: 0 }
             : p,
         ),
       },
@@ -1946,7 +2022,14 @@ describe('Monopoly Fase 1 Engine', () => {
       owners: { 5: 'p2' },
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, position: 0, cash: 500, activeSkill: 'rent_immunity', activeSkillCooldown: 0 }
+          ? {
+              ...p,
+              position: 0,
+              laps: 1,
+              cash: 500,
+              activeSkill: 'rent_immunity',
+              activeSkillCooldown: 0,
+            }
           : p,
       ),
     }
@@ -1962,13 +2045,13 @@ describe('Monopoly Fase 1 Engine', () => {
     const endedImm = gameReducer(rolledImm.state, { type: 'END_TURN', playerId: 'p1' })
     expect(endedImm.state.players[0].rentImmunity).toBe(false)
 
-    // instant_cash (catch-up: 320 - 20*owned, min 160) + pickpocket (15%, $40-$300)
+    // instant_cash (catch-up: 240 - 20*owned, min 120, CD 5t) + pickpocket (10%, $30-$180, closest ahead)
     const cashSkillState: GameState = {
       ...base,
       owners: { 1: 'p1', 3: 'p1' },
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 2 }
+          ? { ...p, laps: 1, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 2 }
           : p,
       ),
     }
@@ -1984,27 +2067,27 @@ describe('Monopoly Fase 1 Engine', () => {
       ),
     }
     const gotCash = gameReducer(cashReady, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
-    expect(gotCash.state.players[0].cash).toBe(500 + 280) // 320 - 2*20
-    expect(gotCash.state.players[0].activeSkillCooldown).toBe(4)
+    expect(gotCash.state.players[0].cash).toBe(500 + 200) // 240 - 2*20
+    expect(gotCash.state.players[0].activeSkillCooldown).toBe(5)
 
-    // Many properties hits $160 floor
+    // Many properties hits $120 floor
     const richCashReady: GameState = {
       ...base,
       owners: { 1: 'p1', 3: 'p1', 6: 'p1', 8: 'p1', 9: 'p1', 11: 'p1', 13: 'p1', 14: 'p1', 16: 'p1' },
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 0 }
+          ? { ...p, laps: 1, cash: 500, activeSkill: 'instant_cash', activeSkillCooldown: 0 }
           : p,
       ),
     }
     const gotRichCash = gameReducer(richCashReady, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
-    expect(gotRichCash.state.players[0].cash).toBe(500 + 160)
+    expect(gotRichCash.state.players[0].cash).toBe(500 + 120)
 
     const pickState: GameState = {
       ...base,
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, cash: 500, activeSkill: 'pickpocket', activeSkillCooldown: 0 }
+          ? { ...p, laps: 1, cash: 500, activeSkill: 'pickpocket', activeSkillCooldown: 0 }
           : { ...p, cash: 1000 },
       ),
     }
@@ -2014,8 +2097,82 @@ describe('Monopoly Fase 1 Engine', () => {
       playerId: 'p1',
       targetPlayerId: 'p2',
     })
-    expect(picked.state.players[0].cash).toBe(650) // 15% of 1000 = 150
-    expect(picked.state.players[1].cash).toBe(850)
+    expect(picked.state.players[0].cash).toBe(600) // 10% of 1000 = 100
+    expect(picked.state.players[1].cash).toBe(900)
+
+    // Pickpocket ±4 range rule: both ahead (+1..4) and behind (-1..4) are valid; outside ±4 is disabled/rejected
+    const fourPlayers = createInitialGameState(
+      [
+        ...PLAYERS,
+        { id: 'p3', name: 'Bot Beta', isBot: true, color: '#22c55e', token: 'car' },
+        { id: 'p4', name: 'Bot Gamma', isBot: true, color: '#eab308', token: 'hat' },
+      ],
+      { shuffleDecks: false, config: CLASSIC_CONFIG },
+    )
+    const rangePickState: GameState = {
+      ...fourPlayers,
+      players: fourPlayers.players.map((p) => {
+        if (p.id === 'p1') return { ...p, position: 1, laps: 1, cash: 500, activeSkill: 'pickpocket', activeSkillCooldown: 0 }
+        if (p.id === 'p2') return { ...p, position: 5, cash: 2500 } // +4 ahead (in range)
+        if (p.id === 'p3') return { ...p, position: 38, cash: 1200 } // -3 behind across START (in range)
+        return { ...p, position: 15, cash: 4000 } // +14 ahead (out of range)
+      }),
+    }
+    const candidates = getPickpocketCandidates(rangePickState.players, 'p1')
+    expect(candidates).toHaveLength(3)
+    expect(candidates.find((c) => c.player.id === 'p2')?.inRange).toBe(true)
+    expect(candidates.find((c) => c.player.id === 'p3')?.inRange).toBe(true)
+    expect(candidates.find((c) => c.player.id === 'p3')?.direction).toBe('behind')
+    expect(candidates.find((c) => c.player.id === 'p4')?.inRange).toBe(false)
+    expect(getPickpocketTargets(rangePickState.players, 'p1').map((t) => t.player.id)).toEqual([
+      'p3',
+      'p2',
+    ])
+
+    const openRangePick = gameReducer(rangePickState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    // Out-of-range p4 is rejected
+    expect(
+      gameReducer(openRangePick.state, {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: 'p1',
+        targetPlayerId: 'p4',
+      }).events,
+    ).toHaveLength(0)
+    // In-range p2 (+4 ahead) succeeds, capped at $180
+    const pickedAhead = gameReducer(openRangePick.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetPlayerId: 'p2',
+    })
+    expect(pickedAhead.state.players[0].cash).toBe(680)
+    expect(pickedAhead.state.players[1].cash).toBe(2320)
+
+    // In-range p3 (-3 behind) also succeeds!
+    const pickBehindState: GameState = {
+      ...rangePickState,
+      players: rangePickState.players.map((p) =>
+        p.id === 'p2' ? { ...p, position: 20 } : p,
+      ),
+    }
+    const openBehind = gameReducer(pickBehindState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    const pickedBehind = gameReducer(openBehind.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetPlayerId: 'p3',
+    })
+    expect(pickedBehind.state.players[0].cash).toBe(620) // 10% of 1200 = 120
+    expect(pickedBehind.state.players[2].cash).toBe(1080)
+
+    // When nobody is within ±4 tiles, pickpocket cannot activate
+    const nobodyNear: GameState = {
+      ...rangePickState,
+      players: rangePickState.players.map((p) =>
+        p.id === 'p1' ? p : { ...p, position: 20 },
+      ),
+    }
+    expect(
+      gameReducer(nobodyNear, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' }).events,
+    ).toHaveLength(0)
 
     // turbo_boost (1.5x rent for 1 round, cleared when p1's turn starts again)
     const turboState: GameState = {
@@ -2024,7 +2181,7 @@ describe('Monopoly Fase 1 Engine', () => {
       houses: { 39: 1 }, // #39 1-house rent = $200 -> 1.5x = $300
       players: base.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, position: 0, cash: 500, activeSkill: 'turbo_boost', activeSkillCooldown: 0 }
+          ? { ...p, position: 0, laps: 1, cash: 500, activeSkill: 'turbo_boost', activeSkillCooldown: 0 }
           : { ...p, position: 35, cash: 1000 },
       ),
     }
@@ -2042,7 +2199,7 @@ describe('Monopoly Fase 1 Engine', () => {
       ...base,
       owners: { 39: 'p1' }, // missing #37 Singapura
       players: base.players.map((p) =>
-        p.id === 'p1' ? { ...p, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
+        p.id === 'p1' ? { ...p, laps: 1, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
       ),
     }
     expect(
@@ -2054,7 +2211,7 @@ describe('Monopoly Fase 1 Engine', () => {
       owners: { 37: 'p1', 39: 'p1' },
       houses: { 39: 1 }, // uneven: #37 has 0, #39 has 1 -> only #37 is valid
       players: base.players.map((p) =>
-        p.id === 'p1' ? { ...p, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
+        p.id === 'p1' ? { ...p, laps: 1, activeSkill: 'quick_upgrade', activeSkillCooldown: 0 } : p,
       ),
     }
     const openQuick = gameReducer(completeQuick, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
