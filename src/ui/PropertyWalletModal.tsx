@@ -124,11 +124,11 @@ export function PropertyWalletModal() {
                       }`}
                     >
                       <span
-                        className="h-2.5 w-2.5 rounded-full border border-white/60"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/60"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span>{p.name}</span>
-                      <span className="opacity-75">({count})</span>
+                      <span className="max-w-[120px] truncate">{p.name}</span>
+                      <span className="shrink-0 opacity-75">({count})</span>
                     </button>
                   )
                 })}
@@ -145,16 +145,16 @@ export function PropertyWalletModal() {
 
             {/* Active Player Wallet Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-4 py-3">
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow"
                   style={{ backgroundColor: player.color }}
                 >
                   <TokenIcon shape={player.token} className="h-6 w-6" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <h2 className="font-display text-lg font-extrabold text-white">
+                    <h2 className="truncate font-display text-lg font-extrabold text-white">
                       Dompet Kartu {player.name}
                     </h2>
                   </div>

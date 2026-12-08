@@ -322,7 +322,7 @@ export class MonopolyRoom extends Room {
         if (!seat) return
 
         if (typeof payload.name === 'string' && payload.name.trim()) {
-          seat.name = payload.name.trim().slice(0, 14)
+          seat.name = payload.name.trim().slice(0, 20)
         }
         if (
           typeof payload.color === 'string' &&
@@ -946,7 +946,7 @@ export class MonopolyRoom extends Room {
     if (this.isResumedRoom || hasReclaimableHumanSeat) {
       const claimantName =
         typeof options.name === 'string' && options.name.trim()
-          ? options.name.trim().slice(0, 14)
+          ? options.name.trim().slice(0, 20)
           : 'Pemain'
       this.addPendingClaimant(client, claimantName, options.resumeKey ?? '')
       if (!this.hostSessionId && this.isResumedRoom && this.status === 'waiting') {
@@ -984,7 +984,7 @@ export class MonopolyRoom extends Room {
     }
 
     if (typeof options.name === 'string' && options.name.trim()) {
-      seat.name = options.name.trim().slice(0, 14)
+      seat.name = options.name.trim().slice(0, 20)
     } else if (seat.name.startsWith('Bot ')) {
       seat.name = `Pemain ${seat.seatIndex + 1}`
     }

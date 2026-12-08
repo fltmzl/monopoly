@@ -341,7 +341,7 @@ export function LobbyModal() {
                     className="rounded-2xl border border-white/15 bg-slate-900/75 px-3 py-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <button
                           type="button"
                           title="Pilih warna pion (wajib berbeda antar pemain)"
@@ -356,10 +356,10 @@ export function LobbyModal() {
 
                         <input
                           type="text"
-                          maxLength={14}
+                          maxLength={20}
                           value={seat.name}
                           onChange={(e) => updateSeat(idx, { name: e.target.value })}
-                          className="w-28 rounded-xl border border-white/15 bg-slate-950/75 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-amber-400 sm:w-32"
+                          className="w-32 rounded-xl border border-white/15 bg-slate-950/75 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-amber-400 sm:w-40"
                         />
                       </div>
 
@@ -551,11 +551,11 @@ export function LobbyModal() {
                   </button>
                   <input
                     type="text"
-                    maxLength={14}
+                    maxLength={20}
                     value={onlineName}
                     onChange={(e) => setOnlineName(e.target.value)}
                     placeholder="Nama kamu..."
-                    className="w-32 rounded-xl border border-white/15 bg-slate-950/80 px-2.5 py-1.5 font-display text-sm font-bold text-white outline-none focus:border-emerald-400"
+                    className="w-36 rounded-xl border border-white/15 bg-slate-950/80 px-2.5 py-1.5 font-display text-sm font-bold text-white outline-none focus:border-emerald-400 sm:w-44"
                   />
                 </div>
                 <select
@@ -812,12 +812,12 @@ export function LobbyModal() {
                             }`}
                           >
                             <span
-                              className="h-2 w-2 rounded-full"
+                              className="h-2 w-2 shrink-0 rounded-full"
                               style={{ backgroundColor: p.color }}
                             />
-                            {p.name}
-                            <span className="text-amber-300">${p.cash}</span>
-                            <span className="text-sky-300">🏠{p.propertyCount}</span>
+                            <span className="max-w-[110px] truncate">{p.name}</span>
+                            <span className="shrink-0 text-amber-300">${p.cash}</span>
+                            <span className="shrink-0 text-sky-300">🏠{p.propertyCount}</span>
                           </span>
                         ))}
                       </div>
@@ -903,8 +903,8 @@ export function LobbyModal() {
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-sky-200">
                     <span>Belum pilih kursi:</span>
                     {onlinePendingClaimants.map((c) => (
-                      <GameBadge key={c.sessionId} tone="sky">
-                        {c.name}
+                      <GameBadge key={c.sessionId} tone="sky" className="max-w-[140px]">
+                        <span className="truncate">{c.name}</span>
                       </GameBadge>
                     ))}
                   </div>
@@ -959,7 +959,7 @@ export function LobbyModal() {
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <button
                           type="button"
                           disabled={!isMe || showSavedSeatMode}
@@ -987,7 +987,7 @@ export function LobbyModal() {
                       {isMe && !showSavedSeatMode ? (
                         <input
                           type="text"
-                          maxLength={14}
+                          maxLength={20}
                           value={onlineName}
                           onChange={(e) => {
                             setOnlineName(e.target.value)
@@ -997,12 +997,12 @@ export function LobbyModal() {
                               updateOnlineProfile({ name: onlineName.trim() })
                             }
                           }}
-                          className="w-28 rounded-xl border border-emerald-400/40 bg-slate-950/80 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-emerald-300 sm:w-32"
+                          className="w-32 rounded-xl border border-emerald-400/40 bg-slate-950/80 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-emerald-300 sm:w-40"
                         />
                       ) : (
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
-                            <span>
+                            <span className="max-w-[160px] truncate">
                               {showSavedSeatMode
                                 ? seat.name
                                 : seat.filled
@@ -1010,10 +1010,10 @@ export function LobbyModal() {
                                   : `Kursi ${seat.seatIndex + 1} Kosong`}
                             </span>
                             {isSeatHost && (
-                              <Crown className="h-3.5 w-3.5 text-amber-300" aria-label="Host" />
+                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label="Host" />
                             )}
                             {showSavedSeatMode && savedInfo && (
-                              <span className="text-[11px] font-extrabold text-amber-300">
+                              <span className="shrink-0 text-[11px] font-extrabold text-amber-300">
                                 • ${savedInfo.cash.toLocaleString()} • 🏠{savedInfo.propertyCount}
                               </span>
                             )}
@@ -1251,16 +1251,16 @@ export function VictoryModal() {
           {sorted.map((p, i) => (
             <div
               key={p.id}
-              className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-bold"
+              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-bold"
             >
-              <div className="flex items-center gap-2">
-                <span className="text-amber-300">#{i + 1}</span>
-                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: p.color }} />
-                <span className={p.bankrupt ? 'text-slate-400 line-through' : 'text-white'}>
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="shrink-0 text-amber-300">#{i + 1}</span>
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
+                <span className={`truncate ${p.bankrupt ? 'text-slate-400 line-through' : 'text-white'}`}>
                   {p.name}
                 </span>
               </div>
-              <span className={p.bankrupt ? 'text-rose-400' : 'text-emerald-300'}>
+              <span className={`shrink-0 ${p.bankrupt ? 'text-rose-400' : 'text-emerald-300'}`}>
                 {p.bankrupt ? 'BANGKRUT' : `$${p.cash.toLocaleString()}`}
               </span>
             </div>

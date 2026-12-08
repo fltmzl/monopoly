@@ -350,7 +350,7 @@ export function TileInspector() {
                   )}
                 </div>
                 {hoveredOwner && (
-                  <div className="text-[10px] font-extrabold" style={{ color: hoveredOwner.color }}>
+                  <div className="truncate text-[10px] font-extrabold" style={{ color: hoveredOwner.color }}>
                     Pemilik: {hoveredOwner.name}
                   </div>
                 )}

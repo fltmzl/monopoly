@@ -107,11 +107,11 @@ export function SkillDraftModal() {
                     }`}
                   >
                     <span
-                      className="h-2.5 w-2.5 rounded-full"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: hp.color }}
                     />
-                    <span>{hp.name}</span>
-                    {locked && <Check className="h-3.5 w-3.5 text-emerald-300" />}
+                    <span className="max-w-[120px] truncate">{hp.name}</span>
+                    {locked && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />}
                   </button>
                 )
               })}

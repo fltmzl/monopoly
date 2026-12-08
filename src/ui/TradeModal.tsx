@@ -175,14 +175,14 @@ function TradeAssetColumn({
         isOffer ? 'border-emerald-400/30' : 'border-sky-400/30'
       }`}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span
-          className={`font-display text-sm font-extrabold ${isOffer ? 'text-emerald-300' : ''}`}
+          className={`min-w-0 truncate font-display text-sm font-extrabold ${isOffer ? 'text-emerald-300' : ''}`}
           style={!isOffer && titleColor ? { color: titleColor } : undefined}
         >
           {title}
         </span>
-        <GameBadge tone="dark" className="text-[10px]">
+        <GameBadge tone="dark" className="shrink-0 text-[10px]">
           Saldo ${player.cash}
         </GameBadge>
       </div>
@@ -371,8 +371,8 @@ export function TradeModal() {
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
                   <RefreshCw className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="font-display text-lg font-extrabold text-amber-300">
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-lg font-extrabold text-amber-300">
                     Tawar Balik ke {fromPlayer.name}
                   </h2>
                   <p className="text-[11px] font-semibold text-slate-300">
@@ -629,11 +629,13 @@ export function TradeModal() {
         <div className="pointer-events-none fixed top-28 left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2 md:top-20">
           <GamePanel className="pointer-events-auto border-2 border-sky-400/60 p-3.5 text-white shadow-2xl">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-display text-xs font-extrabold text-sky-300 uppercase">
-                <ArrowLeftRight className="h-4 w-4" />
-                <span>Tawaran Trade Berlangsung</span>
+              <div className="flex min-w-0 items-center gap-1.5 font-display text-xs font-extrabold text-sky-300 uppercase">
+                <ArrowLeftRight className="h-4 w-4 shrink-0" />
+                <span className="truncate">Tawaran Trade Berlangsung</span>
               </div>
-              <GameBadge tone="amber">Menunggu {toPlayer.name}</GameBadge>
+              <GameBadge tone="amber" className="max-w-[140px] shrink-0">
+                <span className="truncate">Menunggu {toPlayer.name}</span>
+              </GameBadge>
             </div>
 
             <div className="mb-2 text-xs font-bold text-slate-200">
@@ -642,8 +644,8 @@ export function TradeModal() {
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-2">
-                <div className="mb-1 text-[10px] font-extrabold text-emerald-300 uppercase">
+              <div className="min-w-0 rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-2">
+                <div className="mb-1 truncate text-[10px] font-extrabold text-emerald-300 uppercase">
                   Dari {fromPlayer.name}
                 </div>
                 <TradeAssetList
@@ -653,8 +655,8 @@ export function TradeModal() {
                   cashSign="+"
                 />
               </div>
-              <div className="rounded-xl border border-sky-400/30 bg-sky-950/30 p-2">
-                <div className="mb-1 text-[10px] font-extrabold text-sky-300 uppercase">
+              <div className="min-w-0 rounded-xl border border-sky-400/30 bg-sky-950/30 p-2">
+                <div className="mb-1 truncate text-[10px] font-extrabold text-sky-300 uppercase">
                   Dari {toPlayer.name}
                 </div>
                 <TradeAssetList
@@ -782,11 +784,11 @@ export function TradeModal() {
                   }`}
                 >
                   <span
-                    className="h-2.5 w-2.5 rounded-full"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: p.color }}
                   />
-                  <span>{p.name}</span>
-                  <span className="opacity-75">(${p.cash})</span>
+                  <span className="max-w-[120px] truncate">{p.name}</span>
+                  <span className="shrink-0 opacity-75">(${p.cash})</span>
                 </button>
               )
             })}

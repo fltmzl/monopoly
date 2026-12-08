@@ -706,14 +706,14 @@ export function CardTargetModal() {
                       : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full border border-white/60"
                       style={{ backgroundColor: opp.color }}
                     />
-                    <span>{opp.name}</span>
+                    <span className="truncate">{opp.name}</span>
                   </span>
-                  <span className="text-[11px] text-sky-200">
+                  <span className="shrink-0 text-[11px] text-sky-200">
                     Posisi: {oppTile.shortName} • ${opp.cash.toLocaleString()}
                   </span>
                 </button>
@@ -850,14 +850,14 @@ export function CardTargetModal() {
                       : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full border border-white/60"
                       style={{ backgroundColor: opp.color }}
                     />
-                    <span>{opp.name}</span>
+                    <span className="truncate">{opp.name}</span>
                   </span>
-                  <span className="text-[11px] text-sky-200">
+                  <span className="shrink-0 text-[11px] text-sky-200">
                     Posisi: {oppTile.shortName} • ${opp.cash.toLocaleString()}
                   </span>
                 </button>
