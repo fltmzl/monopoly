@@ -32,6 +32,7 @@ export type TokenShape =
   | 'turban'
   | 'mouse'
   | 'pig'
+  | 'caping'
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
 

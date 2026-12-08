@@ -42,6 +42,7 @@ const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
   'gem',
   'hat',
   'pig',
+  'caping',
 ])
 
 function PlaneTokenModel({
@@ -2828,6 +2829,343 @@ function PigTokenModel({
   )
 }
 
+function CapingTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const capingRef = useRef<THREE.Group>(null)
+  const leftArmRef = useRef<THREE.Group>(null)
+  const rightArmRef = useRef<THREE.Group>(null)
+  const leftFootRef = useRef<THREE.Mesh>(null)
+  const rightFootRef = useRef<THREE.Mesh>(null)
+  const stalkRef = useRef<THREE.Group>(null)
+  const sashTailRef = useRef<THREE.Mesh>(null)
+  const yawRef = useRef(0.3)
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    const head = headRef.current
+    const caping = capingRef.current
+    if (!body || !head || !caping) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.1)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.02, 0)
+      body.rotation.set(0.32, yawRef.current, 0.45)
+      head.rotation.set(0.26, 0, 0.15)
+      caping.position.set(0, 0.135, 0.02)
+      caping.rotation.set(0.28, 0, 0.24)
+      return
+    }
+
+    // Smooth yaw heading (+Z is farmer character front)
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-13 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.3, 1 - Math.exp(-4 * dt))
+    }
+
+    // Idle routine (~6.0s cycle): relaxed stance & casual glances -> lift caping to fan face -> put back on
+    const cycle = ((t + seed * 1.3) % 6.0 + 6.0) % 6.0
+    let fanWeight = 0
+    let fanWave = 0
+    if (!inJail && cycle >= 2.2 && cycle < 3.8) {
+      const fp = (cycle - 2.2) / 1.6
+      fanWeight = Math.sin(fp * Math.PI)
+      fanWave = Math.sin((cycle - 2.2) * 14) * 0.16 * fanWeight
+    }
+    const activeFan = fanWeight * (1 - blend)
+
+    // Walking stride across tiles (smooth continuous X/Z via activeTokenMove)
+    const stridePhase = t * 11.2 + seed
+    const weavePhase = t * 4.2 + seed
+    const walkWeaveYaw = Math.sin(weavePhase) * 0.08 * blend
+    const walkBounce = Math.abs(Math.sin(stridePhase)) * 0.065 * blend
+    const walkWaddleRoll = Math.sin(stridePhase) * 0.13 * blend
+    const walkStepTwist = Math.cos(stridePhase) * 0.11 * blend
+    const walkLeanForward = 0.16 * blend
+
+    const idleAmp = inJail ? 0.3 : isTurn ? 1.25 : 0.75
+    const idleBreathY = Math.sin(t * 2.3 + seed) * 0.007 * idleAmp
+    const idleSwayRoll = inJail ? 0 : Math.sin(t * 1.3 + seed) * 0.035 * idleAmp
+
+    body.position.set(0, idleBreathY * (1 - blend * 0.5) + walkBounce, 0)
+    body.rotation.set(
+      walkLeanForward,
+      yawRef.current + walkWeaveYaw + walkStepTwist,
+      idleSwayRoll * (1 - blend) + walkWaddleRoll,
+    )
+
+    // Head looks calmly around when idle, peeks into corners while walking, & tilts back slightly while fanning
+    const headIdleYaw = inJail ? 0 : Math.sin(t * 1.1 + seed) * (isTurn ? 0.2 : 0.09) * (1 - activeFan)
+    const headTurnLook = THREE.MathUtils.clamp(yawDiff * 2.0, -0.35, 0.35) * blend
+    const headJailDroop = inJail ? 0.22 : 0
+    head.rotation.set(
+      headJailDroop * (1 - blend) - 0.14 * activeFan - walkLeanForward * 0.4 + Math.sin(stridePhase * 2) * 0.05 * blend,
+      headIdleYaw * (1 - blend) + headTurnLook,
+      -walkWaddleRoll * 0.45,
+    )
+
+    // Woven bamboo caping: lifts & fans slightly on idle, drops low in jail, bounces playfully on walk
+    caping.position.set(0, 0.138 + activeFan * 0.055 + walkBounce * 0.25, activeFan * 0.012)
+    caping.rotation.set(
+      (inJail ? 0.18 : -0.14) - activeFan * 0.38 + fanWave + Math.cos(stridePhase * 2) * 0.04 * blend,
+      0,
+      activeFan * 0.22 + Math.sin(stridePhase) * 0.06 * blend,
+    )
+
+    // Left arm reaches up to caping brim while fanning, otherwise swings naturally with strides
+    if (leftArmRef.current) {
+      const leftWalkSwing = Math.sin(stridePhase) * 0.52 * blend
+      leftArmRef.current.rotation.set(
+        THREE.MathUtils.lerp(leftWalkSwing, -1.45, activeFan),
+        0,
+        -0.16 - activeFan * 0.18,
+      )
+    }
+
+    // Right arm carries the mini hoe: taps gently at side in idle, then hoists hoe over shoulder when walking!
+    if (rightArmRef.current) {
+      const idleHoeTap = !inJail && isTurn ? Math.pow(Math.max(0, Math.sin(t * 2.4 + seed)), 6) * 0.18 : 0
+      const walkShoulderSwing = Math.sin(stridePhase) * 0.14 * blend
+      rightArmRef.current.rotation.set(
+        THREE.MathUtils.lerp(-0.35 - idleHoeTap, -1.78 + walkShoulderSwing, blend),
+        0,
+        0.14 - 0.18 * blend,
+      )
+    }
+
+    // Alternating sandal steps when walking
+    const leftStep = Math.max(0, Math.sin(stridePhase)) * blend
+    const rightStep = Math.max(0, -Math.sin(stridePhase)) * blend
+    if (leftFootRef.current) {
+      leftFootRef.current.position.set(-0.056, 0.072 + leftStep * 0.032, 0.022 + Math.sin(stridePhase) * 0.055 * blend)
+    }
+    if (rightFootRef.current) {
+      rightFootRef.current.position.set(0.056, 0.072 + rightStep * 0.032, 0.022 - Math.sin(stridePhase) * 0.055 * blend)
+    }
+
+    // Mouth grass/rice stalk & trailing shoulder sash sway softly in breeze / stride
+    if (stalkRef.current) {
+      stalkRef.current.rotation.set(
+        0.25 + Math.sin(t * 3.8 + seed) * 0.12 + Math.sin(stridePhase * 2) * 0.14 * blend,
+        0,
+        -0.35 + Math.cos(t * 3.1 + seed) * 0.1,
+      )
+    }
+    if (sashTailRef.current) {
+      sashTailRef.current.rotation.set(
+        0.25 + 0.32 * blend + Math.cos(stridePhase) * 0.12 * blend,
+        0,
+        Math.sin(t * 2.4 + seed) * 0.05 + Math.sin(stridePhase) * 0.15 * blend,
+      )
+    }
+  })
+
+  return (
+    <group>
+      {/* Earth & paddy-grass pedestal grounded on tile */}
+      <mesh position={[0, 0.028, 0]} castShadow>
+        <cylinderGeometry args={[0.21, 0.24, 0.052, 32]} />
+        <meshStandardMaterial color="#3f2e21" roughness={0.65} />
+      </mesh>
+      <mesh position={[0, 0.056, 0]}>
+        <cylinderGeometry args={[0.205, 0.21, 0.012, 32]} />
+        <meshStandardMaterial color="#4d7c0f" roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 0.064, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.212, 0.014, 16, 36]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.3} />
+      </mesh>
+
+      <group ref={bodyRef}>
+        {/* Sandals / feet */}
+        <mesh ref={leftFootRef} position={[-0.056, 0.072, 0.022]} castShadow>
+          <boxGeometry args={[0.044, 0.02, 0.084]} />
+          <meshStandardMaterial color="#78350f" roughness={0.65} />
+        </mesh>
+        <mesh ref={rightFootRef} position={[0.056, 0.072, 0.022]} castShadow>
+          <boxGeometry args={[0.044, 0.02, 0.084]} />
+          <meshStandardMaterial color="#78350f" roughness={0.65} />
+        </mesh>
+
+        {/* Traditional tunic torso + player-colored belt & shoulder sash */}
+        <mesh position={[0, 0.152, 0]} scale={[1.05, 0.9, 0.92]} castShadow>
+          <sphereGeometry args={[0.142, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+          <meshStandardMaterial color="#334155" roughness={0.65} />
+        </mesh>
+        <mesh position={[0, 0.095, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.04, 0.92, 1.0]}>
+          <torusGeometry args={[0.138, 0.015, 14, 32]} />
+          <meshStandardMaterial color={color} roughness={0.45} />
+        </mesh>
+        {/* Diagonal player-colored shoulder sash (selempang kain) + trailing hip end */}
+        <mesh position={[0, 0.165, 0.004]} rotation={[0.12, 0, 0.68]} scale={[0.88, 1.08, 0.94]} castShadow>
+          <torusGeometry args={[0.118, 0.018, 12, 32]} />
+          <meshStandardMaterial color={color} roughness={0.48} />
+        </mesh>
+        <mesh ref={sashTailRef} position={[-0.12, 0.115, -0.055]} rotation={[0.25, 0, 0.18]} castShadow>
+          <capsuleGeometry args={[0.016, 0.09, 8, 12]} />
+          <meshStandardMaterial color={color} roughness={0.5} />
+        </mesh>
+
+        {/* Neck */}
+        <mesh position={[0, 0.228, 0]} castShadow>
+          <cylinderGeometry args={[0.055, 0.068, 0.06, 20]} />
+          <meshStandardMaterial color="#d99b6c" roughness={0.55} />
+        </mesh>
+
+        {/* Left & Right Arms (Right hand holds mini farmer hoe!) */}
+        <group ref={leftArmRef} position={[-0.138, 0.205, 0.012]} rotation={[0, 0, -0.16]}>
+          <mesh position={[-0.008, -0.042, 0.01]} rotation={[0.2, 0, 0.1]} castShadow>
+            <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+            <meshStandardMaterial color="#d99b6c" roughness={0.55} />
+          </mesh>
+        </group>
+
+        <group ref={rightArmRef} position={[0.138, 0.205, 0.012]} rotation={[-0.35, 0, 0.14]}>
+          <mesh position={[0.008, -0.042, 0.01]} rotation={[0.2, 0, -0.1]} castShadow>
+            <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+            <meshStandardMaterial color="#d99b6c" roughness={0.55} />
+          </mesh>
+          {/* Mini Bamboo-Handle Hoe (Cangkul) held in right hand */}
+          <group position={[0.02, -0.072, 0.022]} rotation={[Math.PI / 2 - 0.15, 0, 0]}>
+            <mesh position={[0, 0.09, 0]} castShadow>
+              <capsuleGeometry args={[0.01, 0.28, 8, 12]} />
+              <meshStandardMaterial color="#a16207" roughness={0.62} />
+            </mesh>
+            {/* Iron hoe blade collar & angled metal blade at top end */}
+            <mesh position={[0, 0.225, 0]} castShadow>
+              <cylinderGeometry args={[0.017, 0.017, 0.026, 12]} />
+              <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, 0.225, 0.046]} rotation={[0.35, 0, 0]} castShadow>
+              <boxGeometry args={[0.058, 0.014, 0.088]} />
+              <meshStandardMaterial color="#64748b" metalness={0.78} roughness={0.28} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Expressive Head + Mouth Rice Stalk + Wide Woven Bamboo Caping */}
+        <group ref={headRef} position={[0, 0.26, 0.005]}>
+          <mesh position={[0, 0.068, 0]} scale={[0.96, 1.02, 0.98]} castShadow>
+            <sphereGeometry args={[0.126, 28, 22]} />
+            <meshStandardMaterial color="#d99b6c" roughness={0.54} />
+          </mesh>
+          {/* Dark hair at nape/temples */}
+          <mesh position={[0, 0.09, -0.018]} scale={[0.98, 0.85, 0.96]}>
+            <sphereGeometry args={[0.123, 24, 18]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.8} />
+          </mesh>
+          {/* Ears */}
+          <mesh position={[-0.12, 0.064, -0.006]} scale={[0.5, 0.9, 0.72]}>
+            <sphereGeometry args={[0.026, 14, 12]} />
+            <meshStandardMaterial color="#c9885b" roughness={0.56} />
+          </mesh>
+          <mesh position={[0.12, 0.064, -0.006]} scale={[0.5, 0.9, 0.72]}>
+            <sphereGeometry args={[0.026, 14, 12]} />
+            <meshStandardMaterial color="#c9885b" roughness={0.56} />
+          </mesh>
+          {/* Nose & rosy cheeks */}
+          <mesh position={[0, 0.058, 0.124]} scale={[0.85, 1.0, 1.0]}>
+            <sphereGeometry args={[0.02, 14, 12]} />
+            <meshStandardMaterial color="#c9885b" roughness={0.55} />
+          </mesh>
+          {/* Glossy eyes, catchlights & friendly brows */}
+          <mesh position={[-0.044, 0.084, 0.11]}>
+            <sphereGeometry args={[0.019, 14, 12]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.12} />
+          </mesh>
+          <mesh position={[0.044, 0.084, 0.11]}>
+            <sphereGeometry args={[0.019, 14, 12]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.12} />
+          </mesh>
+          <mesh position={[-0.04, 0.09, 0.126]}>
+            <sphereGeometry args={[0.006, 10, 10]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[0.048, 0.09, 0.126]}>
+            <sphereGeometry args={[0.006, 10, 10]} />
+            <meshBasicMaterial color="#ffffff" />
+          </mesh>
+          <mesh position={[-0.045, 0.11, 0.114]} rotation={[0, 0, 1.38]}>
+            <capsuleGeometry args={[0.007, 0.028, 6, 10]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+          <mesh position={[0.045, 0.11, 0.114]} rotation={[0, 0, -1.38]}>
+            <capsuleGeometry args={[0.007, 0.028, 6, 10]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.75} />
+          </mesh>
+          {/* Cheerful smile + relaxed golden grass/rice stalk at corner of mouth */}
+          <mesh position={[0, 0.024, 0.115]} rotation={[0, 0, Math.PI / 2]}>
+            <capsuleGeometry args={[0.0055, 0.028, 8, 12]} />
+            <meshStandardMaterial color="#854d0e" roughness={0.55} />
+          </mesh>
+          <group ref={stalkRef} position={[0.028, 0.024, 0.12]}>
+            <mesh position={[0.024, 0.004, 0.036]} rotation={[Math.PI / 2 - 0.1, 0.35, 0]}>
+              <capsuleGeometry args={[0.0045, 0.085, 6, 10]} />
+              <meshStandardMaterial color="#eab308" roughness={0.55} />
+            </mesh>
+            <mesh position={[0.048, 0.012, 0.072]} rotation={[Math.PI / 2 - 0.2, 0.35, 0]}>
+              <sphereGeometry args={[0.011, 10, 8]} />
+              <meshStandardMaterial color="#facc15" roughness={0.45} />
+            </mesh>
+          </group>
+
+          {/* Iconic Wide Woven Bamboo Conical Caping */}
+          <group ref={capingRef} position={[0, 0.138, 0]} rotation={[-0.14, 0, 0]}>
+            <mesh position={[0, 0.042, 0]} castShadow>
+              <coneGeometry args={[0.295, 0.16, 36]} />
+              <meshStandardMaterial color="#d97706" roughness={0.76} />
+            </mesh>
+            {/* Dark bamboo woven edge rim */}
+            <mesh position={[0, -0.036, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <torusGeometry args={[0.292, 0.012, 12, 36]} />
+              <meshStandardMaterial color="#78350f" roughness={0.72} />
+            </mesh>
+            {/* Inner woven bamboo underside */}
+            <mesh position={[0, -0.032, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.285, 32]} />
+              <meshStandardMaterial color="#b45309" roughness={0.82} side={THREE.DoubleSide} />
+            </mesh>
+            {/* Player-colored identification ribbon band wrapping caping cone */}
+            <mesh position={[0, 0.018, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <torusGeometry args={[0.195, 0.014, 12, 36]} />
+              <meshStandardMaterial color={color} roughness={0.45} />
+            </mesh>
+            {/* Woven top tip knot */}
+            <mesh position={[0, 0.124, 0]} castShadow>
+              <sphereGeometry args={[0.022, 14, 12]} />
+              <meshStandardMaterial color="#78350f" roughness={0.68} />
+            </mesh>
+            {/* Chin strap */}
+            <mesh position={[0, -0.095, 0.022]} rotation={[0.35, Math.PI / 2, 0]}>
+              <torusGeometry args={[0.105, 0.0055, 8, 22, Math.PI]} />
+              <meshStandardMaterial color="#451a03" roughness={0.7} />
+            </mesh>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
 function TokenModel({
   shape,
   color,
@@ -2875,6 +3213,10 @@ function TokenModel({
 
   if (shape === 'pig') {
     return <PigTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'caping') {
+    return <CapingTokenModel color={color} motionRef={motionRef} />
   }
 
   // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)
