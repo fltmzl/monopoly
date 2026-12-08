@@ -30,6 +30,7 @@ export type TokenShape =
   | 'gem'
   | 'cat'
   | 'turban'
+  | 'mouse'
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
 

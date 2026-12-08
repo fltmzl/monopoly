@@ -37,11 +37,29 @@ export function TokenIcon({
           className={className}
         >
           <path d="M5 11a7 7 0 0 1 14 0" />
-          <path d="M4.5 11.5c2.2 1.6 12.8 1.6 15 0" />
-          <path d="M6 7.8c2.6 2.2 8.2 2.6 12 0" />
-          <circle cx="12" cy="7.5" r="1.1" />
-          <path d="M7 12.5v2a5 5 0 0 0 10 0v-2" />
-          <path d="M8.5 17.5c1 2 2.2 3 3.5 3s2.5-1 3.5-3" />
+          <path d="M4.5 11c2.5 1.8 12.5 1.8 15 0" />
+          <path d="M5.8 8.2c3 2.1 9 2.2 12.4 0" />
+          <path d="M7.5 5.8c2.4 1.3 6.6 1.3 9 0" />
+          <path d="M6.2 12l-1.5 7.5 3-1.2" />
+          <path d="M7.5 12.5v2a4.5 4.5 0 0 0 9 0v-2" />
+        </svg>
+      )
+    case 'mouse':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          <circle cx="7" cy="7.5" r="3.5" />
+          <circle cx="17" cy="7.5" r="3.5" />
+          <path d="M6.5 11.5c0 4.2 2.4 7.5 5.5 7.5s5.5-3.3 5.5-7.5a5.5 5.5 0 0 0-11 0Z" />
+          <circle cx="12" cy="15.5" r="1" fill="currentColor" />
+          <path d="M4 14.5h3M17 14.5h3M4.5 16.5l2.5-.5M19.5 16.5l-2.5-.5" />
         </svg>
       )
   }
