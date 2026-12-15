@@ -12,25 +12,16 @@ import {
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  COLOR_GROUP_LABELS,
   getTileById,
+  matchesTileSearchQuery,
   ownsFullColorGroup,
   type ColorGroup,
   type GameState,
   type Tile,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
-import { GameBadge, GameButton, GameModal, GamePanel } from './components'
-
-const COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
-  brown: 'Cokelat (Vietnam)',
-  lightBlue: 'Biru Muda (Thailand)',
-  pink: 'Merah Muda (Malaysia)',
-  orange: 'Oranye (Indonesia)',
-  red: 'Merah (Tiongkok)',
-  yellow: 'Kuning (Korea Selatan)',
-  green: 'Hijau (Jepang)',
-  darkBlue: 'Biru Tua (Singapura)',
-}
+import { GameBadge, GameButton, GameModal, GamePanel, ModalSearchInput } from './components'
 
 function getTileDotColor(tile: Tile): string {
   if (tile.group) return COLOR_GROUP_HEX[tile.group]
@@ -73,6 +64,11 @@ function AmnestyOfferBuilder({
   onOfferCashChange: (val: number) => void
   debtorId: string
 }) {
+  const [searchQuery, setSearchQuery] = useState('')
+  const filteredDebtorTiles = useMemo(
+    () => debtorTiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery)),
+    [debtorTiles, searchQuery],
+  )
   const groupedComplexes = useMemo(() => {
     const groups = new Map<ColorGroup, Tile[]>()
     for (const tile of debtorTiles) {
@@ -151,13 +147,26 @@ function AmnestyOfferBuilder({
           <span className="text-sky-300">Rumah &amp; Hotel ikut pindah utuh ke {creditorName}</span>
         </div>
 
+        {debtorTiles.length > 0 && (
+          <ModalSearchInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Cari properti / komplek..."
+            className="mb-2"
+          />
+        )}
+
         {debtorTiles.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/10 py-3 text-center text-xs font-semibold text-slate-400">
             {debtorName} tidak memiliki properti.
           </div>
+        ) : filteredDebtorTiles.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-white/10 py-3 text-center text-xs font-semibold text-slate-400">
+            Tidak ada properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+          </div>
         ) : (
           <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-            {debtorTiles.map((tile) => {
+            {filteredDebtorTiles.map((tile) => {
               const selected = selectedTileIds.includes(tile.id)
               const houseLvl = game.houses[tile.id] ?? 0
               const mortgaged = Boolean(game.mortgaged[tile.id])

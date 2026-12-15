@@ -110,6 +110,59 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(endRes.state.phase).toBe('awaiting_roll')
   })
 
+  it('keeps extra roll paused on awaiting_roll after mid-turn trade on doubles until player rolls manually and ends turn', () => {
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    const seeded: GameState = {
+      ...initial,
+      owners: { 1: 'p1', 3: 'p2', 9: 'p1' },
+    }
+    // 1. P1 rolls doubles 2 + 2 = 4 (Tax tile -> settles tax, stays awaiting_roll with doublesCount=1)
+    const doubleRoll = gameReducer(seeded, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 2],
+    })
+    expect(doubleRoll.state.doublesCount).toBe(1)
+    expect(doubleRoll.state.phase).toBe('awaiting_roll')
+    expect(doubleRoll.state.currentPlayerIndex).toBe(0)
+
+    // 2. Mid-doubles Trade before second roll
+    const proposed = gameReducer(doubleRoll.state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 100,
+      offerTileIds: [],
+      offerJailCards: 0,
+      requestCash: 0,
+      requestTileIds: [3],
+      requestJailCards: 0,
+    })
+    expect(proposed.state.pendingTrade).not.toBeNull()
+    const accepted = gameReducer(proposed.state, { type: 'ACCEPT_TRADE', playerId: 'p2' })
+    expect(accepted.state.owners[3]).toBe('p1')
+    expect(accepted.state.doublesCount).toBe(1)
+    expect(accepted.state.phase).toBe('awaiting_roll')
+    expect(accepted.state.currentPlayerIndex).toBe(0)
+
+    // 3. Manual second roll (non-double: 2 + 3 = 5 -> tile 9 owned by p1 -> awaits end turn)
+    const secondRoll = gameReducer(accepted.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 3],
+    })
+    expect(secondRoll.state.doublesCount).toBe(0)
+    expect(secondRoll.state.phase).toBe('awaiting_end_turn')
+
+    // 4. End turn advances to P2
+    const endRes = gameReducer(secondRoll.state, {
+      type: 'END_TURN',
+      playerId: 'p1',
+    })
+    expect(endRes.state.currentPlayerIndex).toBe(1)
+    expect(endRes.state.phase).toBe('awaiting_roll')
+  })
+
   it('awards $200 salary when passing GO', () => {
     const initial = createInitialGameState(PLAYERS, { config: CLASSIC_CONFIG })
     const nearGo = {
@@ -1987,6 +2040,15 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     expect(lockedOdd.state.phase).toBe('awaiting_roll')
     expect(lockedOdd.state.players[0].queuedRollParity).toBe('odd')
+
+    // Cancelling a targeted skill via SKIP_CARD_ACTION refunds activeSkillCooldown back to 0
+    const cancelPrec = gameReducer(actPrec.state, {
+      type: 'SKIP_CARD_ACTION',
+      playerId: 'p1',
+    })
+    expect(cancelPrec.state.phase).toBe('awaiting_roll')
+    expect(cancelPrec.state.pendingCardAction).toBeNull()
+    expect(cancelPrec.state.players[0].activeSkillCooldown).toBe(0)
     const rolledOdd = gameReducer(lockedOdd.state, { type: 'ROLL_DICE', playerId: 'p1' })
     const oddTotal = (rolledOdd.state.lastDice?.[0] ?? 0) + (rolledOdd.state.lastDice?.[1] ?? 0)
     expect(oddTotal % 2).toBe(1)

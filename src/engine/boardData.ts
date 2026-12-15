@@ -105,6 +105,33 @@ export const COLOR_GROUP_HEX: Record<ColorGroup, string> = {
   darkBlue: '#2563eb',
 }
 
+export const COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
+  brown: 'Cokelat (Vietnam)',
+  lightBlue: 'Biru Muda (Thailand)',
+  pink: 'Pink (Malaysia)',
+  orange: 'Oranye (Indonesia)',
+  red: 'Merah (Tiongkok)',
+  yellow: 'Kuning (Korea Selatan)',
+  green: 'Hijau (Jepang)',
+  darkBlue: 'Biru Tua (Singapura)',
+}
+
+export function matchesTileSearchQuery(
+  tile: Tile,
+  rawQuery: string,
+  extraText?: string,
+): boolean {
+  const q = rawQuery.trim().toLowerCase()
+  if (!q) return true
+  const groupLabel = tile.group ? COLOR_GROUP_LABELS[tile.group].toLowerCase() : ''
+  const groupKey = tile.group ? tile.group.toLowerCase() : ''
+  const typeLabel =
+    tile.type === 'railroad' ? 'bandara' : tile.type === 'utility' ? 'utilitas' : ''
+  const haystack =
+    `${tile.id} #${tile.id} ${tile.name} ${tile.shortName} ${groupLabel} ${groupKey} ${typeLabel} ${extraText ?? ''}`.toLowerCase()
+  return haystack.includes(q)
+}
+
 export const BOARD_TILES: readonly Tile[] = [
   {
     id: 0,

@@ -5,11 +5,12 @@ import {
   COLOR_GROUP_HEX,
   getTileById,
   isTileBlockedFromTrade,
+  matchesTileSearchQuery,
   type Player,
   type Tile,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
-import { GameBadge, GameButton, GameModal, GamePanel } from './components'
+import { GameBadge, GameButton, GameModal, GamePanel, ModalSearchInput } from './components'
 
 function TradeAssetList({
   cash,
@@ -168,7 +169,9 @@ function TradeAssetColumn({
   groupHasBuildings: (tileId: number) => boolean
   variant: 'offer' | 'request'
 }) {
+  const [searchQuery, setSearchQuery] = useState('')
   const isOffer = variant === 'offer'
+  const filteredTiles = tiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery))
   return (
     <div
       className={`space-y-2.5 rounded-2xl border bg-slate-950/60 p-3.5 ${
@@ -209,11 +212,23 @@ function TradeAssetColumn({
         </label>
       )}
 
+      {tiles.length > 0 && (
+        <ModalSearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Cari properti / komplek..."
+        />
+      )}
+
       <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
         {tiles.length === 0 ? (
           <div className="py-3 text-center text-xs text-slate-500">Tidak punya properti</div>
+        ) : filteredTiles.length === 0 ? (
+          <div className="py-3 text-center text-xs text-slate-500">
+            Tidak ada yang cocok dengan &ldquo;{searchQuery}&rdquo;
+          </div>
         ) : (
-          tiles.map((tile) => {
+          filteredTiles.map((tile) => {
             const blocked = groupHasBuildings(tile.id)
             const checked = selectedTileIds.includes(tile.id)
             const dotColor = tile.group

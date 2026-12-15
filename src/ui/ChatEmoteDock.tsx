@@ -60,7 +60,7 @@ export function ChatEmoteDock() {
   }
 
   return (
-    <div className="pointer-events-none fixed top-2 left-2 z-30 flex flex-col items-start gap-2 md:top-16 md:right-5 md:left-auto md:items-end">
+    <div className="pointer-events-none fixed top-2 left-2 z-30 flex flex-col items-start gap-2 md:top-24 md:right-5 md:left-auto md:items-end xl:top-16">
       {/* Top Bar: Quick Taunt Strip + Chat Toggle Button (always visible & never blocked by ActionDeck) */}
       <div className="pointer-events-auto flex items-center gap-1.5">
         <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/90 px-2 py-1 shadow-lg backdrop-blur-md md:flex">

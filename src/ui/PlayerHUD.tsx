@@ -162,8 +162,10 @@ export function PlayerHUD() {
 
       {/* Desktop Full Side HUD (md+) */}
       <div
-        className={`pointer-events-none fixed top-4 left-4 z-20 hidden md:flex ${
-          compact ? 'grid max-w-[430px] grid-cols-2 gap-2' : 'flex-col gap-2.5'
+        className={`pointer-events-none fixed top-4 left-4 z-20 hidden ${
+          compact
+            ? 'md:grid md:w-[392px] md:grid-cols-2 md:items-start md:gap-2'
+            : 'md:flex md:flex-col md:gap-2.5'
         }`}
       >
       {players.map((player, index) => {
@@ -184,28 +186,40 @@ export function PlayerHUD() {
               type="button"
               onClick={() => setWalletPlayerId(player.id)}
               title={`Lihat kartu hak milik ${player.name}`}
-              className="pointer-events-auto block cursor-pointer text-left transition hover:brightness-110 active:scale-[0.98]"
+              className={`pointer-events-auto block cursor-pointer text-left transition hover:brightness-110 active:scale-[0.98] ${
+                compact ? 'w-full' : ''
+              }`}
             >
               <GamePanel
                 glow={isTurn && !player.bankrupt ? 'gold' : 'none'}
-                className={`relative flex items-center gap-2.5 rounded-2xl px-3 py-2 transition-all duration-200 ${
+                className={`relative flex items-center rounded-2xl transition-all duration-200 ${
+                  compact ? 'gap-2 px-2.5 py-1.5' : 'gap-2.5 px-3 py-2'
+                } ${
                   player.bankrupt
                     ? 'opacity-50 grayscale'
                     : isImpactReceiver
-                      ? 'scale-105 ring-3 ring-emerald-400 shadow-[0_0_22px_rgba(52,211,153,0.75)]'
+                      ? `${compact ? 'scale-[1.02]' : 'scale-105'} ring-3 ring-emerald-400 shadow-[0_0_22px_rgba(52,211,153,0.75)]`
                       : isImpactPayer
                         ? 'ring-3 ring-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
                         : isTurn
-                          ? 'scale-105'
+                          ? compact
+                            ? 'scale-[1.02]'
+                            : 'scale-105'
                           : ''
                 }`}
               >
                 {/* Avatar with circular animated active turn timer ring */}
-                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                <div
+                  className={`relative flex shrink-0 items-center justify-center ${
+                    compact ? 'h-9 w-9' : 'h-11 w-11'
+                  }`}
+                >
                   {isTurn && !player.bankrupt && (
                     <svg
                       viewBox="0 0 48 48"
-                      className="pointer-events-none absolute -inset-1 h-[52px] w-[52px] -rotate-90"
+                      className={`pointer-events-none absolute -inset-1 -rotate-90 ${
+                        compact ? 'h-[44px] w-[44px]' : 'h-[52px] w-[52px]'
+                      }`}
                     >
                       <circle
                         cx="24"
@@ -231,10 +245,12 @@ export function PlayerHUD() {
                   )}
 
                   <div
-                    className="relative flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white/50 text-white shadow-inner"
+                    className={`relative flex items-center justify-center rounded-xl border-2 border-white/50 text-white shadow-inner ${
+                      compact ? 'h-8 w-8' : 'h-10 w-10'
+                    }`}
                     style={{ backgroundColor: player.color }}
                   >
-                    <TokenIcon shape={player.token} className="h-5 w-5 drop-shadow" />
+                    <TokenIcon shape={player.token} className={compact ? 'h-4 w-4 drop-shadow' : 'h-5 w-5 drop-shadow'} />
                     <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
                       {player.isBot ? (
                         <Bot className="h-2.5 w-2.5 text-sky-300" />
@@ -245,39 +261,39 @@ export function PlayerHUD() {
                   </div>
                 </div>
 
-                <div className={compact ? 'min-w-[106px]' : 'min-w-[132px]'}>
-                  <div className="flex items-center gap-1.5">
+                <div className={compact ? 'min-w-0 flex-1' : 'min-w-[132px]'}>
+                  <div className="flex items-center gap-1">
                     <span
                       className={`truncate font-display font-bold text-white game-text-shadow ${
-                        compact ? 'max-w-[74px] text-xs' : 'max-w-[96px] text-sm'
+                        compact ? 'min-w-0 flex-1 text-xs' : 'max-w-[96px] text-sm'
                       }`}
                     >
                       {player.name}
                     </span>
                     {playMode === 'online' && player.id === localPlayerId && (
-                      <GameBadge tone="emerald" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
+                      <GameBadge tone="emerald" className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         Kamu
                       </GameBadge>
                     )}
                     {isTurn && (
-                      <GameBadge tone="gold" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
+                      <GameBadge tone="gold" className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         <Flame className="h-2.5 w-2.5" />
                         Giliran
                       </GameBadge>
                     )}
                     {player.inJail && !player.bankrupt && (
-                      <GameBadge tone="rose" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
+                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         🔒 Penjara
                       </GameBadge>
                     )}
                     {player.bankrupt && (
-                      <GameBadge tone="rose" className="rounded-full px-1.5 py-0.5 text-[9px] uppercase">
+                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         Kalah
                       </GameBadge>
                     )}
                   </div>
 
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <div className={compact ? 'mt-0.5 flex flex-wrap items-center gap-1' : 'mt-1 flex flex-wrap items-center gap-1.5'}>
                     <motion.div
                       key={player.cash}
                       initial={{ scale: 1.18 }}
@@ -397,8 +413,14 @@ export function PlayerHUD() {
 
                   {/* Mini Property Color Ownership Dots */}
                   {ownedTiles.length > 0 && (
-                    <div className="mt-1.5 flex max-w-[155px] flex-wrap items-center gap-1">
-                      {ownedTiles.slice(0, 12).map((tile) => {
+                    <div
+                      className={
+                        compact
+                          ? 'mt-1 flex flex-wrap items-center gap-1'
+                          : 'mt-1.5 flex max-w-[155px] flex-wrap items-center gap-1'
+                      }
+                    >
+                      {ownedTiles.slice(0, compact ? 10 : 12).map((tile) => {
                         const dotColor = tile.group
                           ? COLOR_GROUP_HEX[tile.group]
                           : tile.type === 'railroad'
@@ -409,7 +431,7 @@ export function PlayerHUD() {
                           <span
                             key={tile.id}
                             title={tile.name}
-                            className={`h-2.5 w-2.5 rounded-[4px] border ${
+                            className={`${compact ? 'h-2 w-2 rounded-[3px]' : 'h-2.5 w-2.5 rounded-[4px]'} border ${
                               complete
                                 ? 'border-yellow-300 ring-1 ring-yellow-300/70'
                                 : 'border-white/50'
@@ -418,9 +440,9 @@ export function PlayerHUD() {
                           />
                         )
                       })}
-                      {ownedTiles.length > 12 && (
+                      {ownedTiles.length > (compact ? 10 : 12) && (
                         <span className="text-[9px] font-extrabold text-amber-200">
-                          +{ownedTiles.length - 12}
+                          +{ownedTiles.length - (compact ? 10 : 12)}
                         </span>
                       )}
                     </div>
@@ -430,7 +452,7 @@ export function PlayerHUD() {
             </button>
 
             {/* Floating Cash Delta Popups (+$200 / -$85) */}
-            <div className="pointer-events-none absolute -top-2 right-2 z-30 flex flex-col items-end">
+            <div className="pointer-events-none absolute -top-2 right-2 z-40 flex flex-col items-end">
               <AnimatePresence>
                 {popups.map((pop) => {
                   const isBig = Math.abs(pop.delta) >= 150
@@ -465,7 +487,7 @@ export function PlayerHUD() {
                   animate={{ opacity: 1, x: 0, scale: 1.05, rotate: [0, -3, 3, 0] }}
                   exit={{ opacity: 0, x: 10, scale: 0.8 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 20 }}
-                  className="pointer-events-none absolute top-1/2 left-full z-30 ml-3 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border-[3px] border-slate-900 bg-gradient-to-br from-amber-100 via-white to-sky-50 px-4 py-2 font-display text-slate-900 shadow-2xl ring-2 ring-amber-300/80"
+                  className="pointer-events-none absolute top-1/2 left-full z-40 ml-3 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border-[3px] border-slate-900 bg-gradient-to-br from-amber-100 via-white to-sky-50 px-4 py-2 font-display text-slate-900 shadow-2xl ring-2 ring-amber-300/80"
                 >
                   <span className="absolute top-1/2 -left-2 h-3.5 w-3.5 -translate-y-1/2 rotate-45 border-b-[3px] border-l-[3px] border-slate-900 bg-amber-100" />
                   <span className="relative z-10 text-3xl leading-none">{emote.text}</span>

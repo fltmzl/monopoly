@@ -20,16 +20,18 @@ import {
   BOARD_SIZE,
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  COLOR_GROUP_LABELS,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
   getPickpocketAmount,
   getPickpocketCandidates,
   getTileById,
   isOwnableTile,
+  matchesTileSearchQuery,
 } from '../engine'
 import type { ColorGroup, HiddenTrapKind, Tile } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
-import { GameButton, GameModal, GamePanel } from './components'
+import { GameButton, GameModal, GamePanel, ModalSearchInput } from './components'
 
 function getTileColor(tile: Tile): string {
   if (tile.group) return COLOR_GROUP_HEX[tile.group]
@@ -53,6 +55,7 @@ export function CardTargetModal() {
   const [selectedTrapKind, setSelectedTrapKind] = useState<HiddenTrapKind>('cash_bomb')
   const [selectedRollParity, setSelectedRollParity] = useState<'odd' | 'even'>('odd')
   const [minimized, setMinimized] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
 
   const pendingRent = game.pendingRent
   const rentPlayer = pendingRent
@@ -229,6 +232,7 @@ export function CardTargetModal() {
 
   useEffect(() => {
     setMinimized(false)
+    setSearchQuery('')
   }, [game.phase, pendingRent?.tileId, pendingCard?.kind, pendingCard?.cardTitle])
 
   if (showRentDecision && pendingRent && rentPlayer) {
@@ -465,11 +469,16 @@ export function CardTargetModal() {
               variant="slate"
               size="sm"
               disabled={isAnimating}
+              title={
+                pendingCard.sourceSkillId
+                  ? 'Batalkan skill tanpa terkena cooldown'
+                  : 'Lewati aksi kartu'
+              }
               onClick={() =>
                 void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
               }
             >
-              LEWATI
+              {pendingCard.sourceSkillId ? 'BATALKAN SKILL' : 'LEWATI'}
             </GameButton>
             <GameButton
               variant="gold"
@@ -541,9 +550,41 @@ export function CardTargetModal() {
           </button>
         </div>
 
+        {(pendingCard.kind === 'forced_takeover' ||
+          pendingCard.kind === 'swap_property' ||
+          pendingCard.kind === 'free_upgrade' ||
+          pendingCard.kind === 'force_mortgage' ||
+          pendingCard.kind === 'demolish_house' ||
+          pendingCard.kind === 'embargo_group' ||
+          pendingCard.kind === 'charter_flight' ||
+          pendingCard.kind === 'place_trap') && (
+          <ModalSearchInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={
+              pendingCard.kind === 'embargo_group'
+                ? 'Cari negara, komplek warna, atau pemilik...'
+                : 'Cari nama properti, komplek/negara, atau pemilik...'
+            }
+            className="mb-3"
+          />
+        )}
+
         {pendingCard.kind === 'forced_takeover' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {oppNonHotelTiles.map((tile) => {
+            {(() => {
+              const filtered = oppNonHotelTiles.filter((tile) => {
+                const owner = game.players.find((p) => p.id === game.owners[tile.id])
+                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+              })
+              if (filtered.length === 0) {
+                return (
+                  <div className="py-4 text-center text-xs font-semibold text-slate-400">
+                    Tidak ada properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                )
+              }
+              return filtered.map((tile) => {
               const owner = game.players.find((p) => p.id === game.owners[tile.id])
               const houses = game.houses[tile.id] ?? 0
               const selected = selectedTargetTileId === tile.id
@@ -585,7 +626,8 @@ export function CardTargetModal() {
                   </span>
                 </button>
               )
-            })}
+            })
+            })()}
           </div>
         )}
 
@@ -596,7 +638,9 @@ export function CardTargetModal() {
                 Propertimu
               </div>
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                {myNonHotelTiles.map((tile) => {
+                {myNonHotelTiles
+                  .filter((tile) => matchesTileSearchQuery(tile, searchQuery))
+                  .map((tile) => {
                   const selected = selectedSourceTileId === tile.id
                   return (
                     <button
@@ -625,7 +669,12 @@ export function CardTargetModal() {
                 Properti Lawan
               </div>
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                {oppNonHotelTiles.map((tile) => {
+                {oppNonHotelTiles
+                  .filter((tile) => {
+                    const owner = game.players.find((p) => p.id === game.owners[tile.id])
+                    return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                  })
+                  .map((tile) => {
                   const owner = game.players.find((p) => p.id === game.owners[tile.id])
                   const selected = selectedTargetTileId === tile.id
                   return (
@@ -659,7 +708,18 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'free_upgrade' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {myUpgradeableTiles.map((tile) => {
+            {(() => {
+              const filtered = myUpgradeableTiles.filter((tile) =>
+                matchesTileSearchQuery(tile, searchQuery),
+              )
+              if (filtered.length === 0) {
+                return (
+                  <div className="py-4 text-center text-xs font-semibold text-slate-400">
+                    Tidak ada komplek/properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                )
+              }
+              return filtered.map((tile) => {
               const houses = game.houses[tile.id] ?? 0
               const nextLabel = houses + 1 >= 5 ? 'Hotel' : `${houses + 1} Rumah`
               const selected = selectedTargetTileId === tile.id
@@ -686,7 +746,8 @@ export function CardTargetModal() {
                   </span>
                 </button>
               )
-            })}
+            })
+            })()}
           </div>
         )}
 
@@ -724,7 +785,12 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'force_mortgage' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {oppMortgageableTiles.map((tile) => {
+            {oppMortgageableTiles
+              .filter((tile) => {
+                const owner = game.players.find((p) => p.id === game.owners[tile.id])
+                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+              })
+              .map((tile) => {
               const owner = game.players.find((p) => p.id === game.owners[tile.id])
               const selected = selectedTargetTileId === tile.id
               return (
@@ -761,7 +827,12 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'demolish_house' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {oppDemolishableTiles.map((tile) => {
+            {oppDemolishableTiles
+              .filter((tile) => {
+                const owner = game.players.find((p) => p.id === game.owners[tile.id])
+                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+              })
+              .map((tile) => {
               const owner = game.players.find((p) => p.id === game.owners[tile.id])
               const lvl = game.houses[tile.id] ?? 0
               const selected = selectedTargetTileId === tile.id
@@ -802,7 +873,25 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'embargo_group' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {oppEmbargoGroups.map((item) => {
+            {(() => {
+              const q = searchQuery.trim().toLowerCase()
+              const filtered = oppEmbargoGroups.filter((item) => {
+                if (!q) return true
+                const groupTilesText = BOARD_TILES.filter((t) => t.group === item.group)
+                  .map((t) => `${t.name} ${t.shortName}`)
+                  .join(' ')
+                const haystack =
+                  `${item.group} ${COLOR_GROUP_LABELS[item.group]} ${item.ownerNames.join(' ')} ${groupTilesText}`.toLowerCase()
+                return haystack.includes(q)
+              })
+              if (filtered.length === 0) {
+                return (
+                  <div className="py-4 text-center text-xs font-semibold text-slate-400">
+                    Tidak ada komplek/negara yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                )
+              }
+              return filtered.map((item) => {
               const selected = selectedTargetGroup === item.group
               return (
                 <button
@@ -820,7 +909,7 @@ export function CardTargetModal() {
                       className="h-4 w-4 shrink-0 rounded border border-white/60"
                       style={{ backgroundColor: COLOR_GROUP_HEX[item.group] }}
                     />
-                    <span className="uppercase">{item.group}</span>
+                    <span>{COLOR_GROUP_LABELS[item.group]}</span>
                     {item.totalHouses > 0 && (
                       <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] text-amber-200">
                         {item.totalHouses} Bangunan
@@ -830,7 +919,8 @@ export function CardTargetModal() {
                   <span className="text-[11px] text-slate-300">{item.ownerNames.join(', ')}</span>
                 </button>
               )
-            })}
+            })
+            })()}
           </div>
         )}
 
@@ -868,7 +958,13 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'charter_flight' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {charterFlightTiles.map((tile) => {
+            {charterFlightTiles
+              .filter((tile) => {
+                const ownerId = game.owners[tile.id]
+                const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
+                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+              })
+              .map((tile) => {
               const ownerId = game.owners[tile.id]
               const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
               const selected = selectedTargetTileId === tile.id
@@ -999,7 +1095,13 @@ export function CardTargetModal() {
             </div>
 
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-              {placeTrapTiles.map((tile) => {
+              {placeTrapTiles
+                .filter((tile) => {
+                  const ownerId = game.owners[tile.id]
+                  const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
+                  return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                })
+                .map((tile) => {
                 const ownerId = game.owners[tile.id]
                 const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
                 const selected = selectedTargetTileId === tile.id
@@ -1196,11 +1298,16 @@ export function CardTargetModal() {
             variant="slate"
             size="md"
             disabled={isAnimating}
+            title={
+              pendingCard.sourceSkillId
+                ? 'Batalkan skill tanpa terkena cooldown'
+                : 'Lewati aksi kartu'
+            }
             onClick={() =>
               void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
             }
           >
-            LEWATI
+            {pendingCard.sourceSkillId ? 'BATALKAN SKILL' : 'LEWATI'}
           </GameButton>
           <GameButton
             variant="gold"

@@ -861,6 +861,7 @@ interface GameStoreState {
 
   // Multiplayer Online (Colyseus)
   onlineConnecting: boolean
+  onlinePendingAction: boolean
   onlineError: string | null
   onlineRoomId: string | null
   onlineRoomStatus: 'waiting' | 'playing' | null
@@ -960,6 +961,15 @@ let incomingQueuePromise: Promise<void> = Promise.resolve()
 let lastSyncedActionSeq = 0
 let stateSyncRevision = 0
 let handoffRequestNonce = 0
+let localDispatchInFlight = false
+let onlinePendingTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearOnlinePendingTimer() {
+  if (onlinePendingTimer) {
+    clearTimeout(onlinePendingTimer)
+    onlinePendingTimer = null
+  }
+}
 
 function syncDrawnCardPopupFromState(
   state: GameState | null,
@@ -998,8 +1008,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const isStale = () => get().sessionToken !== activeToken || stateSyncRevision !== startSyncRevision
     const abortIfStale = (): boolean => {
       if (!isStale()) return false
-      if (get().sessionToken === activeToken && get().isAnimating) {
-        set({ isAnimating: false, isRollingDice: false })
+      clearOnlinePendingTimer()
+      if (get().sessionToken === activeToken && (get().isAnimating || get().onlinePendingAction)) {
+        set({ isAnimating: false, isRollingDice: false, onlinePendingAction: false })
       }
       return true
     }
@@ -1347,6 +1358,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeTokenMove: null,
       isAnimating: false,
       isRollingDice: false,
+      onlinePendingAction: false,
       onlineTradeComposingPlayerId: null,
       tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
       amnestyModalOpen: canKeepAmnestyModalOpen ? curr.amnestyModalOpen : false,
@@ -1490,6 +1502,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (applyGameImmediately) {
         lastSyncedActionSeq = Math.max(lastSyncedActionSeq, incomingSeq)
         stateSyncRevision += 1
+        clearOnlinePendingTimer()
       }
 
       set((curr) => {
@@ -1556,6 +1569,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           ...baseMeta,
           isAnimating: false,
           isRollingDice: false,
+          onlinePendingAction: false,
           activeDiceSim: null,
           activeTokenMove: null,
           pathTrailTileIds: [],
@@ -1575,11 +1589,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
           if (incomingSeq < lastSyncedActionSeq) return
           lastSyncedActionSeq = Math.max(lastSyncedActionSeq, incomingSeq)
+          clearOnlinePendingTimer()
           set((curr) => ({
             game: normalizedLater,
             visualPositions: buildVisualPositions(normalizedLater),
             displayDice: normalizedLater.lastDice ?? curr.displayDice,
             drawnCardPopup: syncDrawnCardPopupFromState(normalizedLater),
+            onlinePendingAction: false,
           }))
         })
       }
@@ -1589,10 +1605,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
       clearSavedReconnectInfo(room.reconnectionToken)
       clearHandedOffRoomInfo()
+      clearOnlinePendingTimer()
       stateSyncRevision += 1
       set({
         isAnimating: false,
         isRollingDice: false,
+        onlinePendingAction: false,
         handoffModalOpen: false,
         handoffTokenInfo: null,
         onlinePausedByHost: true,
@@ -1624,6 +1642,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       saveHandedOffRoomInfo(notice)
       clearSavedReconnectInfo(room.reconnectionToken)
+      clearOnlinePendingTimer()
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       void leaveActiveRoomSafely()
@@ -1631,6 +1650,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         screen: 'lobby',
         playMode: 'local',
         onlineConnecting: false,
+        onlinePendingAction: false,
         onlineError: null,
         onlineRoomId: null,
         onlineRoomStatus: null,
@@ -1661,6 +1681,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      clearOnlinePendingTimer()
       if (get().onlineTradeComposingPlayerId !== null) {
         set({ onlineTradeComposingPlayerId: null })
       }
@@ -1673,6 +1694,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           return
         }
         if (payload.seq <= lastSyncedActionSeq) {
+          if (get().onlinePendingAction) {
+            set({ onlinePendingAction: false })
+          }
           return
         }
         lastSyncedActionSeq = payload.seq
@@ -1763,6 +1787,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (get().sessionPausedNotice) {
         return
       }
+      clearOnlinePendingTimer()
       if (code === 4000) {
         clearSavedReconnectInfo(room.reconnectionToken)
         stateSyncRevision += 1
@@ -1770,6 +1795,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           screen: 'lobby',
           playMode: 'local',
           onlineConnecting: false,
+          onlinePendingAction: false,
           onlineRoomId: null,
           onlineRoomStatus: null,
           onlineHostSessionId: null,
@@ -1799,6 +1825,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         set({
           isAnimating: false,
           isRollingDice: false,
+          onlinePendingAction: false,
           onlineError: 'Koneksi ke server terputus. Mencoba menyambung ulang...',
         })
         if (saved && get().playMode === 'online') {
@@ -1849,6 +1876,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     sessionToken: 1,
 
     onlineConnecting: false,
+    onlinePendingAction: false,
     onlineError: null,
     onlineRoomId: null,
     onlineRoomStatus: null,
@@ -1879,6 +1907,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
       clearHandedOffRoomInfo()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       const nextGame = createInitialGameState(setups, { config })
@@ -1888,6 +1918,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set((state) => ({
         screen: 'playing',
         playMode: 'local',
+        onlinePendingAction: false,
         onlineRoomId: null,
         onlineRoomStatus: null,
         onlineHostSessionId: null,
@@ -1932,11 +1963,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     returnToLobby: () => {
       void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       set((state) => ({
         screen: 'lobby',
         playMode: 'local',
+        onlinePendingAction: false,
         onlineRoomId: null,
         onlineRoomStatus: null,
         onlineHostSessionId: null,
@@ -1966,16 +2000,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     dispatchAction: async (action, options) => {
       const state = get()
-      if (state.isAnimating) return
+      if (state.isAnimating || state.onlinePendingAction || localDispatchInFlight) return
 
       if (state.playMode === 'online') {
-        if (state.onlinePausedByHost) return
-        if (activeRoomInstance) {
-          activeRoomInstance.send('game_action', {
-            action,
-            rollPower: options?.rollPower,
-          })
-        }
+        if (state.onlinePausedByHost || !activeRoomInstance) return
+        const sentToken = state.sessionToken
+        clearOnlinePendingTimer()
+        set({ onlinePendingAction: true })
+        onlinePendingTimer = setTimeout(() => {
+          onlinePendingTimer = null
+          if (get().sessionToken === sentToken && get().onlinePendingAction && !get().isAnimating) {
+            set({ onlinePendingAction: false })
+          }
+        }, 2500)
+        activeRoomInstance.send('game_action', {
+          action,
+          rollPower: options?.rollPower,
+          expectedSeq: lastSyncedActionSeq,
+        })
         return
       }
 
@@ -1983,21 +2025,29 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const result = gameReducer(prevGame, action)
       if (result.state === prevGame && result.events.length === 0) return
 
-      await animateOutcome(
-        prevGame,
-        result.state,
-        result.events,
-        state.sessionToken,
-        options?.rollPower,
-      )
+      localDispatchInFlight = true
+      try {
+        await animateOutcome(
+          prevGame,
+          result.state,
+          result.events,
+          state.sessionToken,
+          options?.rollPower,
+        )
+      } finally {
+        localDispatchInFlight = false
+      }
     },
 
     createAndJoinOnlineRoom: async (options) => {
       await leaveActiveRoomSafely()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
         onlineConnecting: true,
+        onlinePendingAction: false,
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
@@ -2031,10 +2081,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     joinOnlineRoomByCode: async (roomCode, options) => {
       await leaveActiveRoomSafely()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
         onlineConnecting: true,
+        onlinePendingAction: false,
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
@@ -2067,10 +2120,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     attemptReconnectOnline: async (tokenOrInfo) => {
       await leaveActiveRoomSafely()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
         onlineConnecting: true,
+        onlinePendingAction: false,
         onlineError: null,
         isAnimating: false,
         isRollingDice: false,
@@ -2103,12 +2159,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       await leaveActiveRoomSafely()
       clearSavedReconnectInfo()
       clearHandedOffRoomInfo()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       set((s) => ({
         screen: 'lobby',
         playMode: 'local',
         onlineConnecting: false,
+        onlinePendingAction: false,
         onlineRoomId: null,
         onlineRoomStatus: null,
         onlineHostSessionId: null,
@@ -2215,10 +2274,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     createResumedOnlineRoom: async (saveId, profile) => {
       await leaveActiveRoomSafely()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
         onlineConnecting: true,
+        onlinePendingAction: false,
         onlineError: null,
         sessionPausedNotice: null,
         isAnimating: false,

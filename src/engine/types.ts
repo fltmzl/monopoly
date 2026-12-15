@@ -222,6 +222,7 @@ export interface PendingCardAction {
   kind: CardTargetKind
   playerId: string
   cardTitle: string
+  sourceSkillId?: ActiveSkillId
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
   diceTotal?: number
   allowDoubleRollAgain?: boolean

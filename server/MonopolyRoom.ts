@@ -83,6 +83,7 @@ export class MonopolyRoom extends Room {
   private handoffTokens = new Map<string, { playerId: string; expiresAt: number }>()
   private originalSavedResumeKeys = new Map<string, string | null>()
   private botTakeoverTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private lastRollClientAt = new Map<string, number>()
 
   // Session persistence & resume state
   private saveId: string | null = null
@@ -104,6 +105,12 @@ export class MonopolyRoom extends Room {
       const saved = defaultSaveStore.loadSave(options.resumeSaveId)
       if (!saved) {
         throw new Error('Sesi tersimpan tidak ditemukan atau rusak.')
+      }
+      const liveMeta = MonopolyRoom.getActiveRoomMeta(saved.saveId)
+      if (liveMeta && !liveMeta.activePaused && liveMeta.hasConnectedClient) {
+        throw new Error(
+          `Sesi ini sedang aktif di room ${liveMeta.roomId}. Gabung menggunakan kode room tersebut!`,
+        )
       }
       this.initFromSavedSession(saved)
       this.registerMessageHandlers()
@@ -135,6 +142,31 @@ export class MonopolyRoom extends Room {
     })
 
     this.registerMessageHandlers()
+  }
+
+  static getActiveRoomMeta(saveId: string): {
+    activeRoomId: string
+    activeStatus: 'waiting' | 'playing'
+    activePaused: boolean
+    hasConnectedClient: boolean
+    roomId: string
+  } | null {
+    const room = MonopolyRoom.activeRoomsBySaveId.get(saveId)
+    if (!room || room.supersededByResumedRoom) return null
+    return {
+      roomId: room.roomId,
+      activeRoomId: room.roomId,
+      activeStatus: room.status,
+      activePaused: room.pausedByHost,
+      hasConnectedClient: room.hasConnectedClient(),
+    }
+  }
+
+  private hasConnectedClient(): boolean {
+    return (
+      this.seats.some((s) => s.connected) ||
+      this.pendingClaimants.some((c) => c.connected)
+    )
   }
 
   private registerSaveOwnership(saveId: string) {
@@ -651,7 +683,7 @@ export class MonopolyRoom extends Room {
       this.broadcast('trade_composing', { playerId: this.tradeComposingPlayerId })
     })
 
-    this.onMessage<{ action: GameAction; rollPower?: number }>(
+    this.onMessage<{ action: GameAction; rollPower?: number; expectedSeq?: number }>(
       'game_action',
       (client, payload) => {
         if (this.status !== 'playing' || this.pausedByHost || !this.gameState || !payload?.action) {
@@ -662,6 +694,19 @@ export class MonopolyRoom extends Room {
 
         // Enforce authoritative player identity (client cannot impersonate another seat)
         const action: GameAction = { ...payload.action, playerId: seat.playerId }
+
+        if (action.type === 'ROLL_DICE') {
+          if (typeof payload.expectedSeq === 'number' && payload.expectedSeq !== this.actionSeq) {
+            return
+          }
+          const now = Date.now()
+          const lastRollAt = this.lastRollClientAt.get(client.sessionId) ?? 0
+          if (now - lastRollAt < 1100) {
+            return
+          }
+          this.lastRollClientAt.set(client.sessionId, now)
+        }
+
         this.applyAuthoritativeAction(action, payload.rollPower)
       },
     )
@@ -1199,6 +1244,7 @@ export class MonopolyRoom extends Room {
     this.stopAllTimers()
     this.handoffTokens.clear()
     this.seatAuthorizedKeys.clear()
+    this.lastRollClientAt.clear()
     if (this.saveId && MonopolyRoom.activeRoomsBySaveId.get(this.saveId) === this) {
       MonopolyRoom.activeRoomsBySaveId.delete(this.saveId)
     }

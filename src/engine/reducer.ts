@@ -1390,6 +1390,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
           kind: 'precision_roll',
           playerId: currentPlayer.id,
           cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+          sourceSkillId: skillDef.id,
           nextPhaseAfter: 'awaiting_roll',
         },
         logs: appendLog(
@@ -1479,6 +1480,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
           kind: 'pickpocket',
           playerId: currentPlayer.id,
           cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+          sourceSkillId: skillDef.id,
           nextPhaseAfter: 'awaiting_roll',
         },
         logs: appendLog(
@@ -1509,6 +1511,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
           kind: 'place_trap',
           playerId: currentPlayer.id,
           cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+          sourceSkillId: skillDef.id,
           nextPhaseAfter: 'awaiting_roll',
         },
         logs: appendLog(
@@ -1538,6 +1541,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
           kind: 'embargo_group',
           playerId: currentPlayer.id,
           cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+          sourceSkillId: skillDef.id,
           nextPhaseAfter: 'awaiting_roll',
         },
         logs: appendLog(
@@ -1565,6 +1569,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
         kind: 'free_upgrade',
         playerId: currentPlayer.id,
         cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+        sourceSkillId: skillDef.id,
         nextPhaseAfter: 'awaiting_roll',
         requireFullGroupEven: true,
       },
@@ -6245,12 +6250,24 @@ function handleSkipCardAction(state: GameState, currentPlayer: Player): ReducerR
   ) {
     return { state, events: [] }
   }
+  const isCancellingSkill = Boolean(cardAct.sourceSkillId)
+  const players = isCancellingSkill
+    ? state.players.map((p) =>
+        p.id === currentPlayer.id ? { ...p, activeSkillCooldown: 0 } : p,
+      )
+    : state.players
   return {
     state: {
       ...state,
+      players,
       pendingCardAction: null,
       phase: cardAct.nextPhaseAfter,
-      logs: appendLog(state.logs, `${currentPlayer.name} melewati aksi ${cardAct.cardTitle}.`),
+      logs: appendLog(
+        state.logs,
+        isCancellingSkill
+          ? `${currentPlayer.name} membatalkan penggunaan ${cardAct.cardTitle}.`
+          : `${currentPlayer.name} melewati aksi ${cardAct.cardTitle}.`,
+      ),
     },
     events: [],
   }

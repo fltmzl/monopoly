@@ -98,7 +98,19 @@ const gameServer = new Server({
     })
 
     app.get('/saves', (_req: unknown, res: { json: (body: unknown) => void }) => {
-      res.json({ saves: defaultSaveStore.listSaves() })
+      const saves = defaultSaveStore.listSaves().map((save) => {
+        const meta = MonopolyRoom.getActiveRoomMeta(save.saveId)
+        if (!meta || (!meta.hasConnectedClient && !meta.activePaused)) {
+          return save
+        }
+        return {
+          ...save,
+          activeRoomId: meta.activeRoomId,
+          activeStatus: meta.activeStatus,
+          activePaused: meta.activePaused,
+        }
+      })
+      res.json({ saves })
     })
 
     app.get(

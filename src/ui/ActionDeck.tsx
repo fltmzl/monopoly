@@ -79,19 +79,22 @@ function useSpacebarBlocked(disabled: boolean): boolean {
 function ChargeRollButton({
   label,
   disabled,
+  disableSpaceShortcut = false,
   onRoll,
 }: {
   label: string
   disabled: boolean
+  disableSpaceShortcut?: boolean
   onRoll: (power: number) => void
 }) {
-  const spaceBlocked = useSpacebarBlocked(disabled)
+  const spaceBlocked = useSpacebarBlocked(disabled || disableSpaceShortcut)
 
   const [isCharging, setIsCharging] = useState(false)
   const [charge, setCharge] = useState(0)
   const startTimeRef = useRef<number>(0)
   const chargeRef = useRef<number>(0)
   const chargingRef = useRef<boolean>(false)
+  const rollSubmittedRef = useRef<boolean>(false)
   const chargeSourceRef = useRef<'pointer' | 'keyboard' | null>(null)
   const rafRef = useRef<number | null>(null)
 
@@ -104,7 +107,7 @@ function ChargeRollButton({
 
   const startCharge = useCallback(
     (source: 'pointer' | 'keyboard') => {
-      if (disabled || chargingRef.current) return
+      if (disabled || chargingRef.current || rollSubmittedRef.current) return
       chargeSourceRef.current = source
       startTimeRef.current = performance.now()
       chargeRef.current = 0.15
@@ -135,8 +138,16 @@ function ChargeRollButton({
     const power = elapsed < 140 ? 0.34 : Math.max(0.25, Math.min(1, chargeRef.current))
     chargeRef.current = 0
     setCharge(0)
+    if (disabled || rollSubmittedRef.current) return
+    rollSubmittedRef.current = true
     onRoll(power)
-  }, [onRoll, stopRaf])
+  }, [disabled, onRoll, stopRaf])
+
+  useEffect(() => {
+    if (!disabled) {
+      rollSubmittedRef.current = false
+    }
+  }, [disabled])
 
   useEffect(() => {
     if (spaceBlocked) {
@@ -246,9 +257,14 @@ function ChargeRollButton({
           startCharge('pointer')
         }}
         onKeyDown={(e) => {
-          if (disabled) return
+          if (e.code === 'Space' || e.key === ' ') {
+            e.preventDefault()
+            return
+          }
+          if (disabled || rollSubmittedRef.current) return
           if (e.key === 'Enter') {
             e.preventDefault()
+            rollSubmittedRef.current = true
             onRoll(0.45)
           }
         }}
@@ -283,8 +299,14 @@ function ChargeRollButton({
         </span>
         {!disabled && !isCharging && (
           <span className="relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75">
-            <span className="md:hidden">TEKAN &amp; TAHAN UNTUK POWER</span>
-            <span className="hidden md:inline">TAHAN KLIK / [SPASI] UNTUK POWER</span>
+            {disableSpaceShortcut ? (
+              <span>KLIK &amp; TAHAN MANUAL UNTUK LEMPAR LAGI</span>
+            ) : (
+              <>
+                <span className="md:hidden">TEKAN &amp; TAHAN UNTUK POWER</span>
+                <span className="hidden md:inline">TAHAN KLIK / [SPASI] UNTUK POWER</span>
+              </>
+            )}
           </span>
         )}
       </motion.button>
@@ -332,7 +354,9 @@ const CAMERA_MODE_BUTTONS: {
 export function TopControls() {
   const [copiedRoom, setCopiedRoom] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [confirmPause, setConfirmPause] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
+  const playerCount = useGameStore((s) => s.game.players.length)
   const freeParkingJackpot = useGameStore((s) => s.game?.config?.freeParkingJackpot ?? true)
   const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
   const playMode = useGameStore((s) => s.playMode)
@@ -355,6 +379,12 @@ export function TopControls() {
   const isOnlineHost = Boolean(
     playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
   )
+
+  useEffect(() => {
+    if (!confirmPause) return
+    const timer = setTimeout(() => setConfirmPause(false), 4000)
+    return () => clearTimeout(timer)
+  }, [confirmPause])
 
   const handleCopyCode = () => {
     if (!onlineRoomId) return
@@ -506,15 +536,21 @@ export function TopControls() {
 
                   {isOnlineHost && (
                     <GamePillButton
-                      tone="amber"
+                      tone={confirmPause ? 'rose' : 'amber'}
+                      active={confirmPause}
                       onClick={() => {
+                        if (!confirmPause) {
+                          setConfirmPause(true)
+                          return
+                        }
+                        setConfirmPause(false)
                         setMobileMenuOpen(false)
                         pauseAndSaveOnlineGame()
                       }}
                       className="w-full justify-center py-1.5"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      <span>Simpan &amp; Jeda Sesi</span>
+                      <span>{confirmPause ? 'Klik Lagi: JEDA & SIMPAN!' : 'Simpan & Jeda Sesi'}</span>
                     </GamePillButton>
                   )}
 
@@ -541,7 +577,11 @@ export function TopControls() {
       </div>
 
       {/* Desktop Full Top Controls (md+) */}
-      <div className="pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 md:flex">
+      <div
+        className={`pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 md:flex ${
+          playerCount > 4 ? 'md:max-w-[calc(100vw-432px)]' : 'md:max-w-[calc(100vw-270px)]'
+        }`}
+      >
         {playMode === 'online' && onlineRoomId && (
           <GamePillButton
             tone="emerald"
@@ -655,13 +695,25 @@ export function TopControls() {
 
         {isOnlineHost && (
           <GamePillButton
-            tone="amber"
-            title="Simpan progres ke server dan jeda sesi untuk dilanjutkan lain hari"
-            onClick={pauseAndSaveOnlineGame}
+            tone={confirmPause ? 'rose' : 'amber'}
+            active={confirmPause}
+            title={
+              confirmPause
+                ? 'Klik sekali lagi untuk menjeda & menyimpan sesi permainan'
+                : 'Simpan progres ke server dan jeda sesi untuk dilanjutkan lain hari'
+            }
+            onClick={() => {
+              if (!confirmPause) {
+                setConfirmPause(true)
+                return
+              }
+              setConfirmPause(false)
+              pauseAndSaveOnlineGame()
+            }}
             className="px-2.5"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>SIMPAN &amp; JEDA</span>
+            <span>{confirmPause ? 'KONFIRMASI JEDA?' : 'SIMPAN & JEDA'}</span>
           </GamePillButton>
         )}
 
@@ -691,15 +743,34 @@ export function ActionDeck() {
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const isAnimating = useGameStore((s) => s.isAnimating)
+  const onlinePendingAction = useGameStore((s) => s.onlinePendingAction)
+  const isBusy = isAnimating || onlinePendingAction
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
+  const [doubleSettleLocked, setDoubleSettleLocked] = useState(false)
+
+  useEffect(() => {
+    if (
+      isBusy ||
+      !isHumanTurn ||
+      game.phase !== 'awaiting_roll' ||
+      game.doublesCount <= 0 ||
+      currentPlayer?.inJail
+    ) {
+      setDoubleSettleLocked(false)
+      return
+    }
+    setDoubleSettleLocked(true)
+    const timer = setTimeout(() => setDoubleSettleLocked(false), 650)
+    return () => clearTimeout(timer)
+  }, [isBusy, isHumanTurn, game.phase, game.doublesCount, game.turnNumber, currentPlayer?.inJail])
   const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
   const endTurnSpaceBlocked = useSpacebarBlocked(
-    isAnimating || !isHumanTurn || game.phase !== 'awaiting_end_turn' || !currentPlayer,
+    isBusy || !isHumanTurn || game.phase !== 'awaiting_end_turn' || !currentPlayer,
   )
 
   useEffect(() => {
@@ -876,8 +947,8 @@ export function ActionDeck() {
       </GamePanel>
     ) : game.phase === 'determining_order' ? (
       <ChargeRollButton
-        disabled={isAnimating}
-        label={isAnimating ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
+        disabled={isBusy}
+        label={isBusy ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
         onRoll={(rollPower) =>
           void dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id }, { rollPower })
         }
@@ -888,7 +959,7 @@ export function ActionDeck() {
           <GameButton
             size="md"
             variant="slate"
-            disabled={isAnimating}
+            disabled={isBusy}
             onClick={() => setTradeModalOpen(true)}
             className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
           >
@@ -900,7 +971,7 @@ export function ActionDeck() {
           <GameButton
             size="md"
             variant="green"
-            disabled={isAnimating}
+            disabled={isBusy}
             onClick={() => dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })}
             className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
           >
@@ -912,7 +983,7 @@ export function ActionDeck() {
           <GameButton
             size="md"
             variant="blue"
-            disabled={isAnimating || currentPlayer.cash < bailCost}
+            disabled={isBusy || currentPlayer.cash < bailCost}
             onClick={() => dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })}
             className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
           >
@@ -924,7 +995,7 @@ export function ActionDeck() {
           <GameButton
             size="md"
             variant={canUseActiveSkill ? 'gold' : 'slate'}
-            disabled={isAnimating || !canUseActiveSkill}
+            disabled={isBusy || !canUseActiveSkill}
             title={
               activeSkillNeedsFirstLap
                 ? `${activeSkillDef.name} — Terbuka setelah melewati petak MULAI (1 putaran papan)`
@@ -965,9 +1036,11 @@ export function ActionDeck() {
         )}
         <div className="min-w-[160px] flex-1 sm:flex-initial">
           <ChargeRollButton
-            disabled={isAnimating}
+            key={`roll-${game.turnNumber}-${game.doublesCount}`}
+            disabled={isBusy || doubleSettleLocked}
+            disableSpaceShortcut={game.doublesCount > 0 && !currentPlayer.inJail}
             label={
-              isAnimating
+              isBusy
                 ? 'MENGOCOK...'
                 : currentPlayer.inJail
                   ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
@@ -989,7 +1062,7 @@ export function ActionDeck() {
         <GameButton
           size="md"
           variant="slate"
-          disabled={isAnimating}
+          disabled={isBusy}
           onClick={() => setTradeModalOpen(true)}
           className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
         >
@@ -999,7 +1072,7 @@ export function ActionDeck() {
         <GameButton
           size="md"
           variant="green"
-          disabled={isAnimating}
+          disabled={isBusy}
           title="Akhiri giliran [Spasi]"
           onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
           className="min-h-[44px] flex-1 sm:flex-initial sm:px-6 sm:py-3 sm:text-base"
@@ -1021,7 +1094,7 @@ export function ActionDeck() {
       <GameButton
         size="md"
         variant="gold"
-        disabled={isAnimating}
+        disabled={isBusy}
         onClick={() => dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id })}
         className="min-h-[44px] w-full sm:w-auto sm:px-6 sm:py-3 sm:text-base"
       >

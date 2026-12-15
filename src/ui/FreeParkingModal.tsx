@@ -6,9 +6,17 @@ import {
   DEFAULT_GAME_CONFIG,
   calculateTileRent,
   isOwnableTile,
+  matchesTileSearchQuery,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
-import { GameBadge, GameButton, GameModal, GamePanel, GamePillButton } from './components'
+import {
+  GameBadge,
+  GameButton,
+  GameModal,
+  GamePanel,
+  GamePillButton,
+  ModalSearchInput,
+} from './components'
 
 type TileFilter = 'all' | 'buyable' | 'special'
 
@@ -21,6 +29,7 @@ export function FreeParkingModal() {
 
   const [mode, setMode] = useState<'choice' | 'teleport'>('choice')
   const [filter, setFilter] = useState<TileFilter>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [selectedTileId, setSelectedTileId] = useState<number>(0)
   const [minimized, setMinimized] = useState(false)
 
@@ -36,17 +45,21 @@ export function FreeParkingModal() {
     if (!show) {
       setMinimized(false)
       setMode('choice')
+      setSearchQuery('')
     }
   }, [show])
 
   const candidates = useMemo(() => {
     return BOARD_TILES.filter((t) => {
       if (t.id === 20) return false
-      if (filter === 'buyable') return isOwnableTile(t) && !game.owners[t.id]
-      if (filter === 'special') return !isOwnableTile(t)
-      return true
+      if (filter === 'buyable' && !(isOwnableTile(t) && !game.owners[t.id])) return false
+      if (filter === 'special' && isOwnableTile(t)) return false
+      const ownerName = game.owners[t.id]
+        ? game.players.find((p) => p.id === game.owners[t.id])?.name
+        : undefined
+      return matchesTileSearchQuery(t, searchQuery, ownerName)
     })
-  }, [filter, game.owners])
+  }, [filter, game.owners, game.players, searchQuery])
 
   const effectiveTargetId = candidates.some((t) => t.id === selectedTileId)
     ? selectedTileId
@@ -246,6 +259,12 @@ export function FreeParkingModal() {
                   ← Kembali
                 </GamePillButton>
               </div>
+
+              <ModalSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Cari petak, komplek/negara, atau pemilik..."
+              />
 
               {/* Tile Selector Grid */}
               <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">

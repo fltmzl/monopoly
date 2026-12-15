@@ -62,6 +62,9 @@ export interface SavedSessionSummary {
   createdAt: number
   updatedAt: number
   players: PublicSavedSeatBinding[]
+  activeRoomId?: string
+  activeStatus?: 'waiting' | 'playing'
+  activePaused?: boolean
 }
 
 export interface SavedSessionPayload {

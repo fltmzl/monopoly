@@ -746,21 +746,27 @@ export function LobbyModal() {
                               #{save.roomCodeOrigin}
                             </span>
                             <GameBadge tone="sky">Putaran #{save.turnNumber}</GameBadge>
-                            <GameBadge
-                              tone={
-                                save.pauseReason === 'manual_host'
-                                  ? 'emerald'
+                            {save.activeRoomId && !save.activePaused ? (
+                              <GameBadge tone="emerald">
+                                Sedang Aktif (#{save.activeRoomId})
+                              </GameBadge>
+                            ) : (
+                              <GameBadge
+                                tone={
+                                  save.pauseReason === 'manual_host'
+                                    ? 'emerald'
+                                    : save.pauseReason === 'all_disconnected'
+                                      ? 'amber'
+                                      : 'dark'
+                                }
+                              >
+                                {save.pauseReason === 'manual_host'
+                                  ? 'Dijeda Host'
                                   : save.pauseReason === 'all_disconnected'
-                                    ? 'amber'
-                                    : 'dark'
-                              }
-                            >
-                              {save.pauseReason === 'manual_host'
-                                ? 'Dijeda Host'
-                                : save.pauseReason === 'all_disconnected'
-                                  ? 'Auto-Jeda'
-                                  : 'Auto-Save'}
-                            </GameBadge>
+                                    ? 'Auto-Jeda'
+                                    : 'Auto-Save'}
+                              </GameBadge>
+                            )}
                           </div>
                           <div className="mt-0.5 text-[10px] font-semibold text-slate-400">
                             Terakhir: {new Date(save.updatedAt).toLocaleString('id-ID')}
@@ -768,21 +774,39 @@ export function LobbyModal() {
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <GameButton
-                            variant="gold"
-                            size="sm"
-                            disabled={onlineConnecting}
-                            onClick={() =>
-                              void createResumedOnlineRoom(save.saveId, {
-                                name: onlineName.trim() || 'Host',
-                                color: onlineColor,
-                                token: onlineToken,
-                              })
-                            }
-                          >
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            LANJUTKAN
-                          </GameButton>
+                          {save.activeRoomId && !save.activePaused ? (
+                            <GameButton
+                              variant="blue"
+                              size="sm"
+                              disabled={onlineConnecting}
+                              onClick={() =>
+                                void joinOnlineRoomByCode(save.activeRoomId!, {
+                                  name: onlineName.trim() || 'Pemain',
+                                  color: onlineColor,
+                                  token: onlineToken,
+                                })
+                              }
+                            >
+                              <Wifi className="h-3.5 w-3.5" />
+                              GABUNG ROOM
+                            </GameButton>
+                          ) : (
+                            <GameButton
+                              variant="gold"
+                              size="sm"
+                              disabled={onlineConnecting}
+                              onClick={() =>
+                                void createResumedOnlineRoom(save.saveId, {
+                                  name: onlineName.trim() || 'Host',
+                                  color: onlineColor,
+                                  token: onlineToken,
+                                })
+                              }
+                            >
+                              <Play className="h-3.5 w-3.5 fill-current" />
+                              LANJUTKAN
+                            </GameButton>
+                          )}
                           <button
                             type="button"
                             title="Download backup JSON"

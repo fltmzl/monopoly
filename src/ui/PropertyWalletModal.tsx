@@ -24,6 +24,7 @@ import {
   getActiveSkill,
   getPassiveSkill,
   getTileById,
+  matchesTileSearchQuery,
 } from '../engine'
 import type { ColorGroup, HeldDeckCard, HiddenTrapKind, Tile } from '../engine'
 import { canViewPlayerHiddenTraps, useGameStore } from '../store/gameStore'
@@ -34,6 +35,7 @@ import {
   GameButton,
   GameModal,
   GamePanel,
+  ModalSearchInput,
   PropertyManageButtons,
   TokenIcon,
 } from './components'
@@ -56,6 +58,7 @@ function resolveHeldCardTitles(held: HeldDeckCard[] | undefined): string[] {
 
 export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
   const players = useGameStore((s) => s.game.players)
@@ -93,6 +96,7 @@ export function PropertyWalletModal() {
 
   const closeModal = () => {
     setInspectTile(null)
+    setSearchQuery('')
     setWalletPlayerId(null)
   }
 
@@ -437,6 +441,14 @@ export function PropertyWalletModal() {
 
             {/* Owned Cards Grid */}
             <div className="mt-4 max-h-[55vh] overflow-y-auto pr-1">
+              {ownedTiles.length > 0 && (
+                <ModalSearchInput
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder="Cari properti atau komplek/negara..."
+                  className="mb-3"
+                />
+              )}
               {ownedTiles.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/20 bg-slate-950/35 py-10 text-center">
                   <Wallet className="h-9 w-9 text-slate-500" />
@@ -447,9 +459,20 @@ export function PropertyWalletModal() {
                     Beli negara, tempat ikonik, atau bandara saat mendarat!
                   </p>
                 </div>
-              ) : (
+              ) : (() => {
+                const filteredOwned = ownedTiles.filter((tile) =>
+                  matchesTileSearchQuery(tile, searchQuery),
+                )
+                if (filteredOwned.length === 0) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-white/20 bg-slate-950/35 py-8 text-center text-xs font-semibold text-slate-400">
+                      Tidak ada properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+                    </div>
+                  )
+                }
+                return (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  {ownedTiles.map((tile) => {
+                  {filteredOwned.map((tile) => {
                     const color = tile.group
                       ? COLOR_GROUP_HEX[tile.group]
                       : tile.type === 'railroad'
@@ -552,7 +575,8 @@ export function PropertyWalletModal() {
                     )
                   })}
                 </div>
-              )}
+                )
+              })()}
             </div>
           </GamePanel>
         )}
