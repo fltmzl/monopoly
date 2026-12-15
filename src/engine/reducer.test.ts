@@ -6,15 +6,20 @@ import {
   GO_SALARY,
   PASSIVE_SKILLS,
   PLAYER_COLORS,
+  RENT_PHASE_BASE_TURNS,
   STARTING_CASH,
   calculateTileRent,
   canMortgageProperty,
   canSellHouse,
   createInitialGameState,
   decideBotAction,
+  formatRentMultiplier,
   gameReducer,
   getPickpocketCandidates,
   getPickpocketTargets,
+  getRentPhaseFromTurn,
+  getRentPhaseMultiplier,
+  getRentPhaseStartTurn,
   getTileById,
   isTileBlockedFromTrade,
 } from './index'
@@ -2354,5 +2359,103 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(proposed.state.pendingTrade?.requestTileIds).toEqual([39])
     const accepted = gameReducer(proposed.state, { type: 'ACCEPT_TRADE', playerId: 'p2' })
     expect(accepted.state.owners[39]).toBe('p1')
+  })
+
+  it('escalates rent multiplier (1 -> 1.2 -> 1.5 -> 1.7 -> 2) per doubling-turn rent phase (30 -> 90 -> 210 -> 450) across properties, railroads, and utilities', () => {
+    expect(RENT_PHASE_BASE_TURNS).toBe(30)
+    expect(getRentPhaseStartTurn(1)).toBe(1)
+    expect(getRentPhaseStartTurn(2)).toBe(30)
+    expect(getRentPhaseStartTurn(3)).toBe(90)
+    expect(getRentPhaseStartTurn(4)).toBe(210)
+    expect(getRentPhaseStartTurn(5)).toBe(450)
+    expect(getRentPhaseFromTurn(1)).toBe(1)
+    expect(getRentPhaseFromTurn(29)).toBe(1)
+    expect(getRentPhaseFromTurn(30)).toBe(2)
+    expect(getRentPhaseFromTurn(89)).toBe(2)
+    expect(getRentPhaseFromTurn(90)).toBe(3)
+    expect(getRentPhaseFromTurn(209)).toBe(3)
+    expect(getRentPhaseFromTurn(210)).toBe(4)
+    expect(getRentPhaseMultiplier(1)).toBe(1)
+    expect(getRentPhaseMultiplier(2)).toBe(1.2)
+    expect(getRentPhaseMultiplier(3)).toBe(1.5)
+    expect(getRentPhaseMultiplier(4)).toBe(1.7)
+    expect(getRentPhaseMultiplier(5)).toBe(2)
+    expect(formatRentMultiplier(1.2)).toBe('1.2×')
+    expect(formatRentMultiplier(1.5)).toBe('1.5×')
+    expect(formatRentMultiplier(1.7)).toBe('1.7×')
+    expect(formatRentMultiplier(2)).toBe('2×')
+
+    const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    expect(initial.rentPhase).toBe(1)
+
+    const tile3 = getTileById(3)! // Brown complex
+    const airport5 = getTileById(5)! // Railroad
+    const utility12 = getTileById(12)! // Utility
+    const owners: Record<number, string> = { 3: 'p1', 5: 'p1', 12: 'p1' }
+
+    const basePropRent = calculateTileRent(tile3, owners, 7, {}, {}, undefined, undefined, undefined, undefined, 1)
+    expect(calculateTileRent(tile3, owners, 7, {}, {}, undefined, undefined, undefined, undefined, 2)).toBe(
+      Math.floor(basePropRent * 1.2),
+    )
+    expect(calculateTileRent(tile3, owners, 7, {}, {}, undefined, undefined, undefined, undefined, 3)).toBe(
+      Math.floor(basePropRent * 1.5),
+    )
+    expect(calculateTileRent(tile3, owners, 7, {}, {}, undefined, undefined, undefined, undefined, 4)).toBe(
+      Math.floor(basePropRent * 1.7),
+    )
+    expect(calculateTileRent(tile3, owners, 7, {}, {}, undefined, undefined, undefined, undefined, 5)).toBe(
+      basePropRent * 2,
+    )
+
+    // Full monopoly + houses + railroad + utility scale consistently
+    const fullBrownOwners: Record<number, string> = { 1: 'p1', 3: 'p1', 5: 'p1', 12: 'p1' }
+    const monopolyEmptyFase1 = calculateTileRent(tile3, fullBrownOwners, 7, {}, {}, undefined, undefined, undefined, undefined, 1)
+    expect(monopolyEmptyFase1).toBe(basePropRent * 2)
+    expect(calculateTileRent(tile3, fullBrownOwners, 7, {}, {}, undefined, undefined, undefined, undefined, 2)).toBe(
+      Math.floor(monopolyEmptyFase1 * 1.2),
+    )
+    const railFase1 = calculateTileRent(airport5, fullBrownOwners, 7, {}, {}, undefined, undefined, undefined, undefined, 1)
+    expect(calculateTileRent(airport5, fullBrownOwners, 7, {}, {}, undefined, undefined, undefined, undefined, 2)).toBe(
+      Math.floor(railFase1 * 1.2),
+    )
+    const utilFase1 = calculateTileRent(utility12, fullBrownOwners, 8, {}, {}, undefined, undefined, undefined, undefined, 1)
+    expect(calculateTileRent(utility12, fullBrownOwners, 8, {}, {}, undefined, undefined, undefined, undefined, 2)).toBe(
+      Math.floor(utilFase1 * 1.2),
+    )
+
+    // Ending turn 29 -> turn 30 automatically advances to Fase 2 and emits RENT_PHASE_ADVANCED
+    const turn29Ready: GameState = {
+      ...initial,
+      turnNumber: 29,
+      phase: 'awaiting_end_turn',
+      rentPhase: 1,
+    }
+    const enteredFase2 = gameReducer(turn29Ready, {
+      type: 'END_TURN',
+      playerId: 'p1',
+    })
+    expect(enteredFase2.state.turnNumber).toBe(30)
+    expect(enteredFase2.state.rentPhase).toBe(2)
+    expect(
+      enteredFase2.events.some(
+        (e) => e.type === 'RENT_PHASE_ADVANCED' && e.phase === 2 && e.multiplier === 1.2,
+      ),
+    ).toBe(true)
+
+    // p2 lands on #3 owned by p1 under Fase 2 -> pays 1.2x rent
+    const setupRentLand: GameState = {
+      ...enteredFase2.state,
+      owners: { 3: 'p1' },
+      currentPlayerIndex: 1,
+      players: enteredFase2.state.players.map((p, idx) => (idx === 1 ? { ...p, position: 0 } : p)),
+    }
+    const afterRentRoll = gameReducer(setupRentLand, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    const expectedRentFase2 = Math.floor(basePropRent * 1.2)
+    expect(afterRentRoll.state.players[0].cash).toBe(STARTING_CASH + expectedRentFase2)
+    expect(afterRentRoll.state.players[1].cash).toBe(STARTING_CASH - expectedRentFase2)
   })
 })

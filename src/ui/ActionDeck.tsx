@@ -34,9 +34,13 @@ import {
 import {
   DEFAULT_GAME_CONFIG,
   canFreeUpgradeTile,
+  formatRentMultiplier,
   getActiveSkill,
   getEffectiveJailBailCost,
   getPickpocketTargets,
+  getRentPhaseFromTurn,
+  getRentPhaseMultiplier,
+  getRentPhaseStartTurn,
   getTileById,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
@@ -357,6 +361,7 @@ export function TopControls() {
   const [confirmPause, setConfirmPause] = useState(false)
   const turnNumber = useGameStore((s) => s.game.turnNumber)
   const playerCount = useGameStore((s) => s.game.players.length)
+  const storeRentPhase = useGameStore((s) => s.game.rentPhase)
   const freeParkingJackpot = useGameStore((s) => s.game?.config?.freeParkingJackpot ?? true)
   const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
   const playMode = useGameStore((s) => s.playMode)
@@ -386,6 +391,13 @@ export function TopControls() {
     return () => clearTimeout(timer)
   }, [confirmPause])
 
+  const rentPhase = storeRentPhase ?? getRentPhaseFromTurn(turnNumber)
+  const rentPhaseMultiplier = getRentPhaseMultiplier(rentPhase)
+  const rentMultiplierLabel = formatRentMultiplier(rentPhaseMultiplier)
+  const nextPhaseAtTurn = getRentPhaseStartTurn(rentPhase + 1)
+  const turnsUntilNextPhase = Math.max(1, nextPhaseAtTurn - turnNumber)
+  const isEscalatedPhase = rentPhase >= 2
+
   const handleCopyCode = () => {
     if (!onlineRoomId) return
     void navigator.clipboard?.writeText(onlineRoomId)
@@ -413,6 +425,25 @@ export function TopControls() {
 
           <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold text-amber-300">
             <span>#{turnNumber}</span>
+          </GamePanel>
+
+          <GamePanel
+            className={`flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold ${
+              rentPhase >= 3
+                ? 'border-rose-400/50 bg-rose-950/85 text-rose-200'
+                : isEscalatedPhase
+                  ? 'border-amber-400/55 bg-amber-950/85 text-amber-200'
+                  : 'text-sky-200'
+            }`}
+          >
+            <Flame className={`h-3 w-3 ${isEscalatedPhase ? 'text-amber-300' : 'text-sky-300'}`} />
+            <span
+              title={`Fase ${rentPhase} • Sewa ${rentMultiplierLabel} • Fase ${rentPhase + 1} di Putaran #${nextPhaseAtTurn}`}
+            >
+              F{rentPhase}
+            </span>
+            <span className="rounded bg-black/35 px-1 text-amber-300">{rentMultiplierLabel}</span>
+            <span className="text-[10px] opacity-85">{turnsUntilNextPhase}p</span>
           </GamePanel>
 
           {freeParkingJackpot && (
@@ -603,6 +634,30 @@ export function TopControls() {
           <GameBadge tone="gold" className="rounded-lg px-1.5 py-0.5 text-xs">
             #{turnNumber}
           </GameBadge>
+        </GamePanel>
+
+        <GamePanel
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold ${
+            rentPhase >= 3
+              ? 'border-rose-400/50 bg-rose-950/85 text-rose-200'
+              : isEscalatedPhase
+                ? 'border-amber-400/55 bg-amber-950/85 text-amber-200'
+                : 'text-sky-200'
+          }`}
+        >
+          <Flame className={`h-3.5 w-3.5 ${isEscalatedPhase ? 'text-amber-300' : 'text-sky-300'}`} />
+          <span
+            title={`Fase ${rentPhase + 1} (${formatRentMultiplier(getRentPhaseMultiplier(rentPhase + 1))}) dimulai pada Putaran #${nextPhaseAtTurn} (jarak fase berlipat ganda: 30 → 90 → 210 → dst.)`}
+          >
+            FASE {rentPhase}
+          </span>
+          <GameBadge
+            tone={rentPhase >= 3 ? 'rose' : isEscalatedPhase ? 'gold' : 'sky'}
+            className="rounded-lg px-1.5 py-0.5 text-xs"
+          >
+            SEWA {rentMultiplierLabel}
+          </GameBadge>
+          <span className="text-[11px] opacity-85">• {turnsUntilNextPhase} ptr → F{rentPhase + 1}</span>
         </GamePanel>
 
         {freeParkingJackpot && (

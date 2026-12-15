@@ -6,6 +6,9 @@ import {
   MIN_PLAYERS,
   RAILROAD_RENT_LEVELS,
   UTILITY_DICE_MULTIPLIERS,
+  formatRentMultiplier,
+  getRentPhaseFromTurn,
+  getRentPhaseMultiplier,
   getTileById,
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
@@ -150,6 +153,7 @@ export function calculateTileRent(
   embargoedGroups: Partial<Record<ColorGroup, string>> = {},
   ownerPassiveSkill?: PassiveSkillId | null,
   skillRentBoostByPlayer: Record<string, boolean> = {},
+  rentPhase = 1,
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId || mortgaged[tile.id]) return 0
@@ -188,10 +192,14 @@ export function calculateTileRent(
   }
 
   if (rentBoostByPlayer[ownerId]) {
-    return rent * 2
+    rent *= 2
+  } else if (skillRentBoostByPlayer[ownerId]) {
+    rent = Math.floor(rent * 1.5)
   }
-  if (skillRentBoostByPlayer[ownerId]) {
-    return Math.floor(rent * 1.5)
+
+  const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
+  if (phaseMultiplier > 1 && rent > 0) {
+    rent = Math.floor(rent * phaseMultiplier)
   }
   return rent
 }
@@ -760,6 +768,7 @@ export function createInitialGameState(
     reverseRentCasterId: null,
     hiddenTraps: [],
     bonusRolls: 0,
+    rentPhase: 1,
     chanceOrder: createDeckOrder(CHANCE_CARDS.length, shuffle),
     communityChestOrder: createDeckOrder(COMMUNITY_CHEST_CARDS.length, shuffle),
     chanceCursor: 0,
@@ -1032,6 +1041,9 @@ export function normalizeGameState(
       typeof raw.bonusRolls === 'number' && Number.isFinite(raw.bonusRolls)
         ? Math.max(0, Math.trunc(raw.bonusRolls))
         : 0,
+    rentPhase: getRentPhaseFromTurn(
+      typeof raw.turnNumber === 'number' && raw.turnNumber >= 1 ? raw.turnNumber : 1,
+    ),
     chanceOrder,
     communityChestOrder,
     chanceCursor:
@@ -1075,6 +1087,7 @@ function finalizeTurnOrBankruptAdvance(
   let nextReverseRentCasterId = state.reverseRentCasterId ?? null
   let nextHiddenTraps = state.hiddenTraps ?? []
   let nextBonusRolls = state.bonusRolls ?? 0
+  let nextRentPhase = state.rentPhase ?? getRentPhaseFromTurn(currentTurnNumber)
   let nextPlayers = state.players
   if (currentAfter?.bankrupt && nextPhase !== 'game_over') {
     nextPlayerIndex = findNextActivePlayerIndex(state.players, currentPlayerIndex)
@@ -1127,6 +1140,17 @@ function finalizeTurnOrBankruptAdvance(
       turnNumber: nextTurnNumber,
     })
     logs = appendLog(logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+
+    const escalatedPhase = getRentPhaseFromTurn(nextTurnNumber)
+    if (escalatedPhase > nextRentPhase) {
+      nextRentPhase = escalatedPhase
+      const multiplier = getRentPhaseMultiplier(escalatedPhase)
+      logs = appendLog(
+        logs,
+        `🔥 Memasuki FASE ${escalatedPhase} (Putaran #${nextTurnNumber})! Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(multiplier)}!`,
+      )
+      events.push({ type: 'RENT_PHASE_ADVANCED', phase: escalatedPhase, multiplier })
+    }
   }
 
   return {
@@ -1142,6 +1166,7 @@ function finalizeTurnOrBankruptAdvance(
     reverseRentCasterId: nextReverseRentCasterId,
     hiddenTraps: nextHiddenTraps,
     bonusRolls: nextBonusRolls,
+    rentPhase: nextRentPhase,
     logs,
   }
 }
@@ -2335,6 +2360,7 @@ function triggerHiddenTrap(
       baseWithRemovedTrap.embargoedGroups,
       owner.passiveSkill,
       baseWithRemovedTrap.skillRentBoostByPlayer,
+      baseWithRemovedTrap.rentPhase ?? 1,
     )
     if (rent > bestRent) {
       bestRent = rent
@@ -2861,6 +2887,7 @@ function resolveTileLanding(
       state.embargoedGroups,
       ownerPassive,
       state.skillRentBoostByPlayer,
+      state.rentPhase ?? 1,
     )
     if (owner && !owner.bankrupt && rawRent > 0) {
       if (state.reverseRentCasterId) {
@@ -6339,6 +6366,17 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
     logs = appendLog(logs, `🔁 Efek Sewa Terbalik ${nextPlayer.name} telah berakhir.`)
   }
 
+  const prevRentPhase = state.rentPhase ?? getRentPhaseFromTurn(state.turnNumber)
+  const nextRentPhase = Math.max(prevRentPhase, getRentPhaseFromTurn(nextTurnNumber))
+  if (nextRentPhase > prevRentPhase) {
+    const multiplier = getRentPhaseMultiplier(nextRentPhase)
+    logs = appendLog(
+      logs,
+      `🔥 Memasuki FASE ${nextRentPhase} (Putaran #${nextTurnNumber})! Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(multiplier)}!`,
+    )
+    events.push({ type: 'RENT_PHASE_ADVANCED', phase: nextRentPhase, multiplier })
+  }
+
   const nextPlayers = state.players.map((p) => {
     if (p.id === nextPlayer.id) {
       return {
@@ -6373,6 +6411,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
       skillRentBoostByPlayer: nextSkillRentBoostByPlayer,
       embargoedGroups: nextEmbargoedGroups,
       reverseRentCasterId: nextReverseRentCasterId,
+      rentPhase: nextRentPhase,
       logs,
     },
     events,

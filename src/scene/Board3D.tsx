@@ -1,8 +1,15 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
-import { BOARD_SIZE, BOARD_TILES, COLOR_GROUP_HEX } from '../engine'
+import {
+  BOARD_SIZE,
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  formatRentMultiplier,
+  getRentPhaseMultiplier,
+  isOwnableTile,
+} from '../engine'
 import type { AsianCountryCode, HiddenTrapKind, Tile } from '../engine'
 import {
   canViewPlayerHiddenTraps,
@@ -749,6 +756,20 @@ const FIREWORK_PALETTE = [
   '#f472b6',
 ]
 
+// Shared GPU geometries & materials for fireworks so building houses/hotels triggers zero shader compiles or buffer stalls
+const SHARED_FW_SPARK_GEO = new THREE.OctahedronGeometry(1, 0)
+const SHARED_FW_ROCKET_GEO = new THREE.ConeGeometry(0.032, 0.14, 6)
+const SHARED_FW_TAIL_GEO = new THREE.ConeGeometry(0.022, 0.24, 5)
+const SHARED_FW_RING_GEO = new THREE.TorusGeometry(0.55, 0.024, 6, 20)
+const SHARED_FW_CORE_GEO = new THREE.SphereGeometry(1, 8, 8)
+const SHARED_FW_SPARK_MAT = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
+const SHARED_FW_TAIL_MAT = new THREE.MeshBasicMaterial({
+  color: '#fef08a',
+  transparent: true,
+  opacity: 0.85,
+  toneMapped: false,
+})
+
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
   return x - Math.floor(x)
@@ -761,7 +782,7 @@ interface FireworkSparkSpec {
   speed: number
   color: string
   spin: number
-  isStar: boolean
+  scaleBase: number
 }
 
 interface FireworkShellSpec {
@@ -787,41 +808,40 @@ function BuildFireworks3DFX({
   accentColor: string
 }) {
   const elapsedRef = useRef(0)
-  const lightRef = useRef<THREE.PointLight>(null)
-  const rocketRefs = useRef<(THREE.Group | null)[]>([])
-  const burstGroupRefs = useRef<(THREE.Group | null)[]>([])
+  const sparkInstRef = useRef<THREE.InstancedMesh>(null)
+  const rocketInstRef = useRef<THREE.InstancedMesh>(null)
+  const tailInstRef = useRef<THREE.InstancedMesh>(null)
   const ringRefs = useRef<(THREE.Mesh | null)[]>([])
   const coreRefs = useRef<(THREE.Mesh | null)[]>([])
-  const fountainRefs = useRef<(THREE.Mesh | null)[]>([])
+  const dummy = useMemo(() => new THREE.Object3D(), [])
 
   useEffect(() => {
     elapsedRef.current = 0
   }, [firework.id])
 
-  const { shells, fountainCount, fountainDur } = useMemo(() => {
+  const { shells, fountainCount, fountainDur, totalSparks, sparkColors } = useMemo(() => {
     const isHotel = firework.isHotel
-    const shellCount = isHotel ? 8 : 4
-    const sparksPerShell = isHotel ? 28 : 20
-    const fCount = isHotel ? 28 : 14
-    const fDur = isHotel ? 2.5 : 1.45
+    const shellCount = isHotel ? 5 : 3
+    const sparksPerShell = isHotel ? 20 : 14
+    const fCount = isHotel ? 18 : 10
+    const fDur = isHotel ? 2.4 : 1.45
 
     const builtShells: FireworkShellSpec[] = Array.from({ length: shellCount }, (_, sIdx) => {
       const baseSeed = firework.id * 97 + sIdx * 31
       const ang = (sIdx / shellCount) * Math.PI * 2 + seededRand(baseSeed) * 0.45
       const launchR = 0.24 + seededRand(baseSeed + 1) * 0.22
       const peakR = (isHotel ? 0.62 : 0.42) + seededRand(baseSeed + 2) * (isHotel ? 0.42 : 0.26)
-      const peakY = (isHotel ? 2.05 : 1.55) + seededRand(baseSeed + 3) * (isHotel ? 0.95 : 0.48)
+      const peakY = (isHotel ? 2.0 : 1.52) + seededRand(baseSeed + 3) * (isHotel ? 0.9 : 0.45)
       const shellColor =
         sIdx % 3 === 0 ? accentColor : FIREWORK_PALETTE[sIdx % FIREWORK_PALETTE.length]
 
       const sparks: FireworkSparkSpec[] = Array.from({ length: sparksPerShell }, (__, pIdx) => {
         const pSeed = baseSeed * 13 + pIdx * 19
-        // Golden spiral spherical distribution for full 3D chrysanthemum burst
         const yUnit = 1 - ((pIdx + 0.5) / sparksPerShell) * 2
         const rUnit = Math.sqrt(Math.max(0, 1 - yUnit * yUnit))
         const theta = pIdx * 2.39996 + seededRand(pSeed) * 0.35
         const speedJitter = 0.68 + seededRand(pSeed + 2) * 0.55
-        const baseSpread = isHotel ? 1.25 : 0.88
+        const baseSpread = isHotel ? 1.22 : 0.86
         return {
           dx: Math.cos(theta) * rUnit,
           dy: yUnit,
@@ -834,14 +854,14 @@ function BuildFireworks3DFX({
                 ? shellColor
                 : FIREWORK_PALETTE[(sIdx + pIdx) % FIREWORK_PALETTE.length],
           spin: (pIdx % 2 === 0 ? 1 : -1) * (7 + (pIdx % 5) * 2),
-          isStar: pIdx % 2 === 0,
+          scaleBase: (isHotel ? 0.062 : 0.048) * (pIdx % 2 === 0 ? 1.15 : 0.85),
         }
       })
 
       return {
-        delay: isHotel ? sIdx * 0.21 : sIdx * 0.27,
-        launchDur: isHotel ? 0.38 : 0.35,
-        burstDur: isHotel ? 1.85 : 1.55,
+        delay: isHotel ? sIdx * 0.24 : sIdx * 0.28,
+        launchDur: isHotel ? 0.36 : 0.33,
+        burstDur: isHotel ? 1.8 : 1.5,
         startX: Math.cos(ang) * launchR,
         startZ: Math.sin(ang) * launchR * 0.72,
         peakX: Math.cos(ang) * peakR,
@@ -852,78 +872,145 @@ function BuildFireworks3DFX({
       }
     })
 
-    return { shells: builtShells, fountainCount: fCount, fountainDur: fDur }
+    const colors: string[] = []
+    for (const sh of builtShells) {
+      for (const sp of sh.sparks) colors.push(sp.color)
+    }
+    for (let i = 0; i < fCount; i += 1) {
+      colors.push(i % 3 === 0 ? accentColor : '#fde047')
+    }
+
+    return {
+      shells: builtShells,
+      fountainCount: fCount,
+      fountainDur: fDur,
+      totalSparks: colors.length,
+      sparkColors: colors,
+    }
   }, [firework.id, firework.isHotel, accentColor])
+
+  useLayoutEffect(() => {
+    const tmpColor = new THREE.Color()
+    const sparkInst = sparkInstRef.current
+    if (sparkInst) {
+      for (let i = 0; i < sparkColors.length; i += 1) {
+        tmpColor.set(sparkColors[i])
+        sparkInst.setColorAt(i, tmpColor)
+        dummy.position.set(0, -50, 0)
+        dummy.scale.setScalar(0)
+        dummy.updateMatrix()
+        sparkInst.setMatrixAt(i, dummy.matrix)
+      }
+      if (sparkInst.instanceColor) sparkInst.instanceColor.needsUpdate = true
+      sparkInst.instanceMatrix.needsUpdate = true
+    }
+
+    const rocketInst = rocketInstRef.current
+    const tailInst = tailInstRef.current
+    for (let sIdx = 0; sIdx < shells.length; sIdx += 1) {
+      if (rocketInst) {
+        tmpColor.set(shells[sIdx].ringColor)
+        rocketInst.setColorAt(sIdx, tmpColor)
+        dummy.position.set(0, -50, 0)
+        dummy.scale.setScalar(0)
+        dummy.updateMatrix()
+        rocketInst.setMatrixAt(sIdx, dummy.matrix)
+      }
+      if (tailInst) {
+        dummy.position.set(0, -50, 0)
+        dummy.scale.setScalar(0)
+        dummy.updateMatrix()
+        tailInst.setMatrixAt(sIdx, dummy.matrix)
+      }
+    }
+    if (rocketInst) {
+      if (rocketInst.instanceColor) rocketInst.instanceColor.needsUpdate = true
+      rocketInst.instanceMatrix.needsUpdate = true
+    }
+    if (tailInst) {
+      tailInst.instanceMatrix.needsUpdate = true
+    }
+  }, [shells, sparkColors, dummy])
 
   useFrame((_, delta) => {
     elapsedRef.current += Math.min(delta, 0.1)
     const t = elapsedRef.current
-    let peakFlashIntensity = 0
+    const sparkInst = sparkInstRef.current
+    const rocketInst = rocketInstRef.current
+    const tailInst = tailInstRef.current
 
+    let sparkIdx = 0
     for (let sIdx = 0; sIdx < shells.length; sIdx += 1) {
       const shell = shells[sIdx]
       const localT = t - shell.delay
 
-      const rocket = rocketRefs.current[sIdx]
-      const burstGroup = burstGroupRefs.current[sIdx]
-      const ring = ringRefs.current[sIdx]
-      const core = coreRefs.current[sIdx]
-
-      // Phase 1: Rising glowing 3D firework rocket from courtyard up to burst apex
-      if (rocket) {
-        if (localT >= 0 && localT < shell.launchDur) {
-          rocket.visible = true
+      // Phase 1: Rising glowing firework rocket + tail
+      const launching = localT >= 0 && localT < shell.launchDur
+      if (rocketInst && tailInst) {
+        if (launching) {
           const lp = localT / shell.launchDur
           const easeOut = 1 - Math.pow(1 - lp, 2)
           const rx = THREE.MathUtils.lerp(shell.startX, shell.peakX, easeOut)
           const ry = THREE.MathUtils.lerp(0.12, shell.peakY, easeOut)
           const rz = THREE.MathUtils.lerp(shell.startZ, shell.peakZ, easeOut)
-          rocket.position.set(rx, ry, rz)
-          rocket.rotation.set(
-            (shell.peakZ - shell.startZ) * 0.35,
-            0,
-            -(shell.peakX - shell.startX) * 0.35,
-          )
+          const rotX = (shell.peakZ - shell.startZ) * 0.35
+          const rotZ = -(shell.peakX - shell.startX) * 0.35
+
+          dummy.position.set(rx, ry, rz)
+          dummy.rotation.set(rotX, 0, rotZ)
+          dummy.scale.setScalar(1)
+          dummy.updateMatrix()
+          rocketInst.setMatrixAt(sIdx, dummy.matrix)
+
+          dummy.position.set(rx, ry - 0.14, rz)
+          dummy.rotation.set(rotX + Math.PI, 0, rotZ)
+          dummy.scale.setScalar(1)
+          dummy.updateMatrix()
+          tailInst.setMatrixAt(sIdx, dummy.matrix)
         } else {
-          rocket.visible = false
+          dummy.position.set(0, -50, 0)
+          dummy.scale.setScalar(0)
+          dummy.updateMatrix()
+          rocketInst.setMatrixAt(sIdx, dummy.matrix)
+          tailInst.setMatrixAt(sIdx, dummy.matrix)
         }
       }
 
-      // Phase 2: Big 3D starburst explosion & shockwave around the complex
+      // Phase 2: 3D Starburst sparks in single InstancedMesh
       const burstT = localT - shell.launchDur
       const inBurst = burstT >= 0 && burstT < shell.burstDur
-      if (burstGroup) {
+      if (sparkInst) {
         if (inBurst) {
-          burstGroup.visible = true
           const bp = burstT / shell.burstDur
           const expand = 1 - Math.pow(1 - bp, 2.2)
           const gravityDrop = -0.68 * bp * bp
           const twinkle = 0.8 + Math.sin(t * 28 + sIdx * 3) * 0.25
           const fadeScale = bp < 0.14 ? bp / 0.14 : bp > 0.65 ? Math.max(0, (1 - bp) / 0.35) : 1
 
-          const children = burstGroup.children
           for (let pIdx = 0; pIdx < shell.sparks.length; pIdx += 1) {
-            const child = children[pIdx]
             const spec = shell.sparks[pIdx]
-            if (!child) continue
             const dist = spec.speed * expand
-            child.position.set(
-              spec.dx * dist,
-              spec.dy * dist + gravityDrop,
-              spec.dz * dist,
+            dummy.position.set(
+              shell.peakX + spec.dx * dist,
+              shell.peakY + spec.dy * dist + gravityDrop,
+              shell.peakZ + spec.dz * dist,
             )
-            child.rotation.set(t * spec.spin, t * spec.spin * 0.8, 0)
-            child.scale.setScalar(Math.max(0.001, fadeScale * twinkle))
-          }
-
-          if (bp < 0.28) {
-            peakFlashIntensity = Math.max(peakFlashIntensity, (1 - bp / 0.28) * (firework.isHotel ? 3.8 : 2.2))
+            dummy.rotation.set(t * spec.spin, t * spec.spin * 0.8, 0)
+            dummy.scale.setScalar(Math.max(0.001, spec.scaleBase * fadeScale * twinkle))
+            dummy.updateMatrix()
+            sparkInst.setMatrixAt(sparkIdx++, dummy.matrix)
           }
         } else {
-          burstGroup.visible = false
+          for (let pIdx = 0; pIdx < shell.sparks.length; pIdx += 1) {
+            dummy.position.set(0, -50, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            sparkInst.setMatrixAt(sparkIdx++, dummy.matrix)
+          }
         }
       }
 
+      const ring = ringRefs.current[sIdx]
       if (ring) {
         if (inBurst && burstT < 0.85) {
           ring.visible = true
@@ -931,138 +1018,105 @@ function BuildFireworks3DFX({
           const maxRing = firework.isHotel ? 1.55 : 1.05
           ring.scale.setScalar(0.15 + rp * maxRing)
           ring.rotation.set(Math.PI / 2 + sIdx * 0.4, sIdx * 0.6, 0)
-          const mat = ring.material as THREE.MeshBasicMaterial
-          mat.opacity = Math.max(0, (1 - rp) * 0.9)
+          ;(ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - rp) * 0.9)
         } else {
           ring.visible = false
         }
       }
 
+      const core = coreRefs.current[sIdx]
       if (core) {
         if (inBurst && burstT < 0.32) {
           core.visible = true
           const cp = burstT / 0.32
-          const flashSize = (firework.isHotel ? 0.34 : 0.22) * (1 - cp * 0.75)
+          const flashSize = (firework.isHotel ? 0.36 : 0.24) * (1 - cp * 0.72)
           core.scale.setScalar(Math.max(0.01, flashSize))
-          const mat = core.material as THREE.MeshBasicMaterial
-          mat.opacity = Math.max(0, (1 - cp) * 0.95)
+          ;(core.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - cp) * 0.95)
         } else {
           core.visible = false
         }
       }
     }
 
-    // Ground courtyard celebratory gold spark fountains flanking the complex
-    for (let i = 0; i < fountainCount; i += 1) {
-      const fMesh = fountainRefs.current[i]
-      if (!fMesh) continue
-      if (t >= fountainDur) {
-        fMesh.visible = false
-        continue
+    // Ground courtyard celebratory gold spark fountains flanking the complex (same InstancedMesh!)
+    if (sparkInst) {
+      const fScaleBase = firework.isHotel ? 0.046 : 0.036
+      for (let i = 0; i < fountainCount; i += 1) {
+        if (t >= fountainDur) {
+          dummy.position.set(0, -50, 0)
+          dummy.scale.setScalar(0)
+          dummy.updateMatrix()
+          sparkInst.setMatrixAt(sparkIdx++, dummy.matrix)
+          continue
+        }
+        const life = ((t * 1.9 + i * (1 / fountainCount)) % 1 + 1) % 1
+        const side = i % 2 === 0 ? -1 : 1
+        const spreadX = (firework.isHotel ? 0.48 : 0.36) * side + Math.cos(i * 2.1) * 0.22 * life
+        const spreadZ = 0.16 + Math.sin(i * 1.7) * 0.22 * life
+        const maxH = firework.isHotel ? 1.25 : 0.78
+        const arcY = 0.06 + Math.sin(life * Math.PI) * maxH
+        const s =
+          fScaleBase *
+          Math.max(0.02, (1 - life * 0.75) * (t > fountainDur - 0.35 ? (fountainDur - t) / 0.35 : 1))
+        dummy.position.set(spreadX, arcY, spreadZ)
+        dummy.rotation.set(t * 9 + i, t * 7, 0)
+        dummy.scale.setScalar(s)
+        dummy.updateMatrix()
+        sparkInst.setMatrixAt(sparkIdx++, dummy.matrix)
       }
-      fMesh.visible = true
-      const life = ((t * 1.9 + i * (1 / fountainCount)) % 1 + 1) % 1
-      const side = i % 2 === 0 ? -1 : 1
-      const spreadX = (firework.isHotel ? 0.48 : 0.36) * side + Math.cos(i * 2.1) * 0.22 * life
-      const spreadZ = 0.16 + Math.sin(i * 1.7) * 0.22 * life
-      const maxH = firework.isHotel ? 1.25 : 0.78
-      const arcY = 0.06 + Math.sin(life * Math.PI) * maxH
-      fMesh.position.set(spreadX, arcY, spreadZ)
-      fMesh.rotation.set(t * 9 + i, t * 7, 0)
-      fMesh.scale.setScalar(Math.max(0.01, (1 - life * 0.75) * (t > fountainDur - 0.35 ? (fountainDur - t) / 0.35 : 1)))
+      sparkInst.instanceMatrix.needsUpdate = true
     }
 
-    if (lightRef.current) {
-      lightRef.current.intensity = peakFlashIntensity
-    }
+    if (rocketInst) rocketInst.instanceMatrix.needsUpdate = true
+    if (tailInst) tailInst.instanceMatrix.needsUpdate = true
   })
 
   return (
     <group position={position}>
-      <pointLight
-        ref={lightRef}
-        position={[0, firework.isHotel ? 2.1 : 1.5, 0]}
-        color={firework.isHotel ? '#fde047' : accentColor}
-        intensity={0}
-        distance={5.5}
-        decay={1.8}
+      <instancedMesh
+        ref={sparkInstRef}
+        args={[SHARED_FW_SPARK_GEO, SHARED_FW_SPARK_MAT, totalSparks]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={rocketInstRef}
+        args={[SHARED_FW_ROCKET_GEO, SHARED_FW_SPARK_MAT, shells.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={tailInstRef}
+        args={[SHARED_FW_TAIL_GEO, SHARED_FW_TAIL_MAT, shells.length]}
+        frustumCulled={false}
+        dispose={null}
       />
 
       {shells.map((shell, sIdx) => (
-        <group key={`shell-${firework.id}-${sIdx}`}>
-          {/* Rising 3D Firework Rocket + Fiery Tail */}
-          <group
-            ref={(el) => {
-              rocketRefs.current[sIdx] = el
-            }}
-            visible={false}
-          >
-            <mesh castShadow={false} receiveShadow={false}>
-              <coneGeometry args={[0.032, 0.12, 8]} />
-              <meshBasicMaterial color={shell.ringColor} />
-            </mesh>
-            <mesh position={[0, -0.14, 0]} rotation={[Math.PI, 0, 0]}>
-              <coneGeometry args={[0.022, 0.24, 6]} />
-              <meshBasicMaterial color="#fef08a" transparent opacity={0.85} />
-            </mesh>
-          </group>
-
-          {/* 3D Starburst Explosion */}
-          <group
-            ref={(el) => {
-              burstGroupRefs.current[sIdx] = el
-            }}
-            position={[shell.peakX, shell.peakY, shell.peakZ]}
-            visible={false}
-          >
-            {shell.sparks.map((sp, pIdx) => (
-              <mesh key={`sp-${pIdx}`} castShadow={false} receiveShadow={false}>
-                {sp.isStar ? (
-                  <octahedronGeometry args={[firework.isHotel ? 0.068 : 0.052, 0]} />
-                ) : (
-                  <sphereGeometry args={[firework.isHotel ? 0.044 : 0.034, 6, 6]} />
-                )}
-                <meshBasicMaterial color={sp.color} />
-              </mesh>
-            ))}
-          </group>
-
-          {/* Expanding 3D Shockwave Ring & Flash Core */}
+        <group key={`shell-fx-${firework.id}-${sIdx}`}>
           <mesh
             ref={(el) => {
               ringRefs.current[sIdx] = el
             }}
+            geometry={SHARED_FW_RING_GEO}
             position={[shell.peakX, shell.peakY, shell.peakZ]}
             visible={false}
+            dispose={null}
           >
-            <torusGeometry args={[0.55, 0.026, 8, 28]} />
             <meshBasicMaterial color={shell.ringColor} transparent opacity={0.9} depthWrite={false} />
           </mesh>
           <mesh
             ref={(el) => {
               coreRefs.current[sIdx] = el
             }}
+            geometry={SHARED_FW_CORE_GEO}
             position={[shell.peakX, shell.peakY, shell.peakZ]}
             visible={false}
+            dispose={null}
           >
-            <sphereGeometry args={[1, 12, 10]} />
             <meshBasicMaterial color="#ffffff" transparent opacity={0.95} depthWrite={false} />
           </mesh>
         </group>
-      ))}
-
-      {/* Courtyard Gold Spark Fountains around the built houses / hotel */}
-      {Array.from({ length: fountainCount }, (_, idx) => (
-        <mesh
-          key={`fountain-${idx}`}
-          ref={(el) => {
-            fountainRefs.current[idx] = el
-          }}
-          visible={false}
-        >
-          <octahedronGeometry args={[firework.isHotel ? 0.046 : 0.036, 0]} />
-          <meshBasicMaterial color={idx % 3 === 0 ? accentColor : '#fde047'} />
-        </mesh>
       ))}
     </group>
   )
@@ -1211,6 +1265,7 @@ interface TileMeshProps {
   tileFireworks?: BuildFirework[]
   showBuyFirstBadge?: boolean
   hiddenTrapKind?: HiddenTrapKind | null
+  rentPhase?: number
   isSelected: boolean
   onSelect: (tileId: number) => void
   onHoverChange: (tileId: number | null) => void
@@ -1229,6 +1284,7 @@ const TileMesh = memo(function TileMesh({
   tileFireworks = EMPTY_FIREWORKS,
   showBuyFirstBadge = false,
   hiddenTrapKind = null,
+  rentPhase = 1,
   isSelected,
   onSelect,
   onHoverChange,
@@ -1561,6 +1617,40 @@ const TileMesh = memo(function TileMesh({
           </group>
         )}
 
+        {/* Rent multiplier badge directly on ownable complexes/tiles */}
+        {!transform.isCorner && isOwnableTile(tile) && !isMortgaged && (() => {
+          const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
+          const emptyMonopolyDoubled = tile.type === 'property' && isMonopolyComplete && houseLevel === 0
+          const effectiveMultiplier = emptyMonopolyDoubled ? phaseMultiplier * 2 : phaseMultiplier
+          if (effectiveMultiplier <= 1) return null
+          const multLabel = `${formatRentMultiplier(effectiveMultiplier)} SEWA`
+          const badgeColor =
+            rentPhase >= 3 ? '#be123c' : rentPhase >= 2 ? '#d97706' : '#0284c7'
+          return (
+            <group position={[0, 0.062, -0.06]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[w - 0.16, 0.21]} />
+                <meshBasicMaterial color={badgeColor} transparent opacity={0.92} />
+              </mesh>
+              <Text
+                font={GAME_FONT_URL}
+                position={[0, 0.008, 0]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                fontSize={0.115}
+                maxWidth={w - 0.18}
+                textAlign="center"
+                anchorX="center"
+                anchorY="middle"
+                color="#fef08a"
+                outlineWidth={0.015}
+                outlineColor="#090f1d"
+              >
+                {multLabel}
+              </Text>
+            </group>
+          )
+        })()}
+
         {/* Dark rounded pill backdrop behind city/country/corner name */}
         <mesh
           position={[0, 0.054, transform.isCorner ? 0.44 : 0.22]}
@@ -1616,6 +1706,7 @@ export const Board3D = memo(function Board3D() {
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
+  const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const phase = useGameStore((s) => s.game.phase)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
@@ -1797,6 +1888,7 @@ export const Board3D = memo(function Board3D() {
             tileFireworks={fireworksByTile[tile.id] ?? EMPTY_FIREWORKS}
             showBuyFirstBadge={Boolean(tile.isCountryHub && countryBuyFirst)}
             hiddenTrapKind={visibleTrapByTile[tile.id] ?? null}
+            rentPhase={rentPhase}
             isSelected={selectedTileId === tile.id}
             onSelect={setSelectedTileId}
             onHoverChange={setHoveredTileId}

@@ -5,14 +5,24 @@ import {
   Bug,
   Coins,
   Dices,
+  Flame,
   Home,
   Lock,
   Navigation,
+  Repeat,
   Sparkles,
   Wallet,
   X,
 } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, JAIL_TILE_ID } from '../engine'
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  JAIL_TILE_ID,
+  formatRentMultiplier,
+  getRentPhaseFromTurn,
+  getRentPhaseMultiplier,
+  getRentPhaseStartTurn,
+} from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameButton, GamePanel, GamePillButton } from './components'
@@ -47,6 +57,7 @@ export function DevPanel() {
   const [targetGroup, setTargetGroup] = useState<ColorGroup>('orange')
   const [buildingTileId, setBuildingTileId] = useState(PROPERTY_TILES[0]?.id ?? 1)
   const [applyToWholeGroup, setApplyToWholeGroup] = useState(false)
+  const [turnInput, setTurnInput] = useState('10')
 
   const game = useGameStore((s) => s.game)
   const isAnimating = useGameStore((s) => s.isAnimating)
@@ -59,6 +70,12 @@ export function DevPanel() {
   const devSetPropertyLevel = useGameStore((s) => s.devSetPropertyLevel)
   const devSetGroupLevel = useGameStore((s) => s.devSetGroupLevel)
   const devSimulateDebt = useGameStore((s) => s.devSimulateDebt)
+  const devSetTurnNumber = useGameStore((s) => s.devSetTurnNumber)
+
+  const rentPhase = game.rentPhase ?? getRentPhaseFromTurn(game.turnNumber)
+  const rentPhaseMultLabel = formatRentMultiplier(getRentPhaseMultiplier(rentPhase))
+  const nextPhaseAtTurn = getRentPhaseStartTurn(rentPhase + 1)
+  const turnsUntilNextPhase = Math.max(1, nextPhaseAtTurn - game.turnNumber)
 
   const selectedBuildingTile = PROPERTY_TILES.find((t) => t.id === buildingTileId) ?? PROPERTY_TILES[0]
   const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
@@ -107,6 +124,111 @@ export function DevPanel() {
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
+              </div>
+
+              {/* 0. Turn & Rent Phase Simulator */}
+              <div className="space-y-2 rounded-xl border border-amber-300/25 bg-slate-950/65 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-extrabold text-amber-300 uppercase">
+                    <Repeat className="h-3.5 w-3.5" />
+                    Simulasi Putaran
+                  </span>
+                  <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 font-display text-[11px] font-extrabold text-amber-200">
+                    #{game.turnNumber} • Lap {currentPlayer.laps}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-5 gap-1">
+                  {[
+                    { label: '+1', next: game.turnNumber + 1 },
+                    { label: '+5', next: game.turnNumber + 5 },
+                    { label: '+10', next: game.turnNumber + 10 },
+                    { label: '#30', next: 30 },
+                    { label: '#1', next: 1 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => devSetTurnNumber(preset.next)}
+                      className="cursor-pointer rounded-lg border border-amber-300/25 bg-slate-800/90 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-slate-700"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={turnInput}
+                    onChange={(e) => setTurnInput(e.target.value)}
+                    placeholder="Putaran"
+                    className="w-20 rounded-lg border border-white/15 bg-slate-900 px-2 py-1 font-display text-xs font-bold text-white outline-none focus:border-amber-300"
+                  />
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    onClick={() => {
+                      const parsed = Number.parseInt(turnInput, 10)
+                      devSetTurnNumber(Number.isFinite(parsed) ? parsed : game.turnNumber)
+                    }}
+                  >
+                    Set Putaran
+                  </GameButton>
+                  <button
+                    type="button"
+                    title="Tambah +1 lap (melewati MULAI) ke semua pion aktif"
+                    onClick={() => devSetTurnNumber(game.turnNumber, true)}
+                    className="flex-1 cursor-pointer rounded-lg border border-emerald-400/35 bg-emerald-500/20 px-2 py-1 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    +1 Lap Semua
+                  </button>
+                </div>
+
+                <div className="border-t border-white/10 pt-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1 font-extrabold text-sky-200 uppercase">
+                      <Flame className="h-3.5 w-3.5 text-amber-300" />
+                      Fase Sewa (Doubling)
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-300">
+                      Fase {rentPhase} ({rentPhaseMultLabel}) • {turnsUntilNextPhase} ptr ke #{nextPhaseAtTurn}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1">
+                    {[1, 2, 3, 4, 5].map((phaseNum) => {
+                      const active = rentPhase === phaseNum
+                      const phaseStartTurn = getRentPhaseStartTurn(phaseNum)
+                      return (
+                        <button
+                          key={phaseNum}
+                          type="button"
+                          onClick={() => devSetTurnNumber(phaseStartTurn)}
+                          title={`Mulai Putaran #${phaseStartTurn}`}
+                          className={`cursor-pointer rounded-lg border py-1 text-[10px] font-extrabold transition ${
+                            active
+                              ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
+                              : 'border-white/15 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          F{phaseNum} #{phaseStartTurn} ({formatRentMultiplier(getRentPhaseMultiplier(phaseNum))})
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => devSetTurnNumber(nextPhaseAtTurn - 1)}
+                    className="mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/20 py-1 text-[10px] font-extrabold text-rose-200 hover:bg-rose-500/30"
+                  >
+                    <Flame className="h-3 w-3" />
+                    Set Putaran #{nextPhaseAtTurn - 1} (1 Putaran lagi → F{rentPhase + 1})
+                  </button>
+                </div>
               </div>
 
               {/* 1. Manual Dice Control */}

@@ -1,5 +1,9 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
+import * as THREE from 'three'
+import { formatRentMultiplier, getRentPhaseMultiplier } from '../engine'
+import { useGameStore } from '../store/gameStore'
 import { BANK_VAULT_WORLD_POS } from './boardLayout'
 import { getBoardAOShadowTexture, getFeltMatTexture, getWoodTableTexture } from './boardTextures'
 
@@ -231,6 +235,271 @@ function MiniBankVault3D({ position }: { position: [number, number, number] }) {
   )
 }
 
+const FOUNTAIN_COLORS = ['#fef08a', '#fbbf24', '#fb923c', '#f43f5e', '#38bdf8', '#fde047'] as const
+const FOUNTAIN_DURATION_SEC = 4.8
+const SHARED_PHASE_SPARK_GEO = new THREE.OctahedronGeometry(0.068, 0)
+const SHARED_PHASE_SPARK_MAT = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
+
+interface FountainSparkSpec {
+  emitterX: number
+  vx: number
+  vy: number
+  vz: number
+  speed: number
+  phaseOffset: number
+  scale: number
+  color: string
+}
+
+const PhaseFountainFireworksFX = memo(function PhaseFountainFireworksFX({
+  burstId,
+  accentColor,
+}: {
+  burstId: number
+  accentColor: string
+}) {
+  const startTimeRef = useRef<number | null>(null)
+  const sparkInstRef = useRef<THREE.InstancedMesh | null>(null)
+  const nozzleLeftRef = useRef<THREE.Mesh | null>(null)
+  const nozzleRightRef = useRef<THREE.Mesh | null>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const sparks = useMemo<FountainSparkSpec[]>(() => {
+    const specs: FountainSparkSpec[] = []
+    const perNozzle = 34
+    const emitters = [-1.86, 1.86]
+    emitters.forEach((emitterX, eIdx) => {
+      for (let i = 0; i < perNozzle; i += 1) {
+        const seed = burstId * 131 + eIdx * 73 + i * 19
+        const angle = ((seed * 29) % 360) * (Math.PI / 180)
+        const radial = 0.25 + ((seed * 17) % 100) / 110
+        const outwardBias = emitterX < 0 ? -0.18 : 0.18
+        specs.push({
+          emitterX,
+          vx: Math.cos(angle) * radial + outwardBias,
+          vy: 4.5 + ((seed * 37) % 100) / 48,
+          vz: Math.sin(angle) * radial * 0.72,
+          speed: 1.05 + ((seed * 13) % 100) / 220,
+          phaseOffset: i / perNozzle + ((seed % 17) / 170),
+          scale: 0.75 + ((seed * 23) % 100) / 140,
+          color: i % 5 === 0 ? accentColor : FOUNTAIN_COLORS[(seed + i) % FOUNTAIN_COLORS.length],
+        })
+      }
+    })
+    return specs
+  }, [burstId, accentColor])
+
+  useLayoutEffect(() => {
+    startTimeRef.current = null
+    const inst = sparkInstRef.current
+    if (!inst) return
+    const tmpColor = new THREE.Color()
+    for (let i = 0; i < sparks.length; i += 1) {
+      tmpColor.set(sparks[i].color)
+      inst.setColorAt(i, tmpColor)
+      dummy.position.set(0, -50, 0)
+      dummy.scale.setScalar(0)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+    inst.instanceMatrix.needsUpdate = true
+  }, [burstId, sparks, dummy])
+
+  useFrame(({ clock }) => {
+    if (startTimeRef.current === null) {
+      startTimeRef.current = clock.elapsedTime
+    }
+    const elapsed = clock.elapsedTime - startTimeRef.current
+    const active = elapsed < FOUNTAIN_DURATION_SEC
+    const fadeTail =
+      elapsed > FOUNTAIN_DURATION_SEC - 0.8
+        ? Math.max(0, (FOUNTAIN_DURATION_SEC - elapsed) / 0.8)
+        : 1
+    const gravity = 5.4
+
+    const inst = sparkInstRef.current
+    if (inst) {
+      for (let i = 0; i < sparks.length; i += 1) {
+        if (!active) {
+          dummy.position.set(0, -50, 0)
+          dummy.scale.setScalar(0)
+          dummy.updateMatrix()
+          inst.setMatrixAt(i, dummy.matrix)
+          continue
+        }
+        const sp = sparks[i]
+        const rawCycle = elapsed * sp.speed + sp.phaseOffset
+        const life = rawCycle % 1
+        if (elapsed > FOUNTAIN_DURATION_SEC - 0.65 && life < 0.25) {
+          dummy.position.set(0, -50, 0)
+          dummy.scale.setScalar(0)
+          dummy.updateMatrix()
+          inst.setMatrixAt(i, dummy.matrix)
+          continue
+        }
+        const x = sp.emitterX + sp.vx * life
+        const y = 0.44 + sp.vy * life - 0.5 * gravity * life * life
+        const z = 0.22 + sp.vz * life
+        const vyInstant = sp.vy - gravity * life
+        const stretch = 1 + Math.min(1.8, Math.abs(vyInstant) * 0.28)
+        const size = sp.scale * Math.max(0.05, (1 - life * 0.72) * fadeTail)
+        dummy.position.set(x, Math.max(0.18, y), z)
+        dummy.rotation.set(elapsed * 8 + i, elapsed * 6, 0)
+        dummy.scale.set(size * 0.85, size * stretch, size * 0.85)
+        dummy.updateMatrix()
+        inst.setMatrixAt(i, dummy.matrix)
+      }
+      inst.instanceMatrix.needsUpdate = true
+    }
+
+    const coreVisible = elapsed < FOUNTAIN_DURATION_SEC - 0.35
+    const coreScaleY = coreVisible ? (0.85 + Math.sin(elapsed * 44) * 0.3) * fadeTail : 0
+    for (const nozzle of [nozzleLeftRef.current, nozzleRightRef.current]) {
+      if (!nozzle) continue
+      nozzle.visible = coreVisible
+      nozzle.scale.set(fadeTail, Math.max(0.01, coreScaleY), fadeTail)
+    }
+  })
+
+  return (
+    <group>
+      {/* Glowing flame jets at both nozzle tips */}
+      <mesh ref={nozzleLeftRef} position={[-1.86, 0.52, 0.22]}>
+        <coneGeometry args={[0.11, 0.42, 8]} />
+        <meshBasicMaterial color="#fef08a" transparent opacity={0.92} />
+      </mesh>
+      <mesh ref={nozzleRightRef} position={[1.86, 0.52, 0.22]}>
+        <coneGeometry args={[0.11, 0.42, 8]} />
+        <meshBasicMaterial color="#fef08a" transparent opacity={0.92} />
+      </mesh>
+
+      {/* Single InstancedMesh for all 68 fountain sparks */}
+      <instancedMesh
+        ref={sparkInstRef}
+        args={[SHARED_PHASE_SPARK_GEO, SHARED_PHASE_SPARK_MAT, sparks.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </group>
+  )
+})
+
+const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
+  position,
+}: {
+  position: [number, number, number]
+}) {
+  const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
+  const prevPhaseRef = useRef(rentPhase)
+  const [burstSeq, setBurstSeq] = useState(0)
+  const [burstActive, setBurstActive] = useState(false)
+
+  useEffect(() => {
+    if (rentPhase > prevPhaseRef.current) {
+      setBurstSeq((seq) => seq + 1)
+      setBurstActive(true)
+    } else if (rentPhase < prevPhaseRef.current) {
+      setBurstActive(false)
+    }
+    prevPhaseRef.current = rentPhase
+  }, [rentPhase])
+
+  useEffect(() => {
+    if (!burstActive) return
+    const timer = setTimeout(() => setBurstActive(false), (FOUNTAIN_DURATION_SEC + 0.3) * 1000)
+    return () => clearTimeout(timer)
+  }, [burstActive, burstSeq])
+
+  const multiplier = getRentPhaseMultiplier(rentPhase)
+  const multiplierLabel = formatRentMultiplier(multiplier)
+  const accentColor = rentPhase >= 3 ? '#f43f5e' : rentPhase >= 2 ? '#f59e0b' : '#38bdf8'
+  const textColor = rentPhase >= 3 ? '#fecdd3' : rentPhase >= 2 ? '#fde68a' : '#bae6fd'
+
+  return (
+    <group position={position}>
+      {/* Stand base outside top board edge */}
+      <RoundedBox args={[3.95, 0.16, 0.92]} radius={0.05} smoothness={3} position={[0, 0.08, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#1e293b" roughness={0.65} metalness={0.25} />
+      </RoundedBox>
+      <mesh position={[-1.05, 0.42, -0.05]} castShadow>
+        <boxGeometry args={[0.12, 0.56, 0.12]} />
+        <meshStandardMaterial color="#475569" roughness={0.45} metalness={0.55} />
+      </mesh>
+      <mesh position={[1.05, 0.42, -0.05]} castShadow>
+        <boxGeometry args={[0.12, 0.56, 0.12]} />
+        <meshStandardMaterial color="#475569" roughness={0.45} metalness={0.55} />
+      </mesh>
+
+      {/* Left & Right Fountain Firework Launch Tubes */}
+      {[-1.86, 1.86].map((nozzleX) => (
+        <group key={nozzleX} position={[nozzleX, 0.16, 0.22]}>
+          <mesh position={[0, 0.14, 0]} castShadow>
+            <cylinderGeometry args={[0.095, 0.125, 0.28, 12]} />
+            <meshStandardMaterial color="#b91c1c" roughness={0.4} metalness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.26, 0]}>
+            <cylinderGeometry args={[0.1, 0.1, 0.04, 12]} />
+            <meshStandardMaterial color="#fbbf24" roughness={0.28} metalness={0.75} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Celebratory Fountain Fireworks when advancing phase */}
+      {burstActive && <PhaseFountainFireworksFX burstId={burstSeq} accentColor={accentColor} />}
+
+      {/* Tilted Billboard Plaque facing camera */}
+      <group position={[0, 0.92, 0.02]} rotation={[-0.36, 0, 0]}>
+        <RoundedBox args={[3.35, 1.06, 0.14]} radius={0.06} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color="#0f172a" roughness={0.55} metalness={0.28} />
+        </RoundedBox>
+        <RoundedBox args={[3.18, 0.9, 0.04]} radius={0.04} smoothness={2} position={[0, 0, 0.065]}>
+          <meshStandardMaterial
+            color="#0b1325"
+            emissive={accentColor}
+            emissiveIntensity={burstActive ? 0.45 : rentPhase >= 2 ? 0.22 : 0.08}
+            roughness={0.4}
+          />
+        </RoundedBox>
+        {/* Top trim bar */}
+        <mesh position={[0, 0.42, 0.08]}>
+          <boxGeometry args={[2.9, 0.07, 0.03]} />
+          <meshStandardMaterial
+            color={accentColor}
+            emissive={accentColor}
+            emissiveIntensity={burstActive ? 0.85 : 0.45}
+          />
+        </mesh>
+
+        <Text
+          position={[0, 0.18, 0.095]}
+          font={GAME_FONT_URL}
+          fontSize={0.26}
+          color="#ffffff"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.022}
+          outlineColor="#020617"
+        >
+          {`FASE ${rentPhase}`}
+        </Text>
+        <Text
+          position={[0, -0.18, 0.095]}
+          font={GAME_FONT_URL}
+          fontSize={0.23}
+          color={textColor}
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.02}
+          outlineColor="#020617"
+        >
+          {`SEWA ${multiplierLabel}`}
+        </Text>
+      </group>
+    </group>
+  )
+})
+
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
@@ -266,6 +535,7 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
 
       <BanknoteStack position={[5.2, -0.18, 7.6]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
       <MiniBankVault3D position={BANK_VAULT_WORLD_POS} />
+      <RentPhaseBoard3D position={[0, -0.18, -7.45]} />
     </group>
   )
 })

@@ -332,6 +332,7 @@ export interface GameState {
   reverseRentCasterId?: string | null
   hiddenTraps?: HiddenTrap[]
   bonusRolls?: number
+  rentPhase?: number
   chanceOrder: number[]
   communityChestOrder: number[]
   chanceCursor: number
@@ -846,6 +847,11 @@ export type GameEvent =
       playerId: string
       skillId: ActiveSkillId
       summary: string
+    }
+  | {
+      type: 'RENT_PHASE_ADVANCED'
+      phase: number
+      multiplier: number
     }
 
 export interface ReducerResult {

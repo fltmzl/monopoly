@@ -6,7 +6,9 @@ import {
   COLOR_GROUP_HEX,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
+  formatRentMultiplier,
   getEffectivePropertyBuyPrice,
+  getRentPhaseMultiplier,
   getTileById,
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
@@ -126,6 +128,7 @@ export function BuyPropertyModal() {
         <DeedCard
           key={tile.id}
           tile={tile}
+          rentPhase={game.rentPhase ?? 1}
           note={
             <GamePanel className="flex items-center justify-between gap-2 rounded-2xl border-amber-300/35 px-3 py-2.5">
               <div className="flex items-center gap-2">
@@ -214,6 +217,7 @@ export function TileInspector() {
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
+  const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
   const displayDice = useGameStore((s) => s.displayDice)
@@ -240,6 +244,8 @@ export function TileInspector() {
     hoveredTile && !hoveredOwnerId
       ? isTileLockedByCountryBuyFirst(hoveredTile, owners, countryBuyFirst)
       : null
+  const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
+  const phaseMultiplierLabel = formatRentMultiplier(phaseMultiplier)
   const currentRent =
     tile && ownerId
       ? calculateTileRent(
@@ -252,8 +258,11 @@ export function TileInspector() {
           undefined,
           owner?.passiveSkill,
           skillRentBoostByPlayer,
+          rentPhase,
         )
-      : tile?.baseRent
+      : tile?.baseRent !== undefined
+        ? Math.floor(tile.baseRent * phaseMultiplier)
+        : undefined
 
   return (
     <>
@@ -310,7 +319,7 @@ export function TileInspector() {
                       Sewa:{' '}
                       <strong className="text-emerald-700">
                         {hoveredTile.type === 'utility'
-                          ? `${UTILITY_DICE_MULTIPLIERS[0]}x/${UTILITY_DICE_MULTIPLIERS[1]}x`
+                          ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x/${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x`
                           : `$${
                               hoveredOwnerId
                                 ? calculateTileRent(
@@ -323,10 +332,16 @@ export function TileInspector() {
                                     undefined,
                                     hoveredOwner?.passiveSkill,
                                     skillRentBoostByPlayer,
+                                    rentPhase,
                                   )
-                                : hoveredTile.baseRent
+                                : Math.floor(hoveredTile.baseRent * phaseMultiplier)
                             }`}
                       </strong>
+                      {phaseMultiplier > 1 && (
+                        <span className="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-black text-amber-800">
+                          {phaseMultiplierLabel}
+                        </span>
+                      )}
                     </span>
                   )}
                   {hoveredMortgaged && (
@@ -425,6 +440,7 @@ export function TileInspector() {
             tile={tile}
             houseLevel={houseLevel}
             mortgaged={isTileMortgaged}
+            rentPhase={rentPhase}
             activeRent={
               ownerId
                 ? isTileMortgaged
@@ -432,8 +448,8 @@ export function TileInspector() {
                   : tile.type === 'utility'
                     ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
                         .length >= 2
-                      ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
-                      : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
+                      ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
+                      : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
                     : currentRent
                 : undefined
             }

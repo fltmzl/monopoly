@@ -9,6 +9,32 @@ export const JAIL_TILE_ID = 10
 export const JAIL_BAIL_COST = 50
 export const RAILROAD_RENT_LEVELS = [35, 75, 150, 300] as const
 export const UTILITY_DICE_MULTIPLIERS = [10, 20] as const
+export const RENT_PHASE_BASE_TURNS = 30
+
+export function getRentPhaseStartTurn(rentPhase = 1): number {
+  const safePhase = Number.isFinite(rentPhase) ? Math.max(1, Math.trunc(rentPhase)) : 1
+  if (safePhase <= 1) return 1
+  return RENT_PHASE_BASE_TURNS * (2 ** (safePhase - 1) - 1)
+}
+
+export function getRentPhaseFromTurn(turnNumber = 1): number {
+  const safeTurn = Number.isFinite(turnNumber) ? Math.max(1, Math.trunc(turnNumber)) : 1
+  let phase = 1
+  while (safeTurn >= getRentPhaseStartTurn(phase + 1)) {
+    phase += 1
+  }
+  return phase
+}
+
+export function getRentPhaseMultiplier(rentPhase = 1): number {
+  const safePhase = Number.isFinite(rentPhase) ? Math.max(1, Math.trunc(rentPhase)) : 1
+  const tenths = 10 + Math.floor(((safePhase - 1) * 5) / 2)
+  return tenths / 10
+}
+
+export function formatRentMultiplier(multiplier: number): string {
+  return `${Number.isInteger(multiplier) ? multiplier : multiplier.toFixed(1)}×`
+}
 
 export const PLAYER_COLORS = [
   '#ef4444', // Merah

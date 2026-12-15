@@ -21,8 +21,10 @@ import {
   COMMUNITY_CHEST_CARDS,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
+  formatRentMultiplier,
   getActiveSkill,
   getPassiveSkill,
+  getRentPhaseMultiplier,
   getTileById,
   matchesTileSearchQuery,
 } from '../engine'
@@ -69,6 +71,8 @@ export function PropertyWalletModal() {
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
+  const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
+  const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
   const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
   const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
@@ -490,9 +494,9 @@ export function PropertyWalletModal() {
                         ? '$0'
                         : tile.type === 'utility'
                           ? utilityCount >= 2
-                            ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
-                            : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
-                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer)}`
+                            ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
+                            : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
+                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer, rentPhase)}`
 
                     return (
                       <button
@@ -539,6 +543,11 @@ export function PropertyWalletModal() {
                           <div className="relative z-10 flex items-end justify-between gap-1">
                             <span className="rounded-lg bg-slate-950/80 px-2 py-0.5 font-display text-xs font-extrabold text-amber-300">
                               Sewa {activeRentLabel}
+                              {phaseMultiplier > 1 && !isMortgaged && !isEmbargoed && (
+                                <span className="ml-1 text-[10px] text-rose-300">
+                                  ({formatRentMultiplier(phaseMultiplier)})
+                                </span>
+                              )}
                             </span>
                             {isMortgaged ? (
                               <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
@@ -595,6 +604,7 @@ export function PropertyWalletModal() {
             tile={inspectTile}
             houseLevel={houses[inspectTile.id] ?? 0}
             mortgaged={Boolean(mortgaged[inspectTile.id])}
+            rentPhase={rentPhase}
             activeRent={
               mortgaged[inspectTile.id] ||
               (inspectTile.group && embargoedGroups[inspectTile.group])
@@ -602,8 +612,8 @@ export function PropertyWalletModal() {
                 : inspectTile.type === 'utility'
                   ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
                       .length >= 2
-                    ? `${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`
-                    : `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
+                    ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
+                    : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
                   : calculateTileRent(
                       inspectTile,
                       owners,
@@ -614,6 +624,7 @@ export function PropertyWalletModal() {
                       embargoedGroups,
                       player.passiveSkill,
                       skillRentBoostByPlayer,
+                      rentPhase,
                     )
             }
             note={

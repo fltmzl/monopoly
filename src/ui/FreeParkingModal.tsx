@@ -298,6 +298,11 @@ export function FreeParkingModal() {
                         7,
                         game.houses,
                         game.mortgaged,
+                        game.rentBoostByPlayer,
+                        game.embargoedGroups,
+                        owner.passiveSkill,
+                        game.skillRentBoostByPlayer,
+                        game.rentPhase ?? 1,
                       )
                       subLabel = `${owner.name} • Sewa ~$${rent}`
                       subTone = 'text-rose-300'

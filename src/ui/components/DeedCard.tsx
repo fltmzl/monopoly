@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { Building2, Home, RotateCw } from 'lucide-react'
-import { COLOR_GROUP_HEX, RAILROAD_RENT_LEVELS, UTILITY_DICE_MULTIPLIERS } from '../../engine'
+import {
+  COLOR_GROUP_HEX,
+  RAILROAD_RENT_LEVELS,
+  UTILITY_DICE_MULTIPLIERS,
+  formatRentMultiplier,
+  getRentPhaseMultiplier,
+} from '../../engine'
 import type { Tile } from '../../engine'
 import { CountryFlag } from './CountryFlag'
 
@@ -11,6 +17,7 @@ export interface DeedCardProps {
   activeRent?: number | string
   houseLevel?: number
   mortgaged?: boolean
+  rentPhase?: number
   defaultFlipped?: boolean
   footer?: ReactNode
   note?: ReactNode
@@ -63,6 +70,7 @@ export function DeedCard({
   activeRent,
   houseLevel = 0,
   mortgaged = false,
+  rentPhase = 1,
   defaultFlipped = false,
   footer,
   note,
@@ -77,6 +85,8 @@ export function DeedCard({
 
   const price = tile.price ?? 0
   const baseRent = tile.baseRent ?? 0
+  const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
+  const phaseMultiplierLabel = formatRentMultiplier(phaseMultiplier)
   const clampedLevel = tile.type === 'property' ? Math.max(0, Math.min(5, houseLevel)) : 0
   const rentLabel =
     tile.type === 'railroad'
@@ -89,18 +99,24 @@ export function DeedCard({
             ? `harga sewa (${clampedLevel} rumah)`
             : 'harga sewa tanah'
 
+  const scaledBaseRent = Math.floor(baseRent * phaseMultiplier)
+  const scaledUtilityOneX = Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)
+  const scaledUtilityTwoX = Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)
   const rentDisplay =
     activeRent !== undefined
       ? typeof activeRent === 'number'
         ? `$${activeRent}`
         : activeRent
       : tile.type === 'utility'
-        ? `${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`
-        : `$${baseRent}`
+        ? `${scaledUtilityOneX}x Dadu`
+        : `$${scaledBaseRent}`
 
   const isBoosted =
-    clampedLevel === 0 && typeof activeRent === 'number' && baseRent > 0 && activeRent > baseRent
-  const rentLevels = tile.rentLevels ?? [
+    clampedLevel === 0 &&
+    typeof activeRent === 'number' &&
+    baseRent > 0 &&
+    activeRent >= Math.floor(baseRent * 2 * phaseMultiplier)
+  const rawRentLevels = tile.rentLevels ?? [
     tile.baseRent ?? 10,
     (tile.baseRent ?? 10) * 4,
     (tile.baseRent ?? 10) * 11,
@@ -108,6 +124,7 @@ export function DeedCard({
     (tile.baseRent ?? 10) * 35,
     (tile.baseRent ?? 10) * 48,
   ]
+  const rentLevels = rawRentLevels.map((lvl) => Math.floor(lvl * phaseMultiplier))
   const houseCost = tile.houseCost ?? 100
   const mortgage = tile.mortgageValue ?? Math.floor(price / 2)
   const useDarkTextOnFront = tile.group === 'yellow' || tile.type === 'railroad'
@@ -202,6 +219,11 @@ export function DeedCard({
                     {tile.isCountryHub && tile.countryCode && (
                       <CountryFlag code={tile.countryCode} className="h-5 w-8" />
                     )}
+                    {phaseMultiplier > 1 && (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full border border-amber-300/60 bg-slate-950/75 px-2.5 py-0.5 text-[10px] font-black text-amber-300 shadow-xs backdrop-blur-xs">
+                        🔥 Fase {rentPhase} • {phaseMultiplierLabel}
+                      </span>
+                    )}
                     {mortgaged ? (
                       <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-300/60 bg-rose-600/90 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-white uppercase shadow-xs">
                         Tergadai
@@ -271,6 +293,11 @@ export function DeedCard({
                 <h3 className="font-display text-2xl leading-none font-extrabold text-slate-700">
                   Biaya Sewa
                 </h3>
+                {phaseMultiplier > 1 && (
+                  <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 ring-1 ring-amber-400/70">
+                    🔥 Fase {rentPhase} (Sewa {phaseMultiplierLabel})
+                  </span>
+                )}
               </div>
               <div className="flex flex-col items-end gap-1">
                 <span
@@ -303,7 +330,7 @@ export function DeedCard({
                     <RentTableRow
                       key={idx}
                       label="Bandara"
-                      value={`$${amount}`}
+                      value={`$${Math.floor(amount * phaseMultiplier)}`}
                       badgeNumber={idx + 1}
                       isLast={idx === RAILROAD_RENT_LEVELS.length - 1}
                     />
@@ -311,10 +338,10 @@ export function DeedCard({
                 </>
               ) : (
                 <>
-                  <RentTableRow label="1 Utilitas" value={`${UTILITY_DICE_MULTIPLIERS[0]}x Dadu`} />
+                  <RentTableRow label="1 Utilitas" value={`${scaledUtilityOneX}x Dadu`} />
                   <RentTableRow
                     label="2 Utilitas"
-                    value={`${UTILITY_DICE_MULTIPLIERS[1]}x Dadu`}
+                    value={`${scaledUtilityTwoX}x Dadu`}
                     isLast
                   />
                 </>

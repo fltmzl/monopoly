@@ -44,7 +44,10 @@ import {
   PLAYER_COLORS,
   createInitialGameState,
   decideBotAction,
+  formatRentMultiplier,
   gameReducer,
+  getRentPhaseFromTurn,
+  getRentPhaseMultiplier,
   getTileById,
   normalizeGameConfig,
   normalizeGameState,
@@ -437,6 +440,17 @@ function pickBannerFromEvents(
       title: `${loser?.name ?? 'Pemain'} BANGKRUT!`,
       subtitle: 'Keluar dari permainan!',
       tone: 'red',
+    }
+  }
+
+  const phaseAdvanced = events.find((e) => e.type === 'RENT_PHASE_ADVANCED')
+  if (phaseAdvanced) {
+    return {
+      title: `🔥 FASE ${phaseAdvanced.phase} DIMULAI!`,
+      subtitle: `Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(phaseAdvanced.multiplier)}!`,
+      tone: 'red',
+      emphasis: true,
+      durationMs: 4200,
     }
   }
 
@@ -948,6 +962,7 @@ interface GameStoreState {
   devSetPropertyLevel: (tileId: number, level: number, ownerId?: string) => void
   devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
   devSimulateDebt: (mode: 'survivable' | 'insolvent') => void
+  devSetTurnNumber: (turnNumber: number, bumpMinLap?: boolean) => void
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
@@ -1157,6 +1172,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           e.type === 'SUMMON_ALL_TRIGGERED' ||
           e.type === 'ROBIN_HOOD_TRIGGERED' ||
           e.type === 'SHIELD_BLOCKED_SABOTAGE' ||
+          e.type === 'RENT_PHASE_ADVANCED' ||
           (e.type === 'RISK_CARD_RESOLVED' && e.delta > 0),
       )
     ) {
@@ -2693,6 +2709,47 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         visualPositions: {
           ...s.visualPositions,
           [currentPlayer.id]: 39,
+        },
+      }
+    }),
+
+  devSetTurnNumber: (turnNumber, bumpMinLap = false) =>
+    set((s) => {
+      const nextTurn = Math.max(1, Math.round(turnNumber))
+      const prevPhase = s.game.rentPhase ?? getRentPhaseFromTurn(s.game.turnNumber)
+      const nextPhase = getRentPhaseFromTurn(nextTurn)
+      const nextMultiplier = getRentPhaseMultiplier(nextPhase)
+      const nextPlayers = bumpMinLap
+        ? s.game.players.map((p) => (p.bankrupt ? p : { ...p, laps: p.laps + 1 }))
+        : s.game.players
+      const enteredHigherPhase = nextPhase > prevPhase
+      if (enteredHigherPhase && !s.soundMuted) {
+        soundFX.playDouble()
+      }
+      return {
+        activeBanner: enteredHigherPhase
+          ? {
+              id: ++bannerCounter,
+              title: `🔥 FASE ${nextPhase} DIMULAI!`,
+              subtitle: `Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(nextMultiplier)}!`,
+              tone: 'red',
+              emphasis: true,
+              durationMs: 4200,
+            }
+          : s.activeBanner,
+        game: {
+          ...s.game,
+          turnNumber: nextTurn,
+          rentPhase: nextPhase,
+          players: nextPlayers,
+          logs: [
+            enteredHigherPhase
+              ? `[DEV] Putaran #${nextTurn} → Memasuki FASE ${nextPhase} (Sewa ${formatRentMultiplier(nextMultiplier)})!`
+              : bumpMinLap
+                ? `[DEV] Simulasi Putaran #${nextTurn} (+1 lap seluruh pemain aktif).`
+                : `[DEV] Simulasi Putaran #${nextTurn} (Fase ${nextPhase} • ${formatRentMultiplier(nextMultiplier)}).`,
+            ...s.game.logs,
+          ].slice(0, 40),
         },
       }
     }),
