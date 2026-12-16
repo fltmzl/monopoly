@@ -287,6 +287,14 @@ function pickBannerFromEvents(
         tone: 'red',
       }
     }
+    if (trapTriggered.kind === 'net_snare') {
+      return {
+        title: '🕸️ TERJERAT JARING TAKTIS!',
+        subtitle: `${victim?.name} ketarik jaring ${owner?.name} ke ${tile.shortName}!`,
+        tone: 'gold',
+        emphasis: true,
+      }
+    }
     return {
       title: '🚔 JEBAKAN PENJARA!',
       subtitle: `${victim?.name} kena ranjau ${owner?.name} di ${tile.shortName} & masuk Penjara!`,
@@ -307,6 +315,13 @@ function pickBannerFromEvents(
   const trapPlaced = events.find((e) => e.type === 'TRAP_PLACED')
   if (trapPlaced) {
     const owner = state.players.find((pl) => pl.id === trapPlaced.playerId)
+    if (trapPlaced.kind === 'net_snare') {
+      return {
+        title: '🕸️ JARING TAKTIS DIPASANG!',
+        subtitle: `${owner?.name} memasang jaring (±1 petak) di papan — hati-hati tempatmu berhenti!`,
+        tone: 'blue',
+      }
+    }
     return {
       title: '💣 RANJAU RAHASIA DITANAM!',
       subtitle: `${owner?.name} diam-diam memasang ranjau di papan — hati-hati melangkah!`,

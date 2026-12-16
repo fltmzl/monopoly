@@ -2458,4 +2458,102 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(afterRentRoll.state.players[0].cash).toBe(STARTING_CASH + expectedRentFase2)
     expect(afterRentRoll.state.players[1].cash).toBe(STARTING_CASH - expectedRentFase2)
   })
+
+  it('nerfs deploy_trap skill into Jaring Taktis (net_snare): pulls ±1 landings (4 or 6 -> 5) without mid-path interception', () => {
+    const initial = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, skillsEnabled: true },
+    })
+    const withSkill: GameState = {
+      ...initial,
+      phase: 'awaiting_roll',
+      owners: { 5: 'p1' },
+      players: initial.players.map((p, idx) =>
+        idx === 0
+          ? { ...p, activeSkill: 'deploy_trap', activeSkillCooldown: 0, laps: 1 }
+          : { ...p, position: 2, laps: 1 },
+      ),
+    }
+
+    // p1 activates deploy_trap and places net on tile #5 (even if trapKind omitted/bomb sent)
+    const castNet = gameReducer(withSkill, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(castNet.state.pendingCardAction?.sourceSkillId).toBe('deploy_trap')
+    const placedNet = gameReducer(castNet.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 5,
+    })
+    expect(placedNet.state.hiddenTraps).toHaveLength(1)
+    expect(placedNet.state.hiddenTraps?.[0]).toMatchObject({
+      ownerId: 'p1',
+      tileId: 5,
+      kind: 'net_snare',
+    })
+
+    // Placing a second net replaces the first (max 1 active net per player)
+    const readySecondNet: GameState = {
+      ...placedNet.state,
+      players: placedNet.state.players.map((p, idx) =>
+        idx === 0 ? { ...p, activeSkillCooldown: 0 } : p,
+      ),
+    }
+    const castSecond = gameReducer(readySecondNet, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    const movedNet = gameReducer(castSecond.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetTileId: 15,
+    })
+    expect(movedNet.state.hiddenTraps).toHaveLength(1)
+    expect(movedNet.state.hiddenTraps?.[0]?.tileId).toBe(15)
+
+    // 1) Passing OVER #4, #5, #6 (rolling 6 from #2 -> #8) must NOT trigger net at #5!
+    const p2TurnWithNetAt5: GameState = {
+      ...placedNet.state,
+      currentPlayerIndex: 1,
+    }
+    const passOver = gameReducer(p2TurnWithNetAt5, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [2, 4],
+    })
+    expect(passOver.state.players[1].position).toBe(8)
+    expect(passOver.state.hiddenTraps).toHaveLength(1)
+
+    // 2) Landing at #4 (Bea Cukai, 2 + 2) pulls p2 forward onto #5 & charges #5 airport rent ($35) to p1 instead of #4 tax!
+    const landAt4 = gameReducer(p2TurnWithNetAt5, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 1],
+    })
+    expect(landAt4.state.players[1].position).toBe(5)
+    expect(landAt4.state.hiddenTraps).toHaveLength(0)
+    expect(
+      landAt4.events.some(
+        (e) => e.type === 'TRAP_TRIGGERED' && e.kind === 'net_snare' && e.tileId === 5,
+      ),
+    ).toBe(true)
+    expect(landAt4.state.players[1].cash).toBe(STARTING_CASH - 35)
+    expect(landAt4.state.players[0].cash).toBe(STARTING_CASH + 35)
+
+    // 3) Landing at #6 (2 + 4 from #2 -> #6) pulls p2 backward onto #5 & charges #5 rent ($35)!
+    const landAt6 = gameReducer(p2TurnWithNetAt5, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(landAt6.state.players[1].position).toBe(5)
+    expect(landAt6.state.hiddenTraps).toHaveLength(0)
+    expect(landAt6.state.players[1].cash).toBe(STARTING_CASH - 35)
+    expect(landAt6.state.players[0].cash).toBe(STARTING_CASH + 35)
+
+    // 4) Landing directly at #5 (2 + 3 from #2 -> #5) consumes net & charges #5 rent ($35)!
+    const landAt5 = gameReducer(p2TurnWithNetAt5, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(landAt5.state.players[1].position).toBe(5)
+    expect(landAt5.state.hiddenTraps).toHaveLength(0)
+    expect(landAt5.state.players[1].cash).toBe(STARTING_CASH - 35)
+    expect(landAt5.state.players[0].cash).toBe(STARTING_CASH + 35)
+  })
 })

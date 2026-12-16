@@ -62,7 +62,7 @@ export interface HeldDeckCard {
   cardIndex: number
 }
 
-export type HiddenTrapKind = 'cash_bomb' | 'teleport_owner' | 'steal_card' | 'jail_trap'
+export type HiddenTrapKind = 'cash_bomb' | 'teleport_owner' | 'steal_card' | 'jail_trap' | 'net_snare'
 
 export interface HiddenTrap {
   id: string

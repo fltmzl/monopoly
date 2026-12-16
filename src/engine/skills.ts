@@ -126,12 +126,13 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
   },
   {
     id: 'deploy_trap',
-    name: 'Ranjau Taktis',
-    emoji: '💣',
+    name: 'Jaring Taktis',
+    emoji: '🕸️',
     cooldown: 5,
     needsTargetModal: true,
-    shortLabel: 'Tanam Ranjau Rahasia',
-    description: 'Langsung pasang 1 Ranjau Rahasia pilihanmu sebelum melempar dadu.',
+    shortLabel: 'Pasang Jaring (±1 Petak)',
+    description:
+      'Pasang 1 Jaring di petak pilihan (maks 1 aktif). Lawan yang berhenti di petak ini atau ±1 petak di sebelahnya akan ketarik ke petak jaring!',
   },
   {
     id: 'freeze_rent',

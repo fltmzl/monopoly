@@ -211,7 +211,7 @@ export function CardTargetModal() {
     } else if (pendingCard.kind === 'risk_choice') {
       setSelectedChoiceOption('risk')
     } else if (pendingCard.kind === 'place_trap') {
-      setSelectedTrapKind('cash_bomb')
+      setSelectedTrapKind(pendingCard.sourceSkillId === 'deploy_trap' ? 'net_snare' : 'cash_bomb')
       setSelectedTargetTileId(placeTrapTiles[0]?.id ?? null)
     }
   }, [
@@ -530,7 +530,9 @@ export function CardTargetModal() {
                                 : pendingCard.kind === 'risk_choice'
                                   ? 'Ambil uang aman atau bertaruh lemparan dadu untuk hadiah berlipat:'
                                   : pendingCard.kind === 'place_trap'
-                                    ? 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
+                                    ? pendingCard.sourceSkillId === 'deploy_trap'
+                                      ? 'Pilih 1 petak jaring (maks 1 aktif) — lawan yang berhenti di petak ini atau ±1 di sebelahnya akan ketarik masuk!'
+                                      : 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
                                     : pendingCard.kind === 'precision_roll'
                                       ? 'Pilih hasil lemparan dadumu berikutnya harus Ganjil atau Genap:'
                                       : pendingCard.kind === 'pickpocket'
@@ -1051,48 +1053,58 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'place_trap' && (
           <div className="mb-4 space-y-3">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {(
-                [
-                  {
-                    kind: 'cash_bomb',
-                    title: '💣 Bom Tunai',
-                    desc: 'Sedot 25% uang tunai lawan ($40–$350) langsung ke kasmu!',
-                  },
-                  {
-                    kind: 'teleport_owner',
-                    title: '🌀 Portal Sewa Paksa',
-                    desc: 'Lempar korban langsung ke properti termahalmu (atau mundur 6 petak)!',
-                  },
-                  {
-                    kind: 'steal_card',
-                    title: '🃏 Rampas Kartu',
-                    desc: 'Curi 1 kartu pegangan lawan (Angel/Perisai/Diskon/Penjara) atau $120!',
-                  },
-                  {
-                    kind: 'jail_trap',
-                    title: '🚔 Jebakan Penjara',
-                    desc: 'Hentikan langkah lawan & langsung jebloskan masuk Penjara!',
-                  },
-                ] as { kind: HiddenTrapKind; title: string; desc: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.kind}
-                  type="button"
-                  onClick={() => setSelectedTrapKind(opt.kind)}
-                  className={`cursor-pointer rounded-xl border-2 p-2.5 text-left transition ${
-                    selectedTrapKind === opt.kind
-                      ? 'border-rose-300 bg-rose-500/25 text-white shadow'
-                      : 'border-white/15 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
-                  }`}
-                >
-                  <div className="font-display text-xs font-extrabold text-amber-200">
-                    {opt.title}
-                  </div>
-                  <p className="mt-0.5 text-[10px] leading-snug text-slate-300">{opt.desc}</p>
-                </button>
-              ))}
-            </div>
+            {pendingCard.sourceSkillId === 'deploy_trap' ? (
+              <div className="rounded-xl border border-cyan-300/40 bg-cyan-950/45 px-3 py-2.5 text-xs font-semibold text-cyan-100">
+                🕸️ <strong>Jaring Taktis (±1 Petak)</strong>: Misal dipasang di petak{' '}
+                <strong className="text-amber-300">#5</strong>, lawan yang <em>berhenti</em> di{' '}
+                <strong className="text-white">#4</strong>, <strong className="text-white">#5</strong>, atau{' '}
+                <strong className="text-white">#6</strong> langsung ketarik ke{' '}
+                <strong className="text-amber-300">#5</strong>! Tidak mencegat pemain yang sekadar lewat.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    {
+                      kind: 'cash_bomb',
+                      title: '💣 Bom Tunai',
+                      desc: 'Sedot 25% uang tunai lawan ($40–$350) langsung ke kasmu!',
+                    },
+                    {
+                      kind: 'teleport_owner',
+                      title: '🌀 Portal Sewa Paksa',
+                      desc: 'Lempar korban langsung ke properti termahalmu (atau mundur 6 petak)!',
+                    },
+                    {
+                      kind: 'steal_card',
+                      title: '🃏 Rampas Kartu',
+                      desc: 'Curi 1 kartu pegangan lawan (Angel/Perisai/Diskon/Penjara) atau $120!',
+                    },
+                    {
+                      kind: 'jail_trap',
+                      title: '🚔 Jebakan Penjara',
+                      desc: 'Hentikan langkah lawan & langsung jebloskan masuk Penjara!',
+                    },
+                  ] as { kind: HiddenTrapKind; title: string; desc: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.kind}
+                    type="button"
+                    onClick={() => setSelectedTrapKind(opt.kind)}
+                    className={`cursor-pointer rounded-xl border-2 p-2.5 text-left transition ${
+                      selectedTrapKind === opt.kind
+                        ? 'border-rose-300 bg-rose-500/25 text-white shadow'
+                        : 'border-white/15 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <div className="font-display text-xs font-extrabold text-amber-200">
+                      {opt.title}
+                    </div>
+                    <p className="mt-0.5 text-[10px] leading-snug text-slate-300">{opt.desc}</p>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
               {placeTrapTiles
@@ -1105,6 +1117,9 @@ export function CardTargetModal() {
                 const ownerId = game.owners[tile.id]
                 const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
                 const selected = selectedTargetTileId === tile.id
+                const isNetSkill = pendingCard.sourceSkillId === 'deploy_trap'
+                const prevId = (tile.id - 1 + BOARD_SIZE) % BOARD_SIZE
+                const nextId = (tile.id + 1) % BOARD_SIZE
                 const nearbyOpp = game.players.find((p) => {
                   if (p.bankrupt || p.id === cardPlayer.id || p.inJail) return false
                   const ahead = (tile.id - p.position + 40) % 40
@@ -1117,7 +1132,9 @@ export function CardTargetModal() {
                     onClick={() => setSelectedTargetTileId(tile.id)}
                     className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-extrabold transition ${
                       selected
-                        ? 'border-rose-300 bg-rose-500/20 text-white shadow'
+                        ? isNetSkill
+                          ? 'border-cyan-300 bg-cyan-500/20 text-white shadow'
+                          : 'border-rose-300 bg-rose-500/20 text-white shadow'
                         : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
                     }`}
                   >
@@ -1129,6 +1146,11 @@ export function CardTargetModal() {
                       <span className="truncate">
                         #{tile.id} {tile.name}
                       </span>
+                      {isNetSkill && (
+                        <span className="shrink-0 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] text-cyan-200">
+                          Jerat #{prevId},#{tile.id},#{nextId}
+                        </span>
+                      )}
                       {nearbyOpp && (
                         <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] text-amber-200">
                           Jalur {nearbyOpp.name}

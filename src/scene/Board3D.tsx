@@ -1216,13 +1216,15 @@ function HiddenTrapBeacon3D({
 }) {
   const coreRef = useRef<THREE.Mesh>(null)
   const color =
-    kind === 'cash_bomb'
-      ? '#ef4444'
-      : kind === 'teleport_owner'
-        ? '#a855f7'
-        : kind === 'steal_card'
-          ? '#f59e0b'
-          : '#38bdf8'
+    kind === 'net_snare'
+      ? '#22d3ee'
+      : kind === 'cash_bomb'
+        ? '#ef4444'
+        : kind === 'teleport_owner'
+          ? '#a855f7'
+          : kind === 'steal_card'
+            ? '#f59e0b'
+            : '#38bdf8'
 
   useFrame((state) => {
     const m = coreRef.current

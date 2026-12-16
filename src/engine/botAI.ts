@@ -657,6 +657,7 @@ export function decideBotAction(state: GameState): GameAction | null {
     }
 
     if (kind === 'place_trap') {
+      const isNetSkill = state.pendingCardAction?.sourceSkillId === 'deploy_trap'
       const ownTrapTileIds = new Set(
         (state.hiddenTraps ?? [])
           .filter((tr) => tr.ownerId === currentPlayer.id)
@@ -679,18 +680,33 @@ export function decideBotAction(state: GameState): GameAction | null {
           let score = 0
           for (const opp of opponents) {
             const ahead = (tile.id - opp.position + BOARD_SIZE) % BOARD_SIZE
-            if (ahead >= 4 && ahead <= 9) {
+            if (isNetSkill) {
+              // Nets catch landings at tile-1, tile, tile+1 (dice 6-8 ahead -> covers 5..9)
+              if (ahead >= 4 && ahead <= 9) {
+                const weight = opp.id === primaryTarget?.id ? 2.5 : 1.3
+                score += (ahead >= 5 && ahead <= 8 ? 22 : 12) * weight
+              }
+            } else if (ahead >= 4 && ahead <= 9) {
               const weight = opp.id === primaryTarget?.id ? 3 : 1.5
               const distanceBonus = ahead >= 6 && ahead <= 8 ? 25 : 14
               score += distanceBonus * weight
             }
           }
           if (state.owners[tile.id] === currentPlayer.id && !state.mortgaged[tile.id]) {
-            score += 18 + (state.houses[tile.id] ?? 0) * 10
+            score += (isNetSkill ? 34 : 18) + (state.houses[tile.id] ?? 0) * (isNetSkill ? 18 : 10)
           }
           if (score > bestScore) {
             bestScore = score
             bestTileId = tile.id
+          }
+        }
+
+        if (isNetSkill) {
+          return {
+            type: 'RESOLVE_CARD_TARGET',
+            playerId: currentPlayer.id,
+            targetTileId: bestTileId,
+            trapKind: 'net_snare',
           }
         }
 

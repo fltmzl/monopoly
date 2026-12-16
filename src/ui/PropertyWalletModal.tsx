@@ -228,6 +228,7 @@ export function PropertyWalletModal() {
                 teleport_owner: 'Portal Sewa Paksa',
                 steal_card: 'Rampas Kartu',
                 jail_trap: 'Jebakan Penjara',
+                net_snare: 'Jaring Taktis (±1)',
               }
               const embargoedOwnedGroups = Array.from(
                 new Set(

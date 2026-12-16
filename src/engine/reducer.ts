@@ -978,6 +978,7 @@ export function normalizeGameState(
     'teleport_owner',
     'steal_card',
     'jail_trap',
+    'net_snare',
   ])
   const activePlayerIds = new Set(players.filter((p) => !p.bankrupt).map((p) => p.id))
   const hiddenTraps: HiddenTrap[] = Array.isArray(raw.hiddenTraps)
@@ -1544,7 +1545,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
         },
         logs: appendLog(
           state.logs,
-          `💣 ${currentPlayer.name} menyiapkan Ranjau Taktis sebelum melempar dadu!`,
+          `🕸️ ${currentPlayer.name} menyiapkan Jaring Taktis (±1 petak) sebelum melempar dadu!`,
         ),
       },
       events: [],
@@ -2112,6 +2113,7 @@ function findFirstOpponentTrapAlongPath(
   for (let step = 1; step <= forwardSteps; step += 1) {
     const cand = (from + step) % BOARD_SIZE
     const trap = traps.find((tr) => {
+      if (tr.kind === 'net_snare') return false // Nets only trigger on exact/±1 landing, never mid-roll pass
       if (tr.tileId !== cand || tr.ownerId === player.id) return false
       const owner = state.players.find((p) => p.id === tr.ownerId)
       return Boolean(owner && !owner.bankrupt)
@@ -2125,6 +2127,35 @@ function findFirstOpponentTrapAlongPath(
     }
   }
   return null
+}
+
+function findMatchingOpponentNetSnare(
+  state: GameState,
+  player: Player,
+  landingTileId: number,
+): HiddenTrap | null {
+  const traps = state.hiddenTraps ?? []
+  if (traps.length === 0) return null
+  const isOwnerActive = (ownerId: string) => {
+    if (ownerId === player.id) return false
+    const owner = state.players.find((p) => p.id === ownerId)
+    return Boolean(owner && !owner.bankrupt)
+  }
+
+  // Prefer exact tile match before ±1 adjacent pull
+  const exact = traps.find(
+    (tr) => tr.kind === 'net_snare' && tr.tileId === landingTileId && isOwnerActive(tr.ownerId),
+  )
+  if (exact) return exact
+
+  return (
+    traps.find((tr) => {
+      if (tr.kind !== 'net_snare' || !isOwnerActive(tr.ownerId)) return false
+      const prevTile = (tr.tileId - 1 + BOARD_SIZE) % BOARD_SIZE
+      const nextTile = (tr.tileId + 1) % BOARD_SIZE
+      return landingTileId === prevTile || landingTileId === nextTile
+    }) ?? null
+  )
 }
 
 function stealOneHeldCardFromPlayer(
@@ -2717,6 +2748,7 @@ function resolveTileLanding(
   allowDoubleRollAgain: boolean,
   events: GameEvent[],
   cardDepth: number,
+  allowNetSnare = true,
 ): ReducerResult {
   let state = inputState
   const player = state.players.find((p) => p.id === playerId)!
@@ -2734,6 +2766,65 @@ function resolveTileLanding(
         logs: appendLog(state.logs, `${player.name}: ${message}`),
       },
       events,
+    }
+  }
+
+  // Skill Jaring Taktis (net_snare): catches opponents who STOP on trap tile or ±1 neighbor tile
+  if (allowNetSnare) {
+    const netSnare = findMatchingOpponentNetSnare(state, player, tileId)
+    if (netSnare) {
+      const owner = state.players.find((p) => p.id === netSnare.ownerId)!
+      const trapTile = getTileById(netSnare.tileId)
+      const pulledFromNeighbor = tileId !== netSnare.tileId
+      const remainingTraps = (state.hiddenTraps ?? []).filter((tr) => tr.id !== netSnare.id)
+      const nextPlayers = pulledFromNeighbor
+        ? state.players.map((p) => (p.id === playerId ? { ...p, position: netSnare.tileId } : p))
+        : state.players
+
+      if (pulledFromNeighbor) {
+        const pullStep = netSnare.tileId === (tileId + 1) % BOARD_SIZE ? 1 : -1
+        events.push({
+          type: 'TOKEN_MOVED',
+          playerId,
+          from: tileId,
+          to: netSnare.tileId,
+          steps: pullStep,
+          passedGo: false,
+        })
+      }
+
+      events.push({
+        type: 'TRAP_TRIGGERED',
+        tileId: netSnare.tileId,
+        kind: 'net_snare',
+        ownerId: owner.id,
+        victimId: playerId,
+        cashDelta: 0,
+        bouncedToTileId: netSnare.tileId,
+      })
+
+      const logs = appendLog(
+        state.logs,
+        pulledFromNeighbor
+          ? `🕸️ JARING TAKTIS! ${player.name} berhenti di ${landedTile.name} dan langsung ketarik jaring ${owner.name} ke ${trapTile.name}!`
+          : `🕸️ JARING TAKTIS! ${player.name} mendarat tepat di jaring ${owner.name} di ${trapTile.name}!`,
+      )
+
+      return resolveTileLanding(
+        {
+          ...state,
+          players: nextPlayers,
+          hiddenTraps: remainingTraps,
+          logs,
+        },
+        playerId,
+        netSnare.tileId,
+        diceTotal,
+        allowDoubleRollAgain,
+        events,
+        cardDepth,
+        false,
+      )
     }
   }
 
@@ -5130,13 +5221,17 @@ function handleResolveCardTarget(
   }
 
   if (cardAct.kind === 'place_trap') {
+    const isNetSkill = cardAct.sourceSkillId === 'deploy_trap'
     const rawTarget = action.targetTileId
-    const trapKind: HiddenTrapKind = action.trapKind ?? 'cash_bomb'
+    const trapKind: HiddenTrapKind = isNetSkill
+      ? 'net_snare'
+      : (action.trapKind ?? 'cash_bomb')
     const validKinds = new Set<HiddenTrapKind>([
       'cash_bomb',
       'teleport_owner',
       'steal_card',
       'jail_trap',
+      'net_snare',
     ])
     if (rawTarget === undefined || !validKinds.has(trapKind)) {
       return { state, events: [] }
@@ -5156,6 +5251,13 @@ function handleResolveCardTarget(
     )
     if (existingOwn) return { state, events: [] }
 
+    // Max 1 active net snare per owner: deploying a new net replaces their older net
+    const baseTraps = isNetSkill
+      ? (state.hiddenTraps ?? []).filter(
+          (tr) => !(tr.ownerId === currentPlayer.id && tr.kind === 'net_snare'),
+        )
+      : (state.hiddenTraps ?? [])
+
     const newTrap: HiddenTrap = {
       id: `trap-${trapCounter++}`,
       tileId: targetTileId,
@@ -5165,12 +5267,14 @@ function handleResolveCardTarget(
     return {
       state: {
         ...state,
-        hiddenTraps: [...(state.hiddenTraps ?? []), newTrap],
+        hiddenTraps: [...baseTraps, newTrap],
         pendingCardAction: null,
         phase: cardAct.nextPhaseAfter,
         logs: appendLog(
           state.logs,
-          `💣 ${cardAct.cardTitle}: ${currentPlayer.name} menanam 1 Ranjau Rahasia di papan!`,
+          isNetSkill
+            ? `🕸️ ${cardAct.cardTitle}: ${currentPlayer.name} memasang 1 Jaring Taktis di papan (±1 petak)!`
+            : `💣 ${cardAct.cardTitle}: ${currentPlayer.name} menanam 1 Ranjau Rahasia di papan!`,
         ),
       },
       events: [
