@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  BookOpen,
   Bot,
   Check,
   ChevronDown,
@@ -167,6 +168,7 @@ export function LobbyModal() {
   const accountProfile = useGameStore((s) => s.accountProfile)
   const setDiceCollectionOpen = useGameStore((s) => s.setDiceCollectionOpen)
   const setLeaderboardOpen = useGameStore((s) => s.setLeaderboardOpen)
+  const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const equipAccountDiceSkin = useGameStore((s) => s.equipAccountDiceSkin)
 
@@ -582,6 +584,16 @@ export function LobbyModal() {
                 {accountProfile!.availableGachaTickets}!
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            title="Buku Panduan & Aturan Lengkap Monopoly"
+            onClick={() => setManualBookOpen(true)}
+            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition hover:border-sky-300 hover:text-white sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-300 sm:h-4 sm:w-4" />
+            <span className="hidden sm:inline">Panduan</span>
           </button>
 
           <button

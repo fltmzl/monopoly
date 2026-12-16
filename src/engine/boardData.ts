@@ -74,6 +74,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   countryBuyFirst: true,
   skillsEnabled: true,
   skillDraftMode: 'pick',
+  investorCardsEnabled: true,
 }
 
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
@@ -117,6 +118,10 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       partial?.skillDraftMode === 'random' || partial?.skillDraftMode === 'pick'
         ? partial.skillDraftMode
         : DEFAULT_GAME_CONFIG.skillDraftMode,
+    investorCardsEnabled:
+      typeof partial?.investorCardsEnabled === 'boolean'
+        ? partial.investorCardsEnabled
+        : DEFAULT_GAME_CONFIG.investorCardsEnabled,
   }
 }
 

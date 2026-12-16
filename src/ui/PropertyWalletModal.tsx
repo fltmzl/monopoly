@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Ban,
   Bomb,
+  Briefcase,
   Building2,
   Home,
   KeyRound,
@@ -18,11 +19,14 @@ import {
   BOARD_TILES,
   CHANCE_CARDS,
   COLOR_GROUP_HEX,
+  COLOR_GROUP_LABELS,
   COMMUNITY_CHEST_CARDS,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   formatRentMultiplier,
   getActiveSkill,
+  getComplexInvestment,
+  getComplexSingleOwner,
   getPassiveSkill,
   getRentPhaseMultiplier,
   getTileById,
@@ -71,6 +75,7 @@ export function PropertyWalletModal() {
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
+  const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
@@ -240,6 +245,12 @@ export function PropertyWalletModal() {
               const passiveSkillDef = getPassiveSkill(player.passiveSkill)
               const activeSkillDef = getActiveSkill(player.activeSkill)
               const skillCooldown = player.activeSkillCooldown ?? 0
+              const heldInvestments = (
+                Object.entries(complexInvestors) as [
+                  ColorGroup,
+                  NonNullable<(typeof complexInvestors)[ColorGroup]>,
+                ][]
+              ).filter(([, inv]) => inv && inv.investorId === player.id && inv.sharePercent > 0)
               const hasAnyCardOrBuff =
                 Boolean(passiveSkillDef) ||
                 Boolean(activeSkillDef) ||
@@ -248,11 +259,13 @@ export function PropertyWalletModal() {
                 discountCount > 0 ||
                 shieldCount > 0 ||
                 hasRentBoost ||
+                hasSkillRentBoost ||
                 hasReverseRent ||
                 Boolean(player.rentImmunity) ||
                 hasBonusTurn ||
                 ownVisibleTraps.length > 0 ||
-                embargoedOwnedGroups.length > 0
+                embargoedOwnedGroups.length > 0 ||
+                heldInvestments.length > 0
 
               const angelTitles = resolveHeldCardTitles(player.heldAngelCards)
               const jailTitles = resolveHeldCardTitles(player.heldJailCards)
@@ -263,10 +276,11 @@ export function PropertyWalletModal() {
                 <div className="mt-3 rounded-2xl border border-amber-300/20 bg-slate-950/55 p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="font-display text-xs font-extrabold tracking-wide text-amber-200 uppercase">
-                      Kartu Pegangan & Efek Aktif
+                      Kartu Pegangan &amp; Efek Aktif
                     </span>
                     <span className="text-[11px] font-bold text-slate-400">
                       {angelCount + jailCount + discountCount + shieldCount} Kartu
+                      {heldInvestments.length > 0 ? ` • ${heldInvestments.length} Saham Investor` : ''}
                     </span>
                   </div>
 
@@ -438,6 +452,39 @@ export function PropertyWalletModal() {
                           <span>Grup {grp.toUpperCase()} sedang Embargo (Sewa $0)!</span>
                         </div>
                       ))}
+
+                      {(Object.entries(complexInvestors) as [ColorGroup, NonNullable<(typeof complexInvestors)[ColorGroup]>][])
+                        .filter(([, inv]) => inv && inv.investorId === player.id && inv.sharePercent > 0)
+                        .map(([grp, inv]) => {
+                          const ownerId = getComplexSingleOwner(owners, grp)
+                          const groupOwner = players.find((p) => p.id === ownerId)
+                          return (
+                            <div
+                              key={`inv-held-${grp}`}
+                              className="flex items-start gap-2.5 rounded-xl border border-amber-400/45 bg-amber-950/40 p-2.5 sm:col-span-2"
+                            >
+                              <div
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/30 text-white"
+                                style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
+                              >
+                                <Briefcase className="h-4 w-4 drop-shadow" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5 font-display text-xs font-extrabold text-amber-200">
+                                  <span>
+                                    Saham Investor {inv.sharePercent}% • {COLOR_GROUP_LABELS[grp]}
+                                  </span>
+                                  <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] text-emerald-200">
+                                    Gratis Sewa $0
+                                  </span>
+                                </div>
+                                <p className="text-[10px] leading-snug text-slate-300">
+                                  Pemilik: <strong style={{ color: groupOwner?.color ?? '#fff' }}>{groupOwner?.name ?? '-'}</strong> • Modal masuk: ${inv.totalInvested.toLocaleString()} • Terima {inv.sharePercent}% dividen sewa (+15% Korporat) &amp; hasil jual rumah; ikut patungan {inv.sharePercent}% bangun/renovasi.
+                                </p>
+                              </div>
+                            </div>
+                          )
+                        })}
                     </div>
                   )}
                 </div>
@@ -490,6 +537,9 @@ export function PropertyWalletModal() {
                     const level = houses[tile.id] ?? 0
                     const isMortgaged = Boolean(mortgaged[tile.id])
                     const isEmbargoed = Boolean(tile.group && embargoedGroups[tile.group])
+                    const tileInv = tile.group
+                      ? getComplexInvestment({ complexInvestors, owners }, tile.group)
+                      : null
                     const activeRentLabel =
                       isMortgaged || isEmbargoed
                         ? '$0'
@@ -497,7 +547,7 @@ export function PropertyWalletModal() {
                           ? utilityCount >= 2
                             ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
                             : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
-                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer, rentPhase)}`
+                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer, rentPhase, complexInvestors)}`
 
                     return (
                       <button
@@ -538,6 +588,14 @@ export function PropertyWalletModal() {
                             </span>
                             {tile.isCountryHub && tile.countryCode && (
                               <CountryFlag code={tile.countryCode} className="h-3.5 w-5" />
+                            )}
+                            {tileInv && (
+                              <span
+                                className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950 shadow"
+                                title={`Ada investor memegang ${tileInv.sharePercent}% saham (+15% Sewa Korporat & Kebal Takeover)`}
+                              >
+                                💼{tileInv.sharePercent}%
+                              </span>
                             )}
                           </div>
 
@@ -626,15 +684,29 @@ export function PropertyWalletModal() {
                       player.passiveSkill,
                       skillRentBoostByPlayer,
                       rentPhase,
+                      complexInvestors,
                     )
             }
             note={
-              <span>
-                Pemilik: <strong style={{ color: player.color }}>{player.name}</strong>
-                {mortgaged[inspectTile.id] && (
-                  <span className="ml-1.5 text-rose-300">• Tergadai</span>
-                )}
-              </span>
+              (() => {
+                const inv = inspectTile.group
+                  ? getComplexInvestment({ complexInvestors, owners }, inspectTile.group)
+                  : null
+                const invPlayer = inv ? players.find((p) => p.id === inv.investorId) : null
+                return (
+                  <span>
+                    Pemilik: <strong style={{ color: player.color }}>{player.name}</strong>
+                    {mortgaged[inspectTile.id] && (
+                      <span className="ml-1.5 text-rose-300">• Tergadai</span>
+                    )}
+                    {inv && invPlayer && (
+                      <span className="mt-1 block text-[11px] font-extrabold text-amber-300">
+                        💼 Investor: {invPlayer.name} ({inv.sharePercent}%) • +15% Korporat &amp; Kebal Takeover
+                      </span>
+                    )}
+                  </span>
+                )
+              })()
             }
             footer={
               <div className="space-y-2">

@@ -16,8 +16,10 @@ import { DiceCollectionModal } from './ui/DiceCollectionModal'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
 import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
+import { InvestorOfferModal } from './ui/InvestorOfferModal'
 import { LeaderboardModal } from './ui/LeaderboardModal'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
+import { ManualBookModal } from './ui/ManualBookModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
 import { SettingsModal } from './ui/SettingsModal'
@@ -212,6 +214,7 @@ export function App() {
           <AmnestyModal />
           <CardDrawModal />
           <CardTargetModal />
+          <InvestorOfferModal />
           <PropertyWalletModal />
           <SkillDraftModal />
           <VictoryModal />
@@ -271,6 +274,7 @@ export function App() {
       <SettingsModal />
       <DiceCollectionModal />
       <LeaderboardModal />
+      <ManualBookModal />
       <HandoffQRModal />
       <DeviceHandedOffOverlay />
     </main>

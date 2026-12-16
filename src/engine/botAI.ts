@@ -8,9 +8,12 @@ import {
   canMortgageProperty,
   canSellHouse,
   canUnmortgageProperty,
+  computeInvestorPurchaseCost,
+  computeMaxAffordableInvestPercent,
   getEffectiveJailBailCost,
   getEffectivePropertyBuyPrice,
   getPickpocketTargets,
+  isTileProtectedByInvestor,
   ownsFullColorGroup,
 } from './reducer'
 import type {
@@ -341,6 +344,37 @@ export function decideBotAction(state: GameState): GameAction | null {
     return { type: 'PAY_NORMAL_RENT', playerId: currentPlayer.id }
   }
 
+  // 4b-bis2. Investment offer decision when landing on opponent's complete complex
+  if (
+    state.phase === 'awaiting_investment_decision' &&
+    state.pendingInvestmentOffer?.playerId === currentPlayer.id
+  ) {
+    const offer = state.pendingInvestmentOffer
+    const spendableBudget = currentPlayer.cash - SAFETY_CASH_RESERVE
+    if (spendableBudget <= 0 || offer.maxAddPercent <= 0) {
+      return { type: 'RESPOND_INVESTMENT_OFFER', playerId: currentPlayer.id, sharePercent: 0 }
+    }
+    const maxAffordable = computeMaxAffordableInvestPercent(
+      spendableBudget,
+      offer.valuation,
+      offer.maxAddPercent,
+    )
+    if (maxAffordable <= 0) {
+      return { type: 'RESPOND_INVESTMENT_OFFER', playerId: currentPlayer.id, sharePercent: 0 }
+    }
+    const preferredCap = offer.currentSharePercent > 0 ? Math.min(20, offer.maxAddPercent) : 30
+    const chosenPercent = Math.min(preferredCap, maxAffordable)
+    const entryCost = computeInvestorPurchaseCost(offer.valuation, chosenPercent)
+    if (chosenPercent >= 5 || currentPlayer.cash - entryCost >= 220) {
+      return {
+        type: 'RESPOND_INVESTMENT_OFFER',
+        playerId: currentPlayer.id,
+        sharePercent: chosenPercent,
+      }
+    }
+    return { type: 'RESPOND_INVESTMENT_OFFER', playerId: currentPlayer.id, sharePercent: 0 }
+  }
+
   // 4b-ter. Special comeback card target selection
   if (
     state.phase === 'awaiting_card_target' &&
@@ -354,7 +388,7 @@ export function decideBotAction(state: GameState): GameAction | null {
         const tid = Number(tidStr)
         const owner = state.players.find((p) => p.id === ownerId)
         if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
-        if ((state.houses[tid] ?? 0) >= 5) continue
+        if ((state.houses[tid] ?? 0) >= 5 || isTileProtectedByInvestor(state, tid)) continue
         const score =
           estimateTileStrategicValue(state, tid, currentPlayer.id) +
           (state.houses[tid] ?? 0) * 120
@@ -377,17 +411,23 @@ export function decideBotAction(state: GameState): GameAction | null {
       let bestGain = 0
       let bestPair: { sourceTileId: number; targetTileId: number } | null = null
       const myTiles = Object.entries(state.owners)
-        .filter(
-          ([tidStr, owner]) =>
-            owner === currentPlayer.id && (state.houses[Number(tidStr)] ?? 0) < 5,
-        )
+        .filter(([tidStr, owner]) => {
+          const tid = Number(tidStr)
+          return (
+            owner === currentPlayer.id &&
+            (state.houses[tid] ?? 0) < 5 &&
+            !isTileProtectedByInvestor(state, tid)
+          )
+        })
         .map(([tidStr]) => Number(tidStr))
       const oppTiles = Object.entries(state.owners)
         .filter(([tidStr, owner]) => {
+          const tid = Number(tidStr)
           const opp = state.players.find((p) => p.id === owner)
           return (
             Boolean(opp && !opp.bankrupt && opp.id !== currentPlayer.id) &&
-            (state.houses[Number(tidStr)] ?? 0) < 5
+            (state.houses[tid] ?? 0) < 5 &&
+            !isTileProtectedByInvestor(state, tid)
           )
         })
         .map(([tidStr]) => Number(tidStr))
@@ -807,7 +847,8 @@ export function decideBotAction(state: GameState): GameAction | null {
         const useDiscount =
           (currentPlayer.buildDiscountCards ?? 0) > 0 && (tile.houseCost ?? 100) >= 100
         const check = canBuildHouse(state, currentPlayer.id, tile.id, useDiscount)
-        if (check.ok && currentPlayer.cash - check.cost >= BUILD_CASH_RESERVE) {
+        const ownerCost = check.ownerCost ?? check.cost
+        if (check.ok && currentPlayer.cash - ownerCost >= BUILD_CASH_RESERVE) {
           return {
             type: 'BUILD_HOUSE',
             playerId: currentPlayer.id,

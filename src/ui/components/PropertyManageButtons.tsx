@@ -43,6 +43,8 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const buildCheck = isDebtSettlement
     ? { ...rawBuildCheck, ok: false, reason: 'Lunasi tagihan dulu sebelum membangun.' }
     : rawBuildCheck
+  const buildOwnerCost = buildCheck.ownerCost ?? buildCheck.cost
+  const buildInvestorCost = buildCheck.investorCost ?? 0
   const sellCheck = canSellHouse(game, currentPlayer.id, tile.id)
   const mortgageCheck = canMortgageProperty(game, currentPlayer.id, tile.id)
   const rawUnmortgageCheck = canUnmortgageProperty(game, currentPlayer.id, tile.id)
@@ -113,8 +115,8 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
               {currentLevel >= 5
                 ? 'Max Hotel'
                 : currentLevel === 4
-                  ? `Bangun Hotel ($${buildCheck.cost})`
-                  : `Bangun Rumah ($${buildCheck.cost})`}
+                  ? `Bangun Hotel ($${buildOwnerCost})`
+                  : `Bangun Rumah ($${buildOwnerCost})`}
             </GameButton>
 
             <GameButton
@@ -139,6 +141,14 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
             </GameButton>
           </div>
 
+          {showBuildSection && (buildInvestorCost > 0 || buildCheck.investorWillDilute || groupBuild?.investorCost || groupBuild?.investorWillDilute) && (
+            <div className="rounded-xl border border-amber-400/35 bg-amber-950/35 px-2.5 py-1.5 text-[10px] font-bold text-amber-200">
+              {buildInvestorCost > 0 || (groupBuild?.investorCost ?? 0) > 0
+                ? `💼 Investor menanggung $${buildInvestorCost || groupBuild?.investorCost || 0} dari biaya bangunan ini.`
+                : '📉 Kas investor tidak cukup patungan — jika kamu bangun penuh, saham investor otomatis terdilusi!'}
+            </div>
+          )}
+
           {hasFullGroup && tile.group && groupBuild && groupBuild.nextLevel <= 5 && (
             <GameButton
               variant="gold"
@@ -158,10 +168,10 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
               {groupBuild.tileIds.length === 0
                 ? 'Komplek Max Hotel'
                 : groupBuild.nextLevel >= 5
-                  ? `Bangun Hotel Sekomplek (${groupBuild.tileIds.length}× / $${groupBuild.totalCost})`
+                  ? `Bangun Hotel Sekomplek (${groupBuild.tileIds.length}× / $${groupBuild.ownerCost ?? groupBuild.totalCost})`
                   : groupBuild.isCatchUp
-                    ? `Ratakan Komplek (${groupBuild.tileIds.length}× / $${groupBuild.totalCost})`
-                    : `Bangun Sekomplek (+1×${groupBuild.tileIds.length} / $${groupBuild.totalCost})`}
+                    ? `Ratakan Komplek (${groupBuild.tileIds.length}× / $${groupBuild.ownerCost ?? groupBuild.totalCost})`
+                    : `Bangun Sekomplek (+1×${groupBuild.tileIds.length} / $${groupBuild.ownerCost ?? groupBuild.totalCost})`}
             </GameButton>
           )}
         </>

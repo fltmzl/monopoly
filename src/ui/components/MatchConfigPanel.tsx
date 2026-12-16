@@ -200,6 +200,7 @@ export function MatchConfigPanel({
             {config.rollForOrder ? ' • Undi Urutan' : ''}
             {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
+            {config.investorCardsEnabled !== false ? ' • Investor Kompleks' : ''}
             {isSkillsOn ? (isRandomSkills ? ' • Skill Acak' : ' • Pilih Skill') : ' • Tanpa Skill'}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>
@@ -290,6 +291,14 @@ export function MatchConfigPanel({
             checked={config.countryBuyFirst}
             disabled={readOnly}
             onChange={(countryBuyFirst) => onChange({ countryBuyFirst })}
+          />
+
+          <ToggleRuleRow
+            label="Kartu Investor Kompleks (1%–40%)"
+            description="Pemain yang berhenti di komplek lengkap lawan boleh menanam saham (+25% premi) untuk bagi hasil, gratis sewa, & +15% Korporat"
+            checked={config.investorCardsEnabled !== false}
+            disabled={readOnly}
+            onChange={(investorCardsEnabled) => onChange({ investorCardsEnabled })}
           />
 
           <ToggleRuleRow

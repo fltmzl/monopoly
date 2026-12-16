@@ -7,6 +7,7 @@ import {
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   formatRentMultiplier,
+  getComplexInvestment,
   getEffectivePropertyBuyPrice,
   getRentPhaseMultiplier,
   getTileById,
@@ -217,6 +218,7 @@ export function TileInspector() {
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
+  const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
   const players = useGameStore((s) => s.game.players)
@@ -246,6 +248,16 @@ export function TileInspector() {
       : null
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const phaseMultiplierLabel = formatRentMultiplier(phaseMultiplier)
+  const tileInvestor =
+    tile?.group ? getComplexInvestment({ complexInvestors, owners }, tile.group) : null
+  const tileInvestorPlayer = tileInvestor
+    ? players.find((p) => p.id === tileInvestor.investorId)
+    : null
+  const hoveredInvestor =
+    hoveredTile?.group ? getComplexInvestment({ complexInvestors, owners }, hoveredTile.group) : null
+  const hoveredInvestorPlayer = hoveredInvestor
+    ? players.find((p) => p.id === hoveredInvestor.investorId)
+    : null
   const currentRent =
     tile && ownerId
       ? calculateTileRent(
@@ -259,6 +271,7 @@ export function TileInspector() {
           owner?.passiveSkill,
           skillRentBoostByPlayer,
           rentPhase,
+          complexInvestors,
         )
       : tile?.baseRent !== undefined
         ? Math.floor(tile.baseRent * phaseMultiplier)
@@ -333,6 +346,7 @@ export function TileInspector() {
                                     hoveredOwner?.passiveSkill,
                                     skillRentBoostByPlayer,
                                     rentPhase,
+                                    complexInvestors,
                                   )
                                 : Math.floor(hoveredTile.baseRent * phaseMultiplier)
                             }`}
@@ -367,6 +381,11 @@ export function TileInspector() {
                 {hoveredOwner && (
                   <div className="truncate text-[10px] font-extrabold" style={{ color: hoveredOwner.color }}>
                     Pemilik: {hoveredOwner.name}
+                    {hoveredInvestor && hoveredInvestorPlayer && (
+                      <span className="ml-1.5 text-amber-700">
+                        • 💼 Investor {hoveredInvestorPlayer.name} ({hoveredInvestor.sharePercent}%)
+                      </span>
+                    )}
                   </div>
                 )}
                 {hoveredBuyFirstBlocker && (
@@ -465,6 +484,12 @@ export function TileInspector() {
                         • {houseLevel >= 5 ? '1 Hotel' : `${houseLevel} Rumah`}
                       </span>
                     ) : null}
+                    {tileInvestor && tileInvestorPlayer && (
+                      <span className="mt-1 block text-[11px] font-extrabold text-amber-300">
+                        💼 Investor: {tileInvestorPlayer.name} ({tileInvestor.sharePercent}%) • +15%
+                        Korporat &amp; Kebal Takeover
+                      </span>
+                    )}
                   </span>
                 ) : selectedBuyFirstBlocker ? (
                   <span className="font-bold text-amber-300">

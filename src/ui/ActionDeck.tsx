@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
+  BookOpen,
   Bot,
   Box,
   Check,
@@ -374,6 +375,7 @@ export function TopControls() {
   const soundMuted = useGameStore((s) => s.soundMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
+  const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
@@ -539,6 +541,18 @@ export function TopControls() {
                 </div>
 
                 <div className="space-y-1.5 border-t border-white/10 pt-2">
+                  <GamePillButton
+                    tone="sky"
+                    onClick={() => {
+                      setMobileMenuOpen(false)
+                      setManualBookOpen(true)
+                    }}
+                    className="w-full justify-center py-1.5"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Buku Panduan Lengkap</span>
+                  </GamePillButton>
+
                   <GamePillButton
                     tone="slate"
                     onClick={() => {
@@ -725,6 +739,16 @@ export function TopControls() {
           className="px-2.5"
         >
           {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+        </GamePillButton>
+
+        <GamePillButton
+          tone="sky"
+          title="Buku Panduan & Aturan Lengkap Monopoly"
+          onClick={() => setManualBookOpen(true)}
+          className="px-2.5"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">PANDUAN</span>
         </GamePillButton>
 
         <GamePillButton
@@ -1166,7 +1190,9 @@ export function ActionDeck() {
               ? 'Membuka kartu yang ditarik...'
               : game.phase === 'awaiting_rent_decision'
                 ? 'Pilih Bayar Sewa atau Kartu Angel...'
-                : game.phase === 'awaiting_card_target'
+                : game.phase === 'awaiting_investment_decision'
+                  ? 'Pilih Penawaran Investor Kompleks...'
+                  : game.phase === 'awaiting_card_target'
                   ? 'Pilih target aksi kartu...'
                   : 'Pilih Beli atau Lewati...'}
       </GamePanel>

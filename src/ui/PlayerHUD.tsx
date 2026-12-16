@@ -20,6 +20,7 @@ export function PlayerHUD() {
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
+  const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
   const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
   const orderRoll = useGameStore((s) => s.game.orderRoll)
@@ -40,6 +41,9 @@ export function PlayerHUD() {
         {players.map((player, index) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
           const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
+          const investorSharesCount = Object.values(complexInvestors).filter(
+            (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
+          ).length
           const popups = cashPopups.filter((p) => p.playerId === player.id)
           const emote = playerEmotes[player.id]
           const isInDebt =
@@ -106,6 +110,14 @@ export function PlayerHUD() {
                       <span className="rounded bg-sky-500/20 px-1 text-[10px] font-extrabold text-sky-200">
                         🏠{ownedTiles.length}
                       </span>
+                      {investorSharesCount > 0 && !player.bankrupt && (
+                        <span
+                          className="rounded bg-amber-500/25 px-1 text-[10px] font-extrabold text-amber-200"
+                          title={`Memegang saham investor di ${investorSharesCount} komplek`}
+                        >
+                          💼{investorSharesCount}
+                        </span>
+                      )}
                       {(player.angelCards ?? 0) > 0 && (
                         <span className="text-[10px]">😇{player.angelCards}</span>
                       )}
@@ -171,6 +183,9 @@ export function PlayerHUD() {
       {players.map((player, index) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
         const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
+        const investorSharesCount = Object.values(complexInvestors).filter(
+          (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
+        ).length
         const popups = cashPopups.filter((p) => p.playerId === player.id)
         const emote = playerEmotes[player.id]
         const isInDebt =
@@ -330,6 +345,15 @@ export function PlayerHUD() {
                     <GameBadge tone="sky" className="rounded-lg px-1.5">
                       🏠 {ownedTiles.length}
                     </GameBadge>
+                    {investorSharesCount > 0 && !player.bankrupt && (
+                      <GameBadge
+                        tone="gold"
+                        className="rounded-lg px-1.5"
+                        title={`Memegang saham investor di ${investorSharesCount} komplek`}
+                      >
+                        💼 {investorSharesCount}
+                      </GameBadge>
+                    )}
                     {phase === 'determining_order' && orderRoll?.rolls[player.id] && (
                       <GameBadge tone="gold" className="rounded-lg px-1.5">
                         🎲 {orderRoll.rolls[player.id].total}

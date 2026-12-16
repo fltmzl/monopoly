@@ -52,6 +52,7 @@ import {
 import {
   BOARD_SIZE,
   BOARD_TILES,
+  COLOR_GROUP_LABELS,
   DEFAULT_GAME_CONFIG,
   JAIL_TILE_ID,
   PLAYER_COLORS,
@@ -484,6 +485,34 @@ function pickBannerFromEvents(
     }
   }
 
+  const invested = events.find((e) => e.type === 'COMPLEX_INVESTED')
+  if (invested) {
+    const invP = state.players.find((p) => p.id === invested.playerId)
+    const ownP = state.players.find((p) => p.id === invested.ownerId)
+    const grpLabel = COLOR_GROUP_LABELS[invested.group]
+    return {
+      title: invested.isTopUp
+        ? `📈 TOP-UP SAHAM ${invested.totalPercent}%!`
+        : `💼 INVESTOR MASUK (${invested.totalPercent}%)!`,
+      subtitle: `${invP?.name ?? 'Investor'} setor $${invested.cost.toLocaleString()} ke ${ownP?.name ?? 'Pemilik'} • ${grpLabel} (+15% Korporat & Anti-Takeover)`,
+      tone: 'gold',
+      emphasis: true,
+      durationMs: 3600,
+    }
+  }
+
+  const diluted = events.find((e) => e.type === 'INVESTMENT_DILUTED')
+  if (diluted) {
+    const invP = state.players.find((p) => p.id === diluted.investorId)
+    const grpLabel = COLOR_GROUP_LABELS[diluted.group]
+    return {
+      title: `📉 DILUSI SAHAM ${diluted.oldPercent}% → ${diluted.newPercent}%`,
+      subtitle: `${invP?.name ?? 'Investor'} gagal patungan ${diluted.reason} di ${grpLabel}`,
+      tone: 'red',
+      durationMs: 3200,
+    }
+  }
+
   const debtIncurred = events.find((e) => e.type === 'DEBT_INCURRED')
   if (debtIncurred) {
     const debtor = state.players.find((p) => p.id === debtIncurred.playerId)
@@ -515,6 +544,12 @@ function pickBannerFromEvents(
 
   const rent = events.find((e) => e.type === 'RENT_PAID')
   if (rent) {
+    const dividend = events.find((e) => e.type === 'INVESTMENT_DIVIDEND_PAID')
+    const divP = dividend ? state.players.find((p) => p.id === dividend.investorId) : null
+    const divSuffix =
+      dividend && dividend.amount > 0
+        ? ` • Dividen ${divP?.name ?? 'Investor'} +$${dividend.amount}`
+        : ''
     const fromP = state.players.find((p) => p.id === rent.fromPlayerId)
     const toP = state.players.find((p) => p.id === rent.toPlayerId)
     const tile = getTileById(rent.tileId)
@@ -530,7 +565,7 @@ function pickBannerFromEvents(
     if (isLandlord) {
       return {
         title: houseLevel >= 5 ? `🏨 PANEN HOTEL +$${rent.amount}!` : `💰 CUAN MASUK +$${rent.amount}!`,
-        subtitle: `${fromP?.name} hinggap di ${tile.shortName}${houseLevel > 0 ? ` (${buildingLabel})` : ''}!`,
+        subtitle: `${fromP?.name} hinggap di ${tile.shortName}${houseLevel > 0 ? ` (${buildingLabel})` : ''}${divSuffix}!`,
         tone: 'gold',
         emphasis: true,
         durationMs: 3600,
@@ -538,8 +573,8 @@ function pickBannerFromEvents(
     }
     if (houseLevel >= 5 || rent.amount >= 400) {
       return {
-        title: `🏨 KENA TARIF HOTEL! -$${rent.amount}`,
-        subtitle: `${fromP?.name} bayar ke ${toP?.name} di ${tile.shortName}`,
+        title: `🏨 KENA TARIF HOTEL! -$${rent.amount + (dividend?.amount ?? 0)}`,
+        subtitle: `${fromP?.name} bayar ke ${toP?.name} di ${tile.shortName}${divSuffix}`,
         tone: 'red',
         emphasis: true,
         durationMs: 3600,
@@ -547,16 +582,16 @@ function pickBannerFromEvents(
     }
     if (houseLevel > 0 || rent.amount >= 150) {
       return {
-        title: `💸 SEWA KOMPLEK! -$${rent.amount}`,
-        subtitle: `${fromP?.name} hinggap di ${tile.shortName} (${buildingLabel}) milik ${toP?.name}`,
+        title: `💸 SEWA KOMPLEK! -$${rent.amount + (dividend?.amount ?? 0)}`,
+        subtitle: `${fromP?.name} hinggap di ${tile.shortName} (${buildingLabel}) milik ${toP?.name}${divSuffix}`,
         tone: 'red',
         emphasis: true,
         durationMs: 3100,
       }
     }
     return {
-      title: `SEWA -$${rent.amount}`,
-      subtitle: `${fromP?.name} bayar ke ${toP?.name} (${tile.shortName})`,
+      title: `SEWA -$${rent.amount + (dividend?.amount ?? 0)}`,
+      subtitle: `${fromP?.name} bayar ke ${toP?.name} (${tile.shortName})${divSuffix}`,
       tone: 'red',
     }
   }
@@ -848,6 +883,16 @@ function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<s
       case 'TRAP_PLACED':
         emotes[ev.playerId] = 'Hehe jebakan! 💣'
         break
+      case 'COMPLEX_INVESTED':
+        emotes[ev.playerId] = ev.isTopUp ? 'Top-Up Saham! 📈' : 'Jadi Investor! 💼'
+        emotes[ev.ownerId] = 'Dapat Modal! 💰'
+        break
+      case 'INVESTMENT_DIVIDEND_PAID':
+        emotes[ev.investorId] = `Dividen +$${ev.amount}! 🤑`
+        break
+      case 'INVESTMENT_DILUTED':
+        emotes[ev.investorId] = 'Saham terdilusi! 📉'
+        break
       case 'TRAP_TRIGGERED':
         emotes[ev.victimId] = 'KENA RANJAU! 💥'
         emotes[ev.ownerId] = 'Kena deh! 😈'
@@ -888,6 +933,7 @@ interface GameStoreState {
   soundMuted: boolean
   bgmMuted: boolean
   settingsModalOpen: boolean
+  manualBookOpen: boolean
   selectedTileId: number | null
   hoveredTileId: number | null
   walletPlayerId: string | null
@@ -954,6 +1000,7 @@ interface GameStoreState {
   toggleSound: () => void
   toggleBgm: () => void
   setSettingsModalOpen: (open: boolean) => void
+  setManualBookOpen: (open: boolean) => void
   setSelectedTileId: (tileId: number | null) => void
   setHoveredTileId: (tileId: number | null) => void
   setWalletPlayerId: (playerId: string | null) => void
@@ -1951,6 +1998,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     soundMuted: false,
     bgmMuted: false,
     settingsModalOpen: false,
+    manualBookOpen: false,
     selectedTileId: null,
     hoveredTileId: null,
     walletPlayerId: null,
@@ -2670,6 +2718,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       return { bgmMuted: next }
     }),
   setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
+  setManualBookOpen: (open) => set({ manualBookOpen: open }),
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),

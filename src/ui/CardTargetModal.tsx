@@ -27,6 +27,7 @@ import {
   getPickpocketCandidates,
   getTileById,
   isOwnableTile,
+  isTileProtectedByInvestor,
   matchesTileSearchQuery,
 } from '../engine'
 import type { ColorGroup, HiddenTrapKind, Tile } from '../engine'
@@ -87,9 +88,12 @@ export function CardTargetModal() {
   const myNonHotelTiles = useMemo(() => {
     if (!cardPlayer) return []
     return BOARD_TILES.filter(
-      (t) => game.owners[t.id] === cardPlayer.id && (game.houses[t.id] ?? 0) < 5,
+      (t) =>
+        game.owners[t.id] === cardPlayer.id &&
+        (game.houses[t.id] ?? 0) < 5 &&
+        !isTileProtectedByInvestor(game, t.id),
     )
-  }, [cardPlayer, game.owners, game.houses])
+  }, [cardPlayer, game])
 
   const oppNonHotelTiles = useMemo(() => {
     if (!cardPlayer) return []
@@ -98,10 +102,11 @@ export function CardTargetModal() {
       const owner = game.players.find((p) => p.id === ownerId)
       return (
         Boolean(owner && !owner.bankrupt && owner.id !== cardPlayer.id) &&
-        (game.houses[t.id] ?? 0) < 5
+        (game.houses[t.id] ?? 0) < 5 &&
+        !isTileProtectedByInvestor(game, t.id)
       )
     })
-  }, [cardPlayer, game.owners, game.players, game.houses])
+  }, [cardPlayer, game])
 
   const myUpgradeableTiles = useMemo(() => {
     if (!cardPlayer) return []

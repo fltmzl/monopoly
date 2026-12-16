@@ -3,9 +3,13 @@ import { ArrowLeftRight, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, 
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  getColorGroupTiles,
+  getComplexInvestment,
   getTileById,
   isTileBlockedFromTrade,
   matchesTileSearchQuery,
+  type ColorGroup,
+  type ComplexInvestment,
   type Player,
   type Tile,
 } from '../engine'
@@ -151,6 +155,7 @@ function TradeAssetColumn({
   onToggleTile,
   mortgaged,
   houses,
+  complexInvestors,
   groupHasBuildings,
   variant,
 }: {
@@ -166,6 +171,7 @@ function TradeAssetColumn({
   onToggleTile: (tileId: number) => void
   mortgaged: Record<number, boolean>
   houses: Record<number, number>
+  complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
   groupHasBuildings: (tileId: number) => boolean
   variant: 'offer' | 'request'
 }) {
@@ -231,6 +237,7 @@ function TradeAssetColumn({
           filteredTiles.map((tile) => {
             const blocked = groupHasBuildings(tile.id)
             const checked = selectedTileIds.includes(tile.id)
+            const inv = tile.group ? complexInvestors?.[tile.group] : undefined
             const dotColor = tile.group
               ? COLOR_GROUP_HEX[tile.group]
               : tile.type === 'railroad'
@@ -262,11 +269,13 @@ function TradeAssetColumn({
                 <span className="ml-2 shrink-0 text-[10px] text-amber-300">
                   {blocked
                     ? 'Jual Rumah'
-                    : (houses[tile.id] ?? 0) > 0
-                      ? `${houses[tile.id] >= 5 ? '🏨' : `🏠×${houses[tile.id]}`} • $${tile.price ?? 0}`
-                      : mortgaged[tile.id]
-                        ? 'Gadai'
-                        : `$${tile.price ?? 0}`}
+                    : inv && inv.sharePercent > 0
+                      ? `💼 Set ${inv.sharePercent}% • $${tile.price ?? 0}`
+                      : (houses[tile.id] ?? 0) > 0
+                        ? `${houses[tile.id] >= 5 ? '🏨' : `🏠×${houses[tile.id]}`} • $${tile.price ?? 0}`
+                        : mortgaged[tile.id]
+                          ? 'Gadai'
+                          : `$${tile.price ?? 0}`}
                 </span>
               </button>
             )
@@ -348,6 +357,18 @@ export function TradeModal() {
   const groupHasBuildings = (tileId: number): boolean => isTileBlockedFromTrade(game, tileId)
 
   const toggleTile = (list: number[], setList: (v: number[]) => void, tileId: number) => {
+    const tile = getTileById(tileId)
+    const inv = tile.group ? getComplexInvestment(game, tile.group) : null
+    if (inv && tile.group) {
+      const groupIds = getColorGroupTiles(tile.group).map((t) => t.id)
+      const isSelected = list.includes(tileId)
+      if (isSelected) {
+        setList(list.filter((id) => !groupIds.includes(id)))
+      } else {
+        setList(Array.from(new Set([...list, ...groupIds])))
+      }
+      return
+    }
     if (list.includes(tileId)) {
       setList(list.filter((id) => id !== tileId))
     } else {
@@ -417,6 +438,7 @@ export function TradeModal() {
                 onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
                 mortgaged={game.mortgaged}
                 houses={game.houses}
+                complexInvestors={game.complexInvestors}
                 groupHasBuildings={groupHasBuildings}
                 variant="offer"
               />
@@ -433,6 +455,7 @@ export function TradeModal() {
                 onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
                 mortgaged={game.mortgaged}
                 houses={game.houses}
+                complexInvestors={game.complexInvestors}
                 groupHasBuildings={groupHasBuildings}
                 variant="request"
               />
@@ -765,7 +788,7 @@ export function TradeModal() {
                   Negosiasi Trade Aset
                 </h2>
                 <p className="text-[11px] font-semibold text-slate-300">
-                  Properti yang memiliki bangunan di kompleknya tidak dapat ditukar sebelum dijual.
+                  Properti dengan bangunan harus dijual dulu; komplek ber-investor ditukar 1 set penuh sekaligus.
                 </p>
               </div>
             </div>
@@ -823,6 +846,7 @@ export function TradeModal() {
               onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
               mortgaged={game.mortgaged}
               houses={game.houses}
+              complexInvestors={game.complexInvestors}
               groupHasBuildings={groupHasBuildings}
               variant="offer"
             />
@@ -839,6 +863,7 @@ export function TradeModal() {
               onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
               mortgaged={game.mortgaged}
               houses={game.houses}
+              complexInvestors={game.complexInvestors}
               groupHasBuildings={groupHasBuildings}
               variant="request"
             />

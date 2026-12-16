@@ -1,6 +1,7 @@
 import {
   BOARD_SIZE,
   BOARD_TILES,
+  COLOR_GROUP_LABELS,
   JAIL_TILE_ID,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -31,6 +32,7 @@ import type {
   CardDeckType,
   CashEndpoint,
   ColorGroup,
+  ComplexInvestment,
   GameAction,
   GameCard,
   GameConfig,
@@ -43,6 +45,7 @@ import type {
   PendingCardAction,
   PendingDebt,
   PendingDrawnCard,
+  PendingInvestmentOffer,
   PendingRent,
   Player,
   PlayerSetupConfig,
@@ -53,6 +56,9 @@ import type {
 
 const MAX_LOGS = 40
 export const AUCTION_MIN_STEP = 10
+export const MAX_COMPLEX_INVESTOR_SHARE = 40
+export const INVESTOR_ENTRY_PREMIUM_RATE = 0.25
+export const INVESTOR_CORPORATE_RENT_BONUS = 1.15
 
 let tradeCounter = 1
 let amnestyCounter = 1
@@ -118,6 +124,133 @@ export function getColorGroupTiles(group: Tile['group']): Tile[] {
   return BOARD_TILES.filter((t) => t.group === group)
 }
 
+export function getComplexSingleOwner(
+  owners: Record<number, string>,
+  group?: ColorGroup | null,
+): string | null {
+  if (!group) return null
+  const groupTiles = getColorGroupTiles(group)
+  if (groupTiles.length === 0) return null
+  const firstOwner = owners[groupTiles[0].id]
+  if (!firstOwner) return null
+  return groupTiles.every((t) => owners[t.id] === firstOwner) ? firstOwner : null
+}
+
+export function getComplexInvestment(
+  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  group?: ColorGroup | null,
+): ComplexInvestment | null {
+  if (!group) return null
+  const inv = state.complexInvestors?.[group]
+  if (!inv || inv.sharePercent <= 0) return null
+  const ownerId = getComplexSingleOwner(state.owners, group)
+  if (!ownerId || ownerId === inv.investorId) return null
+  return inv
+}
+
+export function isTileProtectedByInvestor(
+  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  tileId: number,
+): boolean {
+  const tile = getTileById(tileId)
+  return Boolean(tile.group && getComplexInvestment(state, tile.group))
+}
+
+export function computeComplexValuation(
+  state: Pick<GameState, 'houses'>,
+  group: ColorGroup,
+): number {
+  return getColorGroupTiles(group).reduce((sum, tile) => {
+    const land = tile.price ?? 0
+    const buildings = (state.houses[tile.id] ?? 0) * (tile.houseCost ?? 0)
+    return sum + land + buildings
+  }, 0)
+}
+
+export function computeInvestorPurchaseCost(valuation: number, deltaPercent: number): number {
+  const pct = Math.max(0, Math.floor(deltaPercent))
+  if (pct <= 0 || valuation <= 0) return 0
+  return Math.max(1, Math.round(valuation * (pct / 100) * (1 + INVESTOR_ENTRY_PREMIUM_RATE)))
+}
+
+export function computeMaxAffordableInvestPercent(
+  cash: number,
+  valuation: number,
+  maxAddPercent: number,
+): number {
+  const cap = Math.min(MAX_COMPLEX_INVESTOR_SHARE, Math.max(0, Math.floor(maxAddPercent)))
+  for (let p = cap; p >= 1; p -= 1) {
+    if (computeInvestorPurchaseCost(valuation, p) <= cash) {
+      return p
+    }
+  }
+  return 0
+}
+
+export function splitAmountByShare(
+  amount: number,
+  sharePercent: number,
+): { ownerShare: number; investorShare: number } {
+  const cleanAmount = Math.max(0, Math.floor(amount))
+  const pct = Math.max(0, Math.min(MAX_COMPLEX_INVESTOR_SHARE, sharePercent))
+  const investorShare = Math.floor(cleanAmount * (pct / 100))
+  return {
+    ownerShare: cleanAmount - investorShare,
+    investorShare,
+  }
+}
+
+export function getBuildPaymentSplit(
+  state: Pick<GameState, 'players' | 'owners' | 'complexInvestors'>,
+  ownerId: string,
+  group: ColorGroup | undefined,
+  grossCost: number,
+): {
+  ownerCost: number
+  investorCost: number
+  investorWillDilute: boolean
+  investor: Player | null
+  investment: ComplexInvestment | null
+} {
+  const inv = getComplexInvestment(state, group)
+  if (!inv || inv.investorId === ownerId || grossCost <= 0) {
+    return {
+      ownerCost: grossCost,
+      investorCost: 0,
+      investorWillDilute: false,
+      investor: null,
+      investment: null,
+    }
+  }
+  const investor = state.players.find((p) => p.id === inv.investorId && !p.bankrupt) ?? null
+  if (!investor) {
+    return {
+      ownerCost: grossCost,
+      investorCost: 0,
+      investorWillDilute: false,
+      investor: null,
+      investment: null,
+    }
+  }
+  const investorDue = Math.round(grossCost * (inv.sharePercent / 100))
+  if (investor.cash >= investorDue) {
+    return {
+      ownerCost: grossCost - investorDue,
+      investorCost: investorDue,
+      investorWillDilute: false,
+      investor,
+      investment: inv,
+    }
+  }
+  return {
+    ownerCost: grossCost,
+    investorCost: 0,
+    investorWillDilute: investorDue > 0,
+    investor,
+    investment: inv,
+  }
+}
+
 export function getEffectivePropertyBuyPrice(tile: Tile, buyer?: Player | null): number {
   const base = tile.price ?? 0
   return buyer?.passiveSkill === 'land_broker' ? Math.floor(base * 0.9) : base
@@ -155,6 +288,7 @@ export function calculateTileRent(
   ownerPassiveSkill?: PassiveSkillId | null,
   skillRentBoostByPlayer: Record<string, boolean> = {},
   rentPhase = 1,
+  complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {},
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId || mortgaged[tile.id]) return 0
@@ -201,6 +335,16 @@ export function calculateTileRent(
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   if (phaseMultiplier > 1 && rent > 0) {
     rent = Math.floor(rent * phaseMultiplier)
+  }
+  if (
+    rent > 0 &&
+    tile.group &&
+    complexInvestors[tile.group] &&
+    (complexInvestors[tile.group]?.sharePercent ?? 0) > 0 &&
+    ownsFullColorGroup(owners, ownerId, tile.group) &&
+    complexInvestors[tile.group]?.investorId !== ownerId
+  ) {
+    rent = Math.floor(rent * INVESTOR_CORPORATE_RENT_BONUS)
   }
   return rent
 }
@@ -283,12 +427,21 @@ export function canBuildHouse(
   playerId: string,
   tileId: number,
   useDiscount = false,
-): { ok: boolean; reason?: string; cost: number; nextLevel: number } {
+): {
+  ok: boolean
+  reason?: string
+  cost: number
+  ownerCost?: number
+  investorCost?: number
+  investorWillDilute?: boolean
+  nextLevel: number
+} {
   const tile = getTileById(tileId)
   const baseCost = tile.houseCost ?? 100
   const currLevel = state.houses[tileId] ?? 0
   const player = state.players.find((p) => p.id === playerId)
   const cost = getEffectiveHouseCost(baseCost, player, useDiscount)
+  const split = getBuildPaymentSplit(state, playerId, tile.group, cost)
 
   if (tile.type !== 'property' || !tile.group) {
     return { ok: false, reason: 'Bukan petak properti.', cost, nextLevel: currLevel }
@@ -315,11 +468,26 @@ export function canBuildHouse(
       nextLevel: currLevel,
     }
   }
-  if (!player || player.cash < cost) {
-    return { ok: false, reason: `Uang kurang ($${cost}).`, cost, nextLevel: currLevel }
+  if (!player || player.cash < split.ownerCost) {
+    return {
+      ok: false,
+      reason: `Uang kurang ($${split.ownerCost}).`,
+      cost,
+      ownerCost: split.ownerCost,
+      investorCost: split.investorCost,
+      investorWillDilute: split.investorWillDilute,
+      nextLevel: currLevel,
+    }
   }
 
-  return { ok: true, cost, nextLevel: currLevel + 1 }
+  return {
+    ok: true,
+    cost,
+    ownerCost: split.ownerCost,
+    investorCost: split.investorCost,
+    investorWillDilute: split.investorWillDilute,
+    nextLevel: currLevel + 1,
+  }
 }
 
 export function canBuildGroupHouses(
@@ -331,6 +499,9 @@ export function canBuildGroupHouses(
   reason?: string
   tileIds: number[]
   totalCost: number
+  ownerCost?: number
+  investorCost?: number
+  investorWillDilute?: boolean
   nextLevel: number
   isCatchUp: boolean
 } {
@@ -375,14 +546,18 @@ export function canBuildGroupHouses(
     (sum, t) => sum + getEffectiveHouseCost(t.houseCost ?? 100, player, false),
     0,
   )
+  const split = getBuildPaymentSplit(state, playerId, group, totalCost)
   const isCatchUp = targetTiles.length < groupTiles.length
 
-  if (!player || player.cash < totalCost) {
+  if (!player || player.cash < split.ownerCost) {
     return {
       ok: false,
-      reason: `Uang kurang ($${totalCost}).`,
+      reason: `Uang kurang ($${split.ownerCost}).`,
       tileIds: targetTiles.map((t) => t.id),
       totalCost,
+      ownerCost: split.ownerCost,
+      investorCost: split.investorCost,
+      investorWillDilute: split.investorWillDilute,
       nextLevel: minLevel + 1,
       isCatchUp,
     }
@@ -392,6 +567,9 @@ export function canBuildGroupHouses(
     ok: true,
     tileIds: targetTiles.map((t) => t.id),
     totalCost,
+    ownerCost: split.ownerCost,
+    investorCost: split.investorCost,
+    investorWillDilute: split.investorWillDilute,
     nextLevel: minLevel + 1,
     isCatchUp,
   }
@@ -551,13 +729,23 @@ function settleBankruptcy(
   mortgaged: Record<number, boolean>,
   bankruptPlayerId: string,
   creditorId?: string,
+  complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {},
 ): {
   players: Player[]
   owners: Record<number, string>
   houses: Record<number, number>
   mortgaged: Record<number, boolean>
   returnedCards: HeldDeckCard[]
+  complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>>
+  investmentEvents: GameEvent[]
+  investmentLogs: string[]
 } {
+  const preGroupOwners: Partial<Record<ColorGroup, string>> = {}
+  for (const grp of Object.keys(complexInvestors) as ColorGroup[]) {
+    const owner = getComplexSingleOwner(owners, grp)
+    if (owner) preGroupOwners[grp] = owner
+  }
+
   const bankruptPlayer = players.find((p) => p.id === bankruptPlayerId)
   const transferredJailCards = creditorId ? (bankruptPlayer?.jailCards ?? 0) : 0
   const transferredAngelCards = creditorId ? (bankruptPlayer?.angelCards ?? 0) : 0
@@ -627,12 +815,82 @@ function settleBankruptcy(
       nextOwners[tileId] = owner
     }
   }
+  const nextComplexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {}
+  const investmentEvents: GameEvent[] = []
+  const investmentLogs: string[] = []
+  const creditorName = creditorId ? players.find((p) => p.id === creditorId)?.name : undefined
+
+  for (const [grpStr, inv] of Object.entries(complexInvestors)) {
+    const grp = grpStr as ColorGroup
+    if (!inv || inv.sharePercent <= 0) continue
+    const preOwnerId = preGroupOwners[grp] ?? null
+    const label = COLOR_GROUP_LABELS[grp]
+
+    if (inv.investorId === bankruptPlayerId) {
+      if (!creditorId || creditorId === preOwnerId) {
+        investmentEvents.push({
+          type: 'INVESTMENT_FORFEITED',
+          investorId: bankruptPlayerId,
+          ownerId: preOwnerId,
+          group: grp,
+          sharePercent: inv.sharePercent,
+          reason: creditorId ? 'Bangkrut oleh pemilik komplek' : 'Bangkrut ke Bank',
+        })
+        investmentLogs.push(
+          `📉 Saham investor ${inv.sharePercent}% di ${label} HANGUS karena ${bankruptPlayer?.name ?? 'investor'} bangkrut${creditorName ? ` ke pemiliknya (${creditorName})` : ''}.`,
+        )
+      } else {
+        nextComplexInvestors[grp] = { ...inv, investorId: creditorId }
+        investmentEvents.push({
+          type: 'INVESTMENT_TRANSFERRED',
+          fromInvestorId: bankruptPlayerId,
+          toInvestorId: creditorId,
+          group: grp,
+          sharePercent: inv.sharePercent,
+        })
+        investmentLogs.push(
+          `📜 Saham investor ${inv.sharePercent}% di ${label} berpindah ke ${creditorName ?? 'kreditur'}!`,
+        )
+      }
+      continue
+    }
+
+    if (preOwnerId === bankruptPlayerId) {
+      if (!creditorId || creditorId === inv.investorId) {
+        investmentEvents.push({
+          type: 'INVESTMENT_FORFEITED',
+          investorId: inv.investorId,
+          ownerId: bankruptPlayerId,
+          group: grp,
+          sharePercent: inv.sharePercent,
+          reason: creditorId ? 'Kepemilikan komplek menyatu dengan investor' : 'Pemilik bangkrut ke Bank',
+        })
+        investmentLogs.push(
+          creditorId
+            ? `🤝 ${creditorName ?? 'Investor'} menyita penuh komplek ${label} — saham ${inv.sharePercent}% melebur menjadi kepemilikan 100%!`
+            : `📉 Saham investor ${inv.sharePercent}% di ${label} hangus karena pemilik bangkrut ke Bank.`,
+        )
+      } else {
+        nextComplexInvestors[grp] = inv
+        investmentLogs.push(
+          `💼 Kepemilikan ${label} berpindah ke ${creditorName ?? 'kreditur'}, saham investor ${inv.sharePercent}% tetap melekat!`,
+        )
+      }
+      continue
+    }
+
+    nextComplexInvestors[grp] = inv
+  }
+
   return {
     players: nextPlayers,
     owners: nextOwners,
     houses: nextHouses,
     mortgaged: nextMortgaged,
     returnedCards,
+    complexInvestors: nextComplexInvestors,
+    investmentEvents,
+    investmentLogs,
   }
 }
 
@@ -762,8 +1020,10 @@ export function createInitialGameState(
     pendingAmnesty: null,
     pendingDebt: null,
     pendingRent: null,
+    pendingInvestmentOffer: null,
     pendingCardAction: null,
     pendingDrawnCard: null,
+    complexInvestors: {},
     rentBoostByPlayer: {},
     skillRentBoostByPlayer: {},
     embargoedGroups: {},
@@ -950,6 +1210,7 @@ export function normalizeGameState(
   const pendingDebt = raw.pendingDebt ?? null
   const rawPendingAmnesty = raw.pendingAmnesty ?? null
   const pendingRent = raw.pendingRent ?? null
+  const pendingInvestmentOffer = raw.pendingInvestmentOffer ?? null
   const pendingCardAction = raw.pendingCardAction ?? null
   const pendingDrawnCard = raw.pendingDrawnCard ?? null
 
@@ -960,6 +1221,7 @@ export function normalizeGameState(
     (phase === 'awaiting_auction' && !auction) ||
     (phase === 'awaiting_debt_settlement' && !pendingDebt) ||
     (phase === 'awaiting_rent_decision' && !pendingRent) ||
+    (phase === 'awaiting_investment_decision' && !pendingInvestmentOffer) ||
     (phase === 'awaiting_card_target' && !pendingCardAction)
   ) {
     phase = 'awaiting_end_turn'
@@ -1002,6 +1264,42 @@ export function normalizeGameState(
       ? raw.reverseRentCasterId
       : null
 
+  const rawOwners = raw.owners && typeof raw.owners === 'object' ? raw.owners : {}
+  const complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {}
+  if (raw.complexInvestors && typeof raw.complexInvestors === 'object') {
+    for (const [grpKey, rawInv] of Object.entries(raw.complexInvestors)) {
+      const grp = grpKey as ColorGroup
+      if (!rawInv || typeof rawInv !== 'object') continue
+      const investorId = typeof rawInv.investorId === 'string' ? rawInv.investorId : ''
+      const sharePercent =
+        typeof rawInv.sharePercent === 'number' && Number.isFinite(rawInv.sharePercent)
+          ? Math.max(0, Math.min(MAX_COMPLEX_INVESTOR_SHARE, Math.round(rawInv.sharePercent)))
+          : 0
+      const ownerId = getComplexSingleOwner(rawOwners, grp)
+      if (
+        sharePercent > 0 &&
+        activePlayerIds.has(investorId) &&
+        ownerId &&
+        ownerId !== investorId &&
+        activePlayerIds.has(ownerId)
+      ) {
+        complexInvestors[grp] = {
+          group: grp,
+          investorId,
+          sharePercent,
+          totalInvested:
+            typeof rawInv.totalInvested === 'number' && Number.isFinite(rawInv.totalInvested)
+              ? Math.max(0, Math.round(rawInv.totalInvested))
+              : 0,
+          investedAtTurn:
+            typeof rawInv.investedAtTurn === 'number' && rawInv.investedAtTurn >= 1
+              ? Math.trunc(rawInv.investedAtTurn)
+              : 1,
+        }
+      }
+    }
+  }
+
   return {
     ...raw,
     config,
@@ -1029,8 +1327,10 @@ export function normalizeGameState(
       phase === 'awaiting_debt_settlement' && pendingDebt?.creditorId ? rawPendingAmnesty : null,
     pendingDebt,
     pendingRent,
+    pendingInvestmentOffer,
     pendingCardAction,
     pendingDrawnCard,
+    complexInvestors,
     rentBoostByPlayer:
       raw.rentBoostByPlayer && typeof raw.rentBoostByPlayer === 'object' ? raw.rentBoostByPlayer : {},
     skillRentBoostByPlayer:
@@ -1278,6 +1578,8 @@ export function gameReducer(state: GameState, action: GameAction): ReducerResult
       return handleUseAngelCard(state, currentPlayer)
     case 'PAY_NORMAL_RENT':
       return handlePayNormalRent(state, currentPlayer)
+    case 'RESPOND_INVESTMENT_OFFER':
+      return handleRespondInvestmentOffer(state, currentPlayer, action.sharePercent)
     case 'RESOLVE_CARD_TARGET':
       return handleResolveCardTarget(state, currentPlayer, action)
     case 'SKIP_CARD_ACTION':
@@ -2395,6 +2697,7 @@ function triggerHiddenTrap(
       owner.passiveSkill,
       baseWithRemovedTrap.skillRentBoostByPlayer,
       baseWithRemovedTrap.rentPhase ?? 1,
+      baseWithRemovedTrap.complexInvestors,
     )
     if (rent > bestRent) {
       bestRent = rent
@@ -2740,6 +3043,324 @@ function createAuctionState(
   }
 }
 
+function applyDilutionToInvestor(
+  complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>>,
+  players: Player[],
+  group: ColorGroup,
+  valuationBeforeAddition: number,
+  addedCapital: number,
+  shortfall: number,
+  ownerId: string,
+  reason: string,
+  events: GameEvent[],
+): { complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>>; logs: string[] } {
+  const inv = complexInvestors[group]
+  if (!inv || inv.sharePercent <= 0) {
+    return { complexInvestors, logs: [] }
+  }
+  const nextComplexInvestors = { ...complexInvestors }
+  const oldPercent = inv.sharePercent
+  const investorEquity = Math.max(0, valuationBeforeAddition) * (oldPercent / 100)
+  const newBase = Math.max(1, valuationBeforeAddition + Math.max(0, addedCapital))
+  const computedPct = Math.floor((investorEquity / newBase) * 100)
+  const newPercent = Math.max(0, Math.min(oldPercent - 1, computedPct))
+  const label = COLOR_GROUP_LABELS[group]
+  const investorName = players.find((p) => p.id === inv.investorId)?.name ?? 'Investor'
+
+  if (newPercent <= 0) {
+    delete nextComplexInvestors[group]
+    events.push({
+      type: 'INVESTMENT_FORFEITED',
+      investorId: inv.investorId,
+      ownerId,
+      group,
+      sharePercent: oldPercent,
+      reason: `Dilusi 0% (${reason})`,
+    })
+    return {
+      complexInvestors: nextComplexInvestors,
+      logs: [
+        `📉 Saham ${investorName} (${oldPercent}% → 0%) di ${label} GUGUR karena gagal patungan ${reason} ($${shortfall})!`,
+      ],
+    }
+  }
+
+  nextComplexInvestors[group] = { ...inv, sharePercent: newPercent }
+  events.push({
+    type: 'INVESTMENT_DILUTED',
+    investorId: inv.investorId,
+    ownerId,
+    group,
+    oldPercent,
+    newPercent,
+    shortfall,
+    reason,
+  })
+  return {
+    complexInvestors: nextComplexInvestors,
+    logs: [
+      `📉 Dilusi Saham! ${investorName} gagal patungan ${reason} ($${shortfall}), saham di ${label} menyusut ${oldPercent}% → ${newPercent}%.`,
+    ],
+  }
+}
+
+function maybeTransitionToInvestmentOffer(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+  fallbackPhase: GameState['phase'],
+  events: GameEvent[],
+): ReducerResult {
+  if (state.config.investorCardsEnabled === false || state.pendingInvestmentOffer) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const tile = getTileById(tileId)
+  if (!tile.group) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const player = state.players.find((p) => p.id === playerId && !p.bankrupt)
+  if (!player || player.inJail) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const ownerId = state.owners[tileId]
+  if (!ownerId || ownerId === playerId) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const owner = state.players.find((p) => p.id === ownerId && !p.bankrupt)
+  if (!owner || !ownsFullColorGroup(state.owners, ownerId, tile.group)) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const existingInv = getComplexInvestment(state, tile.group)
+  if (existingInv && existingInv.investorId !== playerId) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const currentSharePercent = existingInv?.investorId === playerId ? existingInv.sharePercent : 0
+  const maxAddPercent = MAX_COMPLEX_INVESTOR_SHARE - currentSharePercent
+  if (maxAddPercent <= 0) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+  const valuation = computeComplexValuation(state, tile.group)
+  const minCost = computeInvestorPurchaseCost(valuation, 1)
+  if (player.cash < minCost) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
+
+  const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+    fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+  const offer: PendingInvestmentOffer = {
+    playerId,
+    ownerId,
+    group: tile.group,
+    tileId,
+    currentSharePercent,
+    maxAddPercent,
+    valuation,
+    nextPhaseAfter,
+  }
+  return {
+    state: {
+      ...state,
+      phase: 'awaiting_investment_decision',
+      pendingInvestmentOffer: offer,
+    },
+    events,
+  }
+}
+
+function handleRespondInvestmentOffer(
+  state: GameState,
+  currentPlayer: Player,
+  rawSharePercent: number,
+): ReducerResult {
+  const offer = state.pendingInvestmentOffer
+  if (
+    state.phase !== 'awaiting_investment_decision' ||
+    !offer ||
+    offer.playerId !== currentPlayer.id
+  ) {
+    return { state, events: [] }
+  }
+
+  const label = COLOR_GROUP_LABELS[offer.group]
+  const requestedDelta = Number.isFinite(rawSharePercent) ? Math.floor(rawSharePercent) : 0
+  if (requestedDelta <= 0) {
+    return {
+      state: {
+        ...state,
+        pendingInvestmentOffer: null,
+        phase: offer.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `${currentPlayer.name} melewati penawaran ${offer.currentSharePercent > 0 ? 'Top-Up' : 'Investasi'} di ${label}.`,
+        ),
+      },
+      events: [],
+    }
+  }
+
+  const owner = state.players.find((p) => p.id === offer.ownerId && !p.bankrupt)
+  if (!owner || !ownsFullColorGroup(state.owners, owner.id, offer.group)) {
+    return {
+      state: {
+        ...state,
+        pendingInvestmentOffer: null,
+        phase: offer.nextPhaseAfter,
+      },
+      events: [],
+    }
+  }
+
+  const existingInv = getComplexInvestment(state, offer.group)
+  if (existingInv && existingInv.investorId !== currentPlayer.id) {
+    return {
+      state: {
+        ...state,
+        pendingInvestmentOffer: null,
+        phase: offer.nextPhaseAfter,
+      },
+      events: [],
+    }
+  }
+
+  const currentSharePercent = existingInv?.investorId === currentPlayer.id ? existingInv.sharePercent : 0
+  const maxAddPercent = MAX_COMPLEX_INVESTOR_SHARE - currentSharePercent
+  const deltaPercent = Math.min(maxAddPercent, requestedDelta)
+  if (deltaPercent < 1) {
+    return {
+      state: {
+        ...state,
+        pendingInvestmentOffer: null,
+        phase: offer.nextPhaseAfter,
+      },
+      events: [],
+    }
+  }
+
+  const valuation = computeComplexValuation(state, offer.group)
+  const cost = computeInvestorPurchaseCost(valuation, deltaPercent)
+  if (cost <= 0 || currentPlayer.cash < cost) {
+    return { state, events: [] }
+  }
+
+  const totalPercent = currentSharePercent + deltaPercent
+  const isTopUp = currentSharePercent > 0
+  const players = state.players.map((p) => {
+    if (p.id === currentPlayer.id) return { ...p, cash: p.cash - cost }
+    if (p.id === owner.id) return { ...p, cash: p.cash + cost }
+    return p
+  })
+  const nextComplexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {
+    ...(state.complexInvestors ?? {}),
+    [offer.group]: {
+      group: offer.group,
+      investorId: currentPlayer.id,
+      sharePercent: totalPercent,
+      totalInvested: (existingInv?.totalInvested ?? 0) + cost,
+      investedAtTurn: existingInv?.investedAtTurn ?? state.turnNumber,
+    },
+  }
+
+  const events: GameEvent[] = [
+    {
+      type: 'COMPLEX_INVESTED',
+      playerId: currentPlayer.id,
+      ownerId: owner.id,
+      group: offer.group,
+      tileId: offer.tileId,
+      addedPercent: deltaPercent,
+      totalPercent,
+      cost,
+      isTopUp,
+    },
+  ]
+  pushCashFlow(
+    events,
+    { kind: 'player', playerId: currentPlayer.id },
+    { kind: 'player', playerId: owner.id },
+    cost,
+    isTopUp ? `Top-Up Saham ${label}` : `Investasi ${label}`,
+  )
+
+  const logMsg = isTopUp
+    ? `📈 TOP-UP INVESTOR! ${currentPlayer.name} menambah +${deltaPercent}% (total ${totalPercent}%) saham di ${label} senilai $${cost} dibayar langsung ke ${owner.name}!`
+    : `💼 INVESTOR MASUK! ${currentPlayer.name} membeli ${totalPercent}% saham di ${label} senilai $${cost} (termasuk premi +25%) langsung ke kas ${owner.name}!`
+
+  return {
+    state: {
+      ...state,
+      players,
+      complexInvestors: nextComplexInvestors,
+      pendingInvestmentOffer: null,
+      phase: offer.nextPhaseAfter,
+      logs: appendLog(state.logs, logMsg),
+    },
+    events,
+  }
+}
+
+function hasCompleteInvestedGroupsInSet(
+  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  tileIds: number[],
+): boolean {
+  const seenGroups = new Set<ColorGroup>()
+  for (const tid of tileIds) {
+    const t = getTileById(tid)
+    if (t.group && getComplexInvestment(state, t.group)) {
+      seenGroups.add(t.group)
+    }
+  }
+  for (const grp of seenGroups) {
+    if (!getColorGroupTiles(grp).every((gt) => tileIds.includes(gt.id))) {
+      return false
+    }
+  }
+  return true
+}
+
+function resolveTradeComplexInvestors(
+  state: GameState,
+  nextOwners: Record<number, string>,
+  events: GameEvent[],
+): { complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>>; logs: string[] } {
+  const prevInv = state.complexInvestors ?? {}
+  const nextInv: Partial<Record<ColorGroup, ComplexInvestment>> = {}
+  const logs: string[] = []
+  for (const [grpStr, inv] of Object.entries(prevInv)) {
+    const grp = grpStr as ColorGroup
+    if (!inv || inv.sharePercent <= 0) continue
+    const newOwnerId = getComplexSingleOwner(nextOwners, grp)
+    if (!newOwnerId) {
+      events.push({
+        type: 'INVESTMENT_FORFEITED',
+        investorId: inv.investorId,
+        ownerId: null,
+        group: grp,
+        sharePercent: inv.sharePercent,
+        reason: 'Kompleks tidak utuh',
+      })
+      continue
+    }
+    if (newOwnerId === inv.investorId) {
+      const label = COLOR_GROUP_LABELS[grp]
+      const ownerName = state.players.find((p) => p.id === newOwnerId)?.name ?? 'Pemilik'
+      events.push({
+        type: 'INVESTMENT_FORFEITED',
+        investorId: inv.investorId,
+        ownerId: newOwnerId,
+        group: grp,
+        sharePercent: inv.sharePercent,
+        reason: 'Kepemilikan komplek menyatu dengan investor',
+      })
+      logs.push(
+        `🤝 Kepemilikan ${label} menyatu ke ${ownerName} — saham investor ${inv.sharePercent}% melebur menjadi 100%!`,
+      )
+      continue
+    }
+    nextInv[grp] = inv
+  }
+  return { complexInvestors: nextInv, logs }
+}
+
 function resolveTileLanding(
   inputState: GameState,
   playerId: string,
@@ -2946,30 +3567,57 @@ function resolveTileLanding(
     if (state.mortgaged[landedTile.id]) {
       const message = `${landedTile.name} sedang digadaikan — bebas sewa!`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
-      return {
-        state: {
-          ...state,
-          phase: fallbackPhase,
-          logs: appendLog(state.logs, `${player.name}: ${message}`),
-        },
-        events,
+      const baseMortState: GameState = {
+        ...state,
+        phase: fallbackPhase,
+        logs: appendLog(state.logs, `${player.name}: ${message}`),
       }
+      return maybeTransitionToInvestmentOffer(
+        baseMortState,
+        playerId,
+        landedTile.id,
+        fallbackPhase,
+        events,
+      )
     }
 
     if (landedTile.group && state.embargoedGroups?.[landedTile.group]) {
       const message = `${landedTile.name} sedang dalam Embargo Wisata — sewa $0!`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
-      return {
-        state: {
-          ...state,
-          phase: fallbackPhase,
-          logs: appendLog(state.logs, `🚫 ${player.name}: ${message}`),
-        },
-        events,
+      const baseEmbState: GameState = {
+        ...state,
+        phase: fallbackPhase,
+        logs: appendLog(state.logs, `🚫 ${player.name}: ${message}`),
       }
+      return maybeTransitionToInvestmentOffer(
+        baseEmbState,
+        playerId,
+        landedTile.id,
+        fallbackPhase,
+        events,
+      )
     }
 
     const owner = state.players.find((p) => p.id === ownerId)
+    const activeInv = landedTile.group ? getComplexInvestment(state, landedTile.group) : null
+    if (owner && !owner.bankrupt && activeInv && activeInv.investorId === playerId && !state.reverseRentCasterId) {
+      const label = landedTile.group ? COLOR_GROUP_LABELS[landedTile.group] : landedTile.shortName
+      const message = `💼 Investor Bebas Sewa! ${player.name} (${activeInv.sharePercent}% saham ${label}) singgah gratis ($0) di ${landedTile.name}!`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      const baseFreeInvState: GameState = {
+        ...state,
+        phase: fallbackPhase,
+        logs: appendLog(state.logs, message),
+      }
+      return maybeTransitionToInvestmentOffer(
+        baseFreeInvState,
+        playerId,
+        landedTile.id,
+        fallbackPhase,
+        events,
+      )
+    }
+
     const ownerPassive = state.reverseRentCasterId ? null : owner?.passiveSkill
     const rawRent = calculateTileRent(
       landedTile,
@@ -2982,9 +3630,86 @@ function resolveTileLanding(
       ownerPassive,
       state.skillRentBoostByPlayer,
       state.rentPhase ?? 1,
+      state.complexInvestors,
     )
     if (owner && !owner.bankrupt && rawRent > 0) {
       if (state.reverseRentCasterId) {
+        if (activeInv && landedTile.group) {
+          const split = splitAmountByShare(rawRent, activeInv.sharePercent)
+          const invPlayer = state.players.find((p) => p.id === activeInv.investorId && !p.bankrupt)
+          let ownerPaid = 0
+          let investorPaid = 0
+          let nextComplexInvestors = state.complexInvestors ?? {}
+          let extraLogs: string[] = []
+
+          if (invPlayer && invPlayer.cash >= split.investorShare) {
+            investorPaid = split.investorShare
+            ownerPaid = Math.min(owner.cash, split.ownerShare)
+          } else {
+            ownerPaid = Math.min(owner.cash, rawRent)
+            if (split.investorShare > 0) {
+              const dil = applyDilutionToInvestor(
+                nextComplexInvestors,
+                state.players,
+                landedTile.group,
+                computeComplexValuation(state, landedTile.group),
+                split.investorShare,
+                split.investorShare,
+                owner.id,
+                `Sewa Terbalik di ${landedTile.shortName}`,
+                events,
+              )
+              nextComplexInvestors = dil.complexInvestors
+              extraLogs = dil.logs
+            }
+          }
+
+          const totalReversed = ownerPaid + investorPaid
+          const players = state.players.map((p) => {
+            if (p.id === owner.id) return { ...p, cash: p.cash - ownerPaid }
+            if (p.id === activeInv.investorId && investorPaid > 0) {
+              return { ...p, cash: p.cash - investorPaid }
+            }
+            if (p.id === player.id) return { ...p, cash: p.cash + totalReversed }
+            return p
+          })
+          events.push({
+            type: 'RENT_PAID',
+            fromPlayerId: owner.id,
+            toPlayerId: player.id,
+            tileId: landedTile.id,
+            amount: ownerPaid,
+          })
+          if (investorPaid > 0) {
+            pushCashFlow(
+              events,
+              { kind: 'player', playerId: activeInv.investorId },
+              { kind: 'player', playerId: player.id },
+              investorPaid,
+              `Sewa Terbalik Investor (${landedTile.shortName})`,
+            )
+          }
+          let logs = appendLog(
+            state.logs,
+            `🔁 SEWA TERBALIK! ${owner.name} ($${ownerPaid}) & Investor ${invPlayer?.name ?? ''} ($${investorPaid}) membayar total $${totalReversed} ke ${player.name} di ${landedTile.name}!`,
+          )
+          for (const l of extraLogs) logs = appendLog(logs, l)
+          const baseRevState: GameState = {
+            ...state,
+            players,
+            complexInvestors: nextComplexInvestors,
+            phase: fallbackPhase,
+            logs,
+          }
+          return maybeTransitionToInvestmentOffer(
+            baseRevState,
+            playerId,
+            landedTile.id,
+            fallbackPhase,
+            events,
+          )
+        }
+
         const reversedPaid = Math.min(owner.cash, rawRent)
         const players = state.players.map((p) => {
           if (p.id === owner.id) return { ...p, cash: p.cash - reversedPaid }
@@ -2998,31 +3723,39 @@ function resolveTileLanding(
           tileId: landedTile.id,
           amount: reversedPaid,
         })
-        return {
-          state: {
-            ...state,
-            players,
-            phase: fallbackPhase,
-            logs: appendLog(
-              state.logs,
-              `🔁 SEWA TERBALIK! ${owner.name} justru membayar $${reversedPaid} ke ${player.name} di ${landedTile.name}!`,
-            ),
-          },
-          events,
+        const baseRevState: GameState = {
+          ...state,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            state.logs,
+            `🔁 SEWA TERBALIK! ${owner.name} justru membayar $${reversedPaid} ke ${player.name} di ${landedTile.name}!`,
+          ),
         }
+        return maybeTransitionToInvestmentOffer(
+          baseRevState,
+          playerId,
+          landedTile.id,
+          fallbackPhase,
+          events,
+        )
       }
 
       if (player.rentImmunity) {
         const message = `🕊️ Kebal Sewa! ${player.name} bebas biaya sewa $${rawRent} di ${landedTile.name}!`
         events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
-        return {
-          state: {
-            ...state,
-            phase: fallbackPhase,
-            logs: appendLog(state.logs, message),
-          },
-          events,
+        const baseImmState: GameState = {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, message),
         }
+        return maybeTransitionToInvestmentOffer(
+          baseImmState,
+          playerId,
+          landedTile.id,
+          fallbackPhase,
+          events,
+        )
       }
 
       const rent =
@@ -3066,7 +3799,7 @@ function resolveTileLanding(
       )
     }
 
-    return { state: { ...state, phase: fallbackPhase }, events }
+    return maybeTransitionToInvestmentOffer(state, playerId, landedTile.id, fallbackPhase, events)
   }
 
   if (landedTile.type === 'tax') {
@@ -3605,6 +4338,7 @@ function handleBuildHouse(
   const tile = getTileById(tileId)
   const costWithoutCard = getEffectiveHouseCost(tile.houseCost ?? 100, currentPlayer, false)
   const savedAmount = willUseDiscount ? Math.max(0, costWithoutCard - check.cost) : 0
+  const split = getBuildPaymentSplit(state, currentPlayer.id, tile.group, check.cost)
 
   let nextChanceOrder = state.chanceOrder
   let nextChestOrder = state.communityChestOrder
@@ -3621,18 +4355,22 @@ function handleBuildHouse(
     nextChestOrder = decks.communityChestOrder
   }
 
-  const players = state.players.map((p) =>
-    p.id === currentPlayer.id
-      ? {
-          ...p,
-          cash: p.cash - check.cost,
-          buildDiscountCards: willUseDiscount
-            ? Math.max(0, (p.buildDiscountCards ?? 0) - 1)
-            : p.buildDiscountCards,
-          heldBuildDiscountCards: willUseDiscount ? nextHeldDiscounts : p.heldBuildDiscountCards,
-        }
-      : p,
-  )
+  const players = state.players.map((p) => {
+    if (p.id === currentPlayer.id) {
+      return {
+        ...p,
+        cash: p.cash - split.ownerCost,
+        buildDiscountCards: willUseDiscount
+          ? Math.max(0, (p.buildDiscountCards ?? 0) - 1)
+          : p.buildDiscountCards,
+        heldBuildDiscountCards: willUseDiscount ? nextHeldDiscounts : p.heldBuildDiscountCards,
+      }
+    }
+    if (split.investor && p.id === split.investor.id && split.investorCost > 0) {
+      return { ...p, cash: p.cash - split.investorCost }
+    }
+    return p
+  })
   const houses = { ...state.houses, [tileId]: check.nextLevel }
   const label = check.nextLevel >= 5 ? 'Hotel' : `${check.nextLevel} Rumah`
   const events: GameEvent[] = []
@@ -3651,20 +4389,57 @@ function handleBuildHouse(
     level: check.nextLevel,
     cost: check.cost,
   })
+  if (split.investor && split.investorCost > 0) {
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: split.investor.id },
+      { kind: 'bank' },
+      split.investorCost,
+      `Patungan Bangun ${tile.shortName}`,
+    )
+  }
+
+  let nextComplexInvestors = state.complexInvestors ?? {}
+  let dilutionLogs: string[] = []
+  if (split.investorWillDilute && tile.group && split.investment) {
+    const preVal = computeComplexValuation(state, tile.group)
+    const shortfall = Math.round(check.cost * (split.investment.sharePercent / 100))
+    const dil = applyDilutionToInvestor(
+      nextComplexInvestors,
+      state.players,
+      tile.group,
+      preVal,
+      check.cost,
+      shortfall,
+      currentPlayer.id,
+      `Bangun ${label} di ${tile.shortName}`,
+      events,
+    )
+    nextComplexInvestors = dil.complexInvestors
+    dilutionLogs = dil.logs
+  }
+
+  const coPaySuffix =
+    split.investor && split.investorCost > 0
+      ? ` (Pemilik $${split.ownerCost}, Investor ${split.investor.name} $${split.investorCost})`
+      : ''
+  let logs = appendLog(
+    state.logs,
+    willUseDiscount
+      ? `🏷️ ${currentPlayer.name} pakai Voucher Diskon 50% membangun ${label} di ${tile.name} ($${check.cost}, hemat $${savedAmount})${coPaySuffix}!`
+      : `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost})${coPaySuffix}.`,
+  )
+  for (const dl of dilutionLogs) logs = appendLog(logs, dl)
 
   return {
     state: {
       ...state,
       players,
       houses,
+      complexInvestors: nextComplexInvestors,
       chanceOrder: nextChanceOrder,
       communityChestOrder: nextChestOrder,
-      logs: appendLog(
-        state.logs,
-        willUseDiscount
-          ? `🏷️ ${currentPlayer.name} pakai Voucher Diskon 50% membangun ${label} di ${tile.name} ($${check.cost}, hemat $${savedAmount})!`
-          : `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost}).`,
-      ),
+      logs,
     },
     events,
   }
@@ -3681,9 +4456,14 @@ function handleBuildGroupHouses(
   const plan = canBuildGroupHouses(state, currentPlayer.id, group)
   if (!plan.ok || plan.tileIds.length === 0) return { state, events: [] }
 
-  const players = state.players.map((p) =>
-    p.id === currentPlayer.id ? { ...p, cash: p.cash - plan.totalCost } : p,
-  )
+  const split = getBuildPaymentSplit(state, currentPlayer.id, group, plan.totalCost)
+  const players = state.players.map((p) => {
+    if (p.id === currentPlayer.id) return { ...p, cash: p.cash - split.ownerCost }
+    if (split.investor && p.id === split.investor.id && split.investorCost > 0) {
+      return { ...p, cash: p.cash - split.investorCost }
+    }
+    return p
+  })
   const houses = { ...state.houses }
   const events: GameEvent[] = []
   for (const tid of plan.tileIds) {
@@ -3697,17 +4477,55 @@ function handleBuildGroupHouses(
       cost: tile.houseCost ?? 100,
     })
   }
+  if (split.investor && split.investorCost > 0) {
+    const grpLabel = group ? COLOR_GROUP_LABELS[group] : 'Komplek'
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: split.investor.id },
+      { kind: 'bank' },
+      split.investorCost,
+      `Patungan Bangun ${grpLabel}`,
+    )
+  }
+
+  let nextComplexInvestors = state.complexInvestors ?? {}
+  let dilutionLogs: string[] = []
+  if (split.investorWillDilute && group && split.investment) {
+    const preVal = computeComplexValuation(state, group)
+    const shortfall = Math.round(plan.totalCost * (split.investment.sharePercent / 100))
+    const dil = applyDilutionToInvestor(
+      nextComplexInvestors,
+      state.players,
+      group,
+      preVal,
+      plan.totalCost,
+      shortfall,
+      currentPlayer.id,
+      `Bangun Sekomplek ${COLOR_GROUP_LABELS[group]}`,
+      events,
+    )
+    nextComplexInvestors = dil.complexInvestors
+    dilutionLogs = dil.logs
+  }
 
   const label = plan.nextLevel >= 5 ? 'Hotel' : `${plan.nextLevel} Rumah`
+  const coPaySuffix =
+    split.investor && split.investorCost > 0
+      ? ` (Pemilik $${split.ownerCost}, Investor ${split.investor.name} $${split.investorCost})`
+      : ''
+  let logs = appendLog(
+    state.logs,
+    `${currentPlayer.name} membangun sekomplek (${plan.tileIds.length} petak ke ${label}, $${plan.totalCost})${coPaySuffix}.`,
+  )
+  for (const dl of dilutionLogs) logs = appendLog(logs, dl)
+
   return {
     state: {
       ...state,
       players,
       houses,
-      logs: appendLog(
-        state.logs,
-        `${currentPlayer.name} membangun sekomplek (${plan.tileIds.length} petak ke ${label}, $${plan.totalCost}).`,
-      ),
+      complexInvestors: nextComplexInvestors,
+      logs,
     },
     events,
   }
@@ -3721,9 +4539,22 @@ function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number
   if (!check.ok) return { state, events: [] }
 
   const tile = getTileById(tileId)
-  const players = state.players.map((p) =>
-    p.id === currentPlayer.id ? { ...p, cash: p.cash + check.refund } : p,
-  )
+  const activeInv = tile.group ? getComplexInvestment(state, tile.group) : null
+  const investorPlayer = activeInv
+    ? state.players.find((p) => p.id === activeInv.investorId && !p.bankrupt)
+    : undefined
+  const split =
+    activeInv && investorPlayer
+      ? splitAmountByShare(check.refund, activeInv.sharePercent)
+      : { ownerShare: check.refund, investorShare: 0 }
+
+  const players = state.players.map((p) => {
+    if (p.id === currentPlayer.id) return { ...p, cash: p.cash + split.ownerShare }
+    if (investorPlayer && p.id === investorPlayer.id && split.investorShare > 0) {
+      return { ...p, cash: p.cash + split.investorShare }
+    }
+    return p
+  })
   const houses = { ...state.houses }
   if (check.nextLevel <= 0) {
     delete houses[tileId]
@@ -3737,20 +4568,39 @@ function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number
       playerId: currentPlayer.id,
       tileId,
       level: check.nextLevel,
-      refund: check.refund,
+      refund: split.ownerShare,
     },
   ]
-  pushCashFlow(sellEvents, { kind: 'bank' }, { kind: 'player', playerId: currentPlayer.id }, check.refund, `Jual Bangunan (${tile.name})`)
+  if (split.ownerShare > 0) {
+    pushCashFlow(
+      sellEvents,
+      { kind: 'bank' },
+      { kind: 'player', playerId: currentPlayer.id },
+      split.ownerShare,
+      `Jual Bangunan (${tile.name})`,
+    )
+  }
+  if (investorPlayer && split.investorShare > 0) {
+    pushCashFlow(
+      sellEvents,
+      { kind: 'bank' },
+      { kind: 'player', playerId: investorPlayer.id },
+      split.investorShare,
+      `Bagi Hasil Jual Bangunan (${tile.name})`,
+    )
+  }
+
+  const logMsg =
+    investorPlayer && split.investorShare > 0
+      ? `${currentPlayer.name} menjual bangunan di ${tile.name} (Pemilik +$${split.ownerShare}, Investor ${investorPlayer.name} +$${split.investorShare}).`
+      : `${currentPlayer.name} menjual bangunan di ${tile.name} (+$${check.refund}).`
 
   return {
     state: {
       ...state,
       players,
       houses,
-      logs: appendLog(
-        state.logs,
-        `${currentPlayer.name} menjual bangunan di ${tile.name} (+$${check.refund}).`,
-      ),
+      logs: appendLog(state.logs, logMsg),
     },
     events: sellEvents,
   }
@@ -3896,6 +4746,12 @@ function buildValidatedTradeOffer(
     (tid) => state.owners[tid] === toPlayer.id && !isTileBlockedFromTrade(state, tid),
   )
   if (!validOfferTiles || !validRequestTiles) return null
+  if (
+    !hasCompleteInvestedGroupsInSet(state, offerTileIds) ||
+    !hasCompleteInvestedGroupsInSet(state, requestTileIds)
+  ) {
+    return null
+  }
 
   return {
     id: `trade-${tradeCounter++}`,
@@ -4002,15 +4858,24 @@ function handleAcceptTrade(state: GameState, playerId: string): ReducerResult {
   for (const tid of trade.offerTileIds) owners[tid] = toPlayer.id
   for (const tid of trade.requestTileIds) owners[tid] = fromPlayer.id
 
+  const events: GameEvent[] = [{ type: 'TRADE_COMPLETED', trade }]
+  const tradeInv = resolveTradeComplexInvestors(state, owners, events)
+  let logs = appendLog(
+    state.logs,
+    `Trade berhasil disepakati antara ${fromPlayer.name} & ${toPlayer.name}!`,
+  )
+  for (const l of tradeInv.logs) logs = appendLog(logs, l)
+
   return {
     state: {
       ...state,
       players,
       owners,
+      complexInvestors: tradeInv.complexInvestors,
       pendingTrade: null,
-      logs: appendLog(state.logs, `Trade berhasil disepakati antara ${fromPlayer.name} & ${toPlayer.name}!`),
+      logs,
     },
-    events: [{ type: 'TRADE_COMPLETED', trade }],
+    events,
   }
 }
 
@@ -4058,7 +4923,7 @@ function buildValidatedAmnestyOffer(
   const validTiles = offerTileIds.every(
     (tid) => isOwnableTile(getTileById(tid)) && state.owners[tid] === debtor.id,
   )
-  if (!validTiles) return null
+  if (!validTiles || !hasCompleteInvestedGroupsInSet(state, offerTileIds)) return null
 
   return {
     id: `amnesty-${amnestyCounter++}`,
@@ -4196,24 +5061,40 @@ function handleAcceptAmnesty(state: GameState, playerId: string): ReducerResult 
     owners[tid] = creditor.id
   }
 
+  const events: GameEvent[] = [{ type: 'AMNESTY_ACCEPTED', amnesty }]
+  const amnestyInv = resolveTradeComplexInvestors(state, owners, events)
+
   const assetNames = amnesty.offerTileIds.map((tid) => getTileById(tid).shortName)
   if (amnesty.offerCash > 0) assetNames.push(`$${amnesty.offerCash}`)
   const summaryText = assetNames.length > 0 ? assetNames.join(', ') : '$0'
+  let logs = appendLog(
+    state.logs,
+    `🤝 AMNESTI SEPAKAT! ${creditor.name} menganggap tagihan $${debt.amount} (${debt.reasonLabel}) milik ${debtor.name} LUNAS dengan ${summaryText}!`,
+  )
+  for (const l of amnestyInv.logs) logs = appendLog(logs, l)
 
+  const afterAmnestyState: GameState = {
+    ...state,
+    players,
+    owners,
+    complexInvestors: amnestyInv.complexInvestors,
+    pendingDebt: null,
+    pendingAmnesty: null,
+    phase: debt.nextPhaseAfter,
+    logs,
+  }
+  if (debt.creditorId && debt.tileId !== null) {
+    return maybeTransitionToInvestmentOffer(
+      afterAmnestyState,
+      debtor.id,
+      debt.tileId,
+      debt.nextPhaseAfter,
+      events,
+    )
+  }
   return {
-    state: {
-      ...state,
-      players,
-      owners,
-      pendingDebt: null,
-      pendingAmnesty: null,
-      phase: debt.nextPhaseAfter,
-      logs: appendLog(
-        state.logs,
-        `🤝 AMNESTI SEPAKAT! ${creditor.name} menganggap tagihan $${debt.amount} (${debt.reasonLabel}) milik ${debtor.name} LUNAS dengan ${summaryText}!`,
-      ),
-    },
-    events: [{ type: 'AMNESTY_ACCEPTED', amnesty }],
+    state: afterAmnestyState,
+    events,
   }
 }
 
@@ -4297,32 +5178,21 @@ function handlePayDebt(state: GameState, currentPlayer: Player): ReducerResult {
     : null
 
   if (creditor) {
-    const players = state.players.map((p) => {
-      if (p.id === currentPlayer.id) return { ...p, cash: p.cash - debt.amount }
-      if (p.id === creditor.id) return { ...p, cash: p.cash + debt.amount }
-      return p
-    })
-    events.push({
-      type: 'RENT_PAID',
-      fromPlayerId: currentPlayer.id,
-      toPlayerId: creditor.id,
-      tileId: debt.tileId ?? currentPlayer.position,
-      amount: debt.amount,
-    })
-    return {
-      state: {
+    const settledState = settleCreditorRentPayment(
+      {
         ...state,
-        players,
         pendingDebt: null,
         pendingAmnesty: null,
-        phase: debt.nextPhaseAfter,
-        logs: appendLog(
-          state.logs,
-          `${currentPlayer.name} melunasi ${debt.reasonLabel} ($${debt.amount}).`,
-        ),
       },
+      currentPlayer,
+      creditor,
+      debt.tileId ?? currentPlayer.position,
+      debt.amount,
+      debt.nextPhaseAfter,
       events,
-    }
+      `${currentPlayer.name} melunasi ${debt.reasonLabel} ($${debt.amount})`,
+    )
+    return settledState
   }
 
   if (debt.payAllPerPlayer !== undefined) {
@@ -4478,6 +5348,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     state.mortgaged,
     currentPlayer.id,
     creditor?.id,
+    state.complexInvestors ?? {},
   )
   const decksAfterBankrupt = returnCardsToDeckBottom(
     state.chanceOrder,
@@ -4490,10 +5361,12 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     playerId: currentPlayer.id,
     creditorId: creditor?.id,
   })
+  for (const invEv of settled.investmentEvents) events.push(invEv)
   let logs = appendLog(
     state.logs,
     `${currentPlayer.name} menyatakan BANGKRUT (tidak sanggup melunasi ${debt.reasonLabel})!`,
   )
+  for (const invLog of settled.investmentLogs) logs = appendLog(logs, invLog)
 
   const winner = checkWinner(settled.players)
   if (winner) {
@@ -4506,6 +5379,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         owners: settled.owners,
         houses: settled.houses,
         mortgaged: settled.mortgaged,
+        complexInvestors: settled.complexInvestors,
         chanceOrder: decksAfterBankrupt.chanceOrder,
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
         freeParkingPot: nextPot,
@@ -4527,6 +5401,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         owners: settled.owners,
         houses: settled.houses,
         mortgaged: settled.mortgaged,
+        complexInvestors: settled.complexInvestors,
         chanceOrder: decksAfterBankrupt.chanceOrder,
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
         freeParkingPot: nextPot,
@@ -4544,6 +5419,79 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
   }
 }
 
+function settleCreditorRentPayment(
+  state: GameState,
+  payer: Player,
+  owner: Player,
+  tileId: number,
+  rent: number,
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn',
+  events: GameEvent[],
+  logPrefix?: string,
+): ReducerResult {
+  const tile = getTileById(tileId)
+  const activeInv = tile.group ? getComplexInvestment(state, tile.group) : null
+  const investorPlayer =
+    activeInv && activeInv.investorId !== owner.id && activeInv.investorId !== payer.id
+      ? state.players.find((p) => p.id === activeInv.investorId && !p.bankrupt)
+      : undefined
+  const split =
+    activeInv && investorPlayer
+      ? splitAmountByShare(rent, activeInv.sharePercent)
+      : { ownerShare: rent, investorShare: 0 }
+
+  const players = state.players.map((p) => {
+    if (p.id === payer.id) return { ...p, cash: p.cash - rent }
+    if (p.id === owner.id) return { ...p, cash: p.cash + split.ownerShare }
+    if (investorPlayer && p.id === investorPlayer.id && split.investorShare > 0) {
+      return { ...p, cash: p.cash + split.investorShare }
+    }
+    return p
+  })
+
+  events.push({
+    type: 'RENT_PAID',
+    fromPlayerId: payer.id,
+    toPlayerId: owner.id,
+    tileId,
+    amount: split.ownerShare,
+  })
+  if (activeInv && investorPlayer && split.investorShare > 0 && tile.group) {
+    events.push({
+      type: 'INVESTMENT_DIVIDEND_PAID',
+      investorId: investorPlayer.id,
+      ownerId: owner.id,
+      payerId: payer.id,
+      group: tile.group,
+      tileId,
+      amount: split.investorShare,
+    })
+    pushCashFlow(
+      events,
+      { kind: 'player', playerId: payer.id },
+      { kind: 'player', playerId: investorPlayer.id },
+      split.investorShare,
+      `Dividen Investor ${COLOR_GROUP_LABELS[tile.group]}`,
+    )
+  }
+
+  const baseMessage = logPrefix
+    ? `${logPrefix}${investorPlayer && split.investorShare > 0 ? ` — Pemilik +$${split.ownerShare}, Investor ${investorPlayer.name} +$${split.investorShare}` : ''}.`
+    : investorPlayer && split.investorShare > 0
+      ? `${payer.name} membayar sewa $${rent} untuk ${tile.name} (Pemilik ${owner.name} +$${split.ownerShare}, Investor ${investorPlayer.name} +$${split.investorShare}).`
+      : `${payer.name} membayar sewa $${rent} ke ${owner.name} untuk ${tile.name}.`
+
+  const nextState: GameState = {
+    ...state,
+    players,
+    pendingRent: null,
+    phase: nextPhaseAfter,
+    logs: appendLog(state.logs, baseMessage),
+  }
+
+  return maybeTransitionToInvestmentOffer(nextState, payer.id, tileId, nextPhaseAfter, events)
+}
+
 function applyRentPaymentOrDebt(
   state: GameState,
   player: Player,
@@ -4555,31 +5503,7 @@ function applyRentPaymentOrDebt(
 ): ReducerResult {
   const tile = getTileById(tileId)
   if (player.cash >= rent) {
-    const players = state.players.map((p) => {
-      if (p.id === player.id) return { ...p, cash: p.cash - rent }
-      if (p.id === owner.id) return { ...p, cash: p.cash + rent }
-      return p
-    })
-    events.push({
-      type: 'RENT_PAID',
-      fromPlayerId: player.id,
-      toPlayerId: owner.id,
-      tileId,
-      amount: rent,
-    })
-    return {
-      state: {
-        ...state,
-        players,
-        pendingRent: null,
-        phase: nextPhaseAfter,
-        logs: appendLog(
-          state.logs,
-          `${player.name} membayar sewa $${rent} ke ${owner.name} untuk ${tile.name}.`,
-        ),
-      },
-      events,
-    }
+    return settleCreditorRentPayment(state, player, owner, tileId, rent, nextPhaseAfter, events)
   }
 
   const pendingDebt: PendingDebt = {
@@ -4643,29 +5567,34 @@ function handleUseAngelCard(state: GameState, currentPlayer: Player): ReducerRes
       : p,
   )
 
-  return {
-    state: {
-      ...state,
-      players,
-      chanceOrder: decksAfterAngel.chanceOrder,
-      communityChestOrder: decksAfterAngel.communityChestOrder,
-      pendingRent: null,
-      phase: pending.nextPhaseAfter,
-      logs: appendLog(
-        state.logs,
-        `😇 ${currentPlayer.name} menggunakan Kartu Angel di ${tile.name}! Sewa $${pending.amount} ke ${owner?.name ?? 'lawan'} menjadi GRATIS!`,
-      ),
+  const afterAngelEvents: GameEvent[] = [
+    {
+      type: 'ANGEL_CARD_USED',
+      playerId: currentPlayer.id,
+      ownerId: pending.ownerId,
+      tileId: pending.tileId,
+      savedAmount: pending.amount,
     },
-    events: [
-      {
-        type: 'ANGEL_CARD_USED',
-        playerId: currentPlayer.id,
-        ownerId: pending.ownerId,
-        tileId: pending.tileId,
-        savedAmount: pending.amount,
-      },
-    ],
+  ]
+  const afterAngelState: GameState = {
+    ...state,
+    players,
+    chanceOrder: decksAfterAngel.chanceOrder,
+    communityChestOrder: decksAfterAngel.communityChestOrder,
+    pendingRent: null,
+    phase: pending.nextPhaseAfter,
+    logs: appendLog(
+      state.logs,
+      `😇 ${currentPlayer.name} menggunakan Kartu Angel di ${tile.name}! Sewa $${pending.amount} ke ${owner?.name ?? 'lawan'} menjadi GRATIS!`,
+    ),
   }
+  return maybeTransitionToInvestmentOffer(
+    afterAngelState,
+    currentPlayer.id,
+    pending.tileId,
+    pending.nextPhaseAfter,
+    afterAngelEvents,
+  )
 }
 
 function handlePayNormalRent(state: GameState, currentPlayer: Player): ReducerResult {
@@ -4780,7 +5709,8 @@ function handleResolveCardTarget(
       !fromOwner ||
       fromOwner.id === currentPlayer.id ||
       fromOwner.bankrupt ||
-      (state.houses[tid] ?? 0) >= 5
+      (state.houses[tid] ?? 0) >= 5 ||
+      isTileProtectedByInvestor(state, tid)
     ) {
       return { state, events: [] }
     }
@@ -4817,12 +5747,22 @@ function handleResolveCardTarget(
     if (sourceId === undefined || targetId === undefined || sourceId === targetId) {
       return { state, events: [] }
     }
-    if (state.owners[sourceId] !== currentPlayer.id || (state.houses[sourceId] ?? 0) >= 5) {
+    if (
+      state.owners[sourceId] !== currentPlayer.id ||
+      (state.houses[sourceId] ?? 0) >= 5 ||
+      isTileProtectedByInvestor(state, sourceId)
+    ) {
       return { state, events: [] }
     }
     const oppId = state.owners[targetId]
     const opp = state.players.find((p) => p.id === oppId)
-    if (!opp || opp.id === currentPlayer.id || opp.bankrupt || (state.houses[targetId] ?? 0) >= 5) {
+    if (
+      !opp ||
+      opp.id === currentPlayer.id ||
+      opp.bankrupt ||
+      (state.houses[targetId] ?? 0) >= 5 ||
+      isTileProtectedByInvestor(state, targetId)
+    ) {
       return { state, events: [] }
     }
     const blocked = tryConsumeDefenderShield(state, currentPlayer, opp, cardAct)
@@ -5571,13 +6511,33 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
   if (effect.kind === 'pay_per_building') {
     let houseCount = 0
     let hotelCount = 0
+    let nonInvestedDue = 0
+    const investedGroupDue = new Map<ColorGroup, number>()
+
     for (const [tidStr, owner] of Object.entries(baseState.owners)) {
       if (owner !== playerId) continue
-      const lvl = baseState.houses[Number(tidStr)] ?? 0
-      if (lvl >= 5) hotelCount += 1
-      else if (lvl >= 1) houseCount += lvl
+      const tid = Number(tidStr)
+      const lvl = baseState.houses[tid] ?? 0
+      if (lvl <= 0) continue
+      const tile = getTileById(tid)
+      let tileDue = 0
+      if (lvl >= 5) {
+        hotelCount += 1
+        tileDue = effect.hotelCost
+      } else {
+        houseCount += lvl
+        tileDue = lvl * effect.houseCost
+      }
+      if (tile.group && getComplexInvestment(baseState, tile.group)) {
+        investedGroupDue.set(tile.group, (investedGroupDue.get(tile.group) ?? 0) + tileDue)
+      } else {
+        nonInvestedDue += tileDue
+      }
     }
-    const totalDue = houseCount * effect.houseCost + hotelCount * effect.hotelCost
+
+    const totalDue =
+      nonInvestedDue +
+      Array.from(investedGroupDue.values()).reduce((sum, amt) => sum + amt, 0)
     if (totalDue === 0) {
       return {
         state: {
@@ -5588,10 +6548,82 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         events,
       }
     }
+
+    let workingState = baseState
+    let ownerDue = nonInvestedDue
+    let workingPot = workingState.freeParkingPot
+    let workingPlayers = workingState.players
+    let workingComplexInvestors = workingState.complexInvestors ?? {}
+    const extraLogs: string[] = []
+
+    for (const [grp, grpCost] of investedGroupDue.entries()) {
+      const inv = getComplexInvestment(workingState, grp)
+      if (!inv || inv.investorId === playerId) {
+        ownerDue += grpCost
+        continue
+      }
+      const investorPlayer = workingPlayers.find((p) => p.id === inv.investorId && !p.bankrupt)
+      const investorPart = Math.round(grpCost * (inv.sharePercent / 100))
+      if (investorPlayer && investorPlayer.cash >= investorPart) {
+        ownerDue += grpCost - investorPart
+        if (investorPart > 0) {
+          workingPlayers = workingPlayers.map((p) =>
+            p.id === investorPlayer.id ? { ...p, cash: p.cash - investorPart } : p,
+          )
+          if (workingState.config.freeParkingJackpot) {
+            workingPot += investorPart
+          }
+          events.push({
+            type: 'CASH_ADJUSTED',
+            playerId: investorPlayer.id,
+            delta: -investorPart,
+            reason: `Patungan ${card.title} (${COLOR_GROUP_LABELS[grp]})`,
+          })
+          pushCashFlow(
+            events,
+            { kind: 'player', playerId: investorPlayer.id },
+            { kind: workingState.config.freeParkingJackpot ? 'pot' : 'bank' },
+            investorPart,
+            `Patungan ${card.title}`,
+          )
+          extraLogs.push(
+            `💼 Investor ${investorPlayer.name} ikut menanggung $${investorPart} biaya ${card.title} di ${COLOR_GROUP_LABELS[grp]}.`,
+          )
+        }
+      } else {
+        ownerDue += grpCost
+        if (investorPart > 0) {
+          const dil = applyDilutionToInvestor(
+            workingComplexInvestors,
+            workingPlayers,
+            grp,
+            computeComplexValuation(workingState, grp),
+            investorPart,
+            investorPart,
+            playerId,
+            card.title,
+            events,
+          )
+          workingComplexInvestors = dil.complexInvestors
+          extraLogs.push(...dil.logs)
+        }
+      }
+    }
+
+    let nextLogs = workingState.logs
+    for (const l of extraLogs) nextLogs = appendLog(nextLogs, l)
+    workingState = {
+      ...workingState,
+      players: workingPlayers,
+      freeParkingPot: workingPot,
+      complexInvestors: workingComplexInvestors,
+      logs: nextLogs,
+    }
+
     const debitRes = applyBankDebitOrBankrupt(
-      baseState,
+      workingState,
       playerId,
-      totalDue,
+      ownerDue,
       `${card.title} (${houseCount} rumah, ${hotelCount} hotel)`,
       null,
       fallbackPhase,
@@ -6139,13 +7171,24 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       baseState.players.filter((p) => !p.bankrupt && p.id !== playerId).map((p) => p.id),
     )
     const myNonHotelTiles = Object.entries(baseState.owners)
-      .filter(([tidStr, owner]) => owner === playerId && (baseState.houses[Number(tidStr)] ?? 0) < 5)
+      .filter(([tidStr, owner]) => {
+        const tid = Number(tidStr)
+        return (
+          owner === playerId &&
+          (baseState.houses[tid] ?? 0) < 5 &&
+          !isTileProtectedByInvestor(baseState, tid)
+        )
+      })
       .map(([tidStr]) => Number(tidStr))
     const oppNonHotelTiles = Object.entries(baseState.owners)
-      .filter(
-        ([tidStr, owner]) =>
-          activeOpponentIds.has(owner) && (baseState.houses[Number(tidStr)] ?? 0) < 5,
-      )
+      .filter(([tidStr, owner]) => {
+        const tid = Number(tidStr)
+        return (
+          activeOpponentIds.has(owner) &&
+          (baseState.houses[tid] ?? 0) < 5 &&
+          !isTileProtectedByInvestor(baseState, tid)
+        )
+      })
       .map(([tidStr]) => Number(tidStr))
     const myUpgradeableTiles = Object.entries(baseState.owners)
       .filter(([tidStr, owner]) => {

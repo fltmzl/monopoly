@@ -35,6 +35,7 @@ const CLASSIC_CONFIG = {
   firstRoundSafe: false,
   countryBuyFirst: false,
   skillsEnabled: false,
+  investorCardsEnabled: false,
 }
 
 describe('Monopoly Fase 1 Engine', () => {
@@ -2555,5 +2556,281 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(landAt5.state.hiddenTraps).toHaveLength(0)
     expect(landAt5.state.players[1].cash).toBe(STARTING_CASH - 35)
     expect(landAt5.state.players[0].cash).toBe(STARTING_CASH + 35)
+  })
+
+  it('supports Kartu Investor Kompleks: landing offer (+25% premi), gratis sewa & Top-Up, +15% Korporat, anti-takeover, patungan/dilusi, trade utuh & bangkrut', () => {
+    const threePlayers: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'Owner', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'Investor', isBot: true, color: '#3b82f6', token: 'rocket' },
+      { id: 'p3', name: 'Visitor', isBot: false, color: '#22c55e', token: 'car' },
+    ]
+    const investorCfg = { ...CLASSIC_CONFIG, investorCardsEnabled: true }
+    const base = createInitialGameState(threePlayers, { shuffleDecks: false, config: investorCfg })
+    expect(createInitialGameState(threePlayers).config.investorCardsEnabled).toBe(true)
+
+    // p1 owns complete Brown group (#1=$60, #3=$60 -> valuation $120); #1 is mortgaged (still investable!)
+    const setup: GameState = {
+      ...base,
+      currentPlayerIndex: 1,
+      owners: { 1: 'p1', 3: 'p1', 37: 'p3' },
+      mortgaged: { 1: true },
+      players: base.players.map((p) => {
+        if (p.id === 'p1') return { ...p, cash: 500, passiveSkill: 'rent_tycoon' }
+        if (p.id === 'p2') return { ...p, position: 0, cash: 500 }
+        return { ...p, position: 0, cash: 500 }
+      }),
+    }
+
+    // 1) p2 lands on #3 (rent = 4 * 2 = 8 * 1.15(tycoon) = $9) -> pays rent first, then gets Investment Offer!
+    const land1 = gameReducer(setup, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] })
+    expect(land1.state.phase).toBe('awaiting_investment_decision')
+    expect(land1.state.pendingInvestmentOffer?.group).toBe('brown')
+    expect(land1.state.pendingInvestmentOffer?.valuation).toBe(120)
+    expect(land1.state.players[0].cash).toBe(509)
+    expect(land1.state.players[1].cash).toBe(491)
+
+    // Bot AI responds to offer
+    const botAct = decideBotAction(land1.state)
+    expect(botAct?.type).toBe('RESPOND_INVESTMENT_OFFER')
+
+    // p2 invests 20%: cost = round(120 * 0.20 * 1.25) = $30 paid directly to p1!
+    const invest20 = gameReducer(land1.state, {
+      type: 'RESPOND_INVESTMENT_OFFER',
+      playerId: 'p2',
+      sharePercent: 20,
+    })
+    expect(invest20.state.phase).toBe('awaiting_end_turn')
+    expect(invest20.state.complexInvestors?.brown?.sharePercent).toBe(20)
+    expect(invest20.state.players[0].cash).toBe(539) // 509 + 30
+    expect(invest20.state.players[1].cash).toBe(461) // 491 - 30
+
+    // 2) Bonus Korporat +15% stacks with rent_tycoon (+15%) & 3rd party p3 splits rent!
+    const unmortgaged: GameState = {
+      ...invest20.state,
+      mortgaged: {},
+      currentPlayerIndex: 2, // p3 turn
+      phase: 'awaiting_roll',
+      players: invest20.state.players.map((p) => (p.id === 'p3' ? { ...p, position: 0, cash: 500 } : p)),
+    }
+    const tile3 = getTileById(3)
+    const stackedRent = calculateTileRent(
+      tile3,
+      unmortgaged.owners,
+      3,
+      {},
+      {},
+      {},
+      {},
+      'rent_tycoon',
+      {},
+      1,
+      unmortgaged.complexInvestors,
+    )
+    // base $4 * 2 (monopoly) = $8 -> *1.15 (tycoon) = 9 -> *1.15 (korporat) = $10
+    expect(stackedRent).toBe(10)
+
+    const p3Lands = gameReducer(unmortgaged, { type: 'ROLL_DICE', playerId: 'p3', forcedDice: [1, 2] })
+    // Complex already has p2 as investor -> p3 does NOT get investment offer
+    expect(p3Lands.state.phase).toBe('awaiting_end_turn')
+    // Rent $10 split 20% ($2 to p2) & 80% ($8 to p1)
+    expect(p3Lands.state.players[0].cash).toBe(539 + 8)
+    expect(p3Lands.state.players[1].cash).toBe(461 + 2)
+    expect(p3Lands.state.players[2].cash).toBe(490)
+
+    // 3) Returning investor p2 lands on #3 -> FREE RENT ($0) & gets Top-Up offer up to 40%!
+    const p2ReturnState: GameState = {
+      ...p3Lands.state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      players: p3Lands.state.players.map((p) => (p.id === 'p2' ? { ...p, position: 0 } : p)),
+    }
+    const p2LandsAgain = gameReducer(p2ReturnState, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(p2LandsAgain.state.phase).toBe('awaiting_investment_decision')
+    expect(p2LandsAgain.state.pendingInvestmentOffer?.currentSharePercent).toBe(20)
+    expect(p2LandsAgain.state.pendingInvestmentOffer?.maxAddPercent).toBe(20)
+    expect(p2LandsAgain.state.players[1].cash).toBe(463) // $0 rent charged!
+
+    const topUpDone = gameReducer(p2LandsAgain.state, {
+      type: 'RESPOND_INVESTMENT_OFFER',
+      playerId: 'p2',
+      sharePercent: 20, // +20% -> 40% max
+    })
+    expect(topUpDone.state.complexInvestors?.brown?.sharePercent).toBe(40)
+    expect(topUpDone.state.players[0].cash).toBe(547 + 30) // 577
+    expect(topUpDone.state.players[1].cash).toBe(463 - 30) // 433
+
+    // 4) Build House co-pay ($50 houseCost: p1 pays $30, p2 pays $20) + Sell House refund ($25: p1 +$15, p2 +$10)
+    const ownerTurn: GameState = {
+      ...topUpDone.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_end_turn',
+    }
+    const built = gameReducer(ownerTurn, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(built.state.houses[1]).toBe(1)
+    expect(built.state.players[0].cash).toBe(577 - 30) // 547
+    expect(built.state.players[1].cash).toBe(433 - 20) // 413
+
+    const sold = gameReducer(built.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 1 })
+    expect(sold.state.houses[1]).toBeUndefined()
+    expect(sold.state.players[0].cash).toBe(547 + 15) // 562
+    expect(sold.state.players[1].cash).toBe(413 + 10) // 423
+
+    // 5) Anti-Takeover & Anti-Swap protect brown tiles #1 and #3
+    const takeoverTry = gameReducer(
+      {
+        ...sold.state,
+        currentPlayerIndex: 2,
+        phase: 'awaiting_card_target',
+        pendingCardAction: {
+          kind: 'forced_takeover',
+          playerId: 'p3',
+          cardTitle: 'Ambil Alih Paksa!',
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'RESOLVE_CARD_TARGET', playerId: 'p3', targetTileId: 1 },
+    )
+    expect(takeoverTry.state.owners[1]).toBe('p1') // Blocked!
+
+    // 6) Dilution when investor is broke during BUILD_HOUSE
+    const brokeInvestor: GameState = {
+      ...sold.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_end_turn',
+      players: sold.state.players.map((p) => (p.id === 'p2' ? { ...p, cash: 5 } : p)),
+    }
+    const builtWithDilution = gameReducer(brokeInvestor, {
+      type: 'BUILD_HOUSE',
+      playerId: 'p1',
+      tileId: 1,
+    })
+    expect(builtWithDilution.state.players[0].cash).toBe(562 - 50) // Owner covered full $50
+    expect(builtWithDilution.state.players[1].cash).toBe(5)
+    expect(builtWithDilution.state.complexInvestors?.brown?.sharePercent).toBeLessThan(40)
+
+    // 7) Trade: single tile of invested complex rejected; whole set allowed & merges if traded to investor!
+    const unbuiltForTrade: GameState = {
+      ...sold.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_end_turn',
+    }
+    const partialTrade = gameReducer(unbuiltForTrade, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 0,
+      offerTileIds: [1], // Missing #3!
+      offerJailCards: 0,
+      requestCash: 100,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(partialTrade.state.pendingTrade).toBeNull()
+
+    const fullTrade = gameReducer(unbuiltForTrade, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p1',
+      toPlayerId: 'p2',
+      offerCash: 0,
+      offerTileIds: [1, 3], // Full Brown set!
+      offerJailCards: 0,
+      requestCash: 100,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(fullTrade.state.pendingTrade).not.toBeNull()
+    const accepted = gameReducer(fullTrade.state, { type: 'ACCEPT_TRADE', playerId: 'p2' })
+    expect(accepted.state.owners[1]).toBe('p2')
+    expect(accepted.state.owners[3]).toBe('p2')
+    // Merged with p2 (who was the investor) -> investment dissolves into 100% ownership
+    expect(accepted.state.complexInvestors?.brown).toBeUndefined()
+  })
+
+  it('handles Kartu Investor bankruptcy rules: unrelated creditor inherits shares, invested-complex creditor forfeits shares', () => {
+    const fourPlayers: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'OwnerA', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'InvestorB', isBot: false, color: '#3b82f6', token: 'rocket' },
+      { id: 'p3', name: 'ThirdC', isBot: false, color: '#22c55e', token: 'car' },
+      { id: 'p4', name: 'KeepD', isBot: false, color: '#facc15', token: 'hat' },
+    ]
+    const investorCfg = { ...CLASSIC_CONFIG, investorCardsEnabled: true }
+    const base = createInitialGameState(fourPlayers, { shuffleDecks: false, config: investorCfg })
+
+    // p2 invested 30% in p1's brown complex, AND 25% in p4's darkBlue complex
+    const setup: GameState = {
+      ...base,
+      owners: { 1: 'p1', 3: 'p1', 37: 'p4', 39: 'p4', 5: 'p3' },
+      complexInvestors: {
+        brown: { group: 'brown', investorId: 'p2', sharePercent: 30, totalInvested: 45, investedAtTurn: 2 },
+        darkBlue: { group: 'darkBlue', investorId: 'p2', sharePercent: 25, totalInvested: 200, investedAtTurn: 3 },
+      },
+      currentPlayerIndex: 1,
+      phase: 'awaiting_debt_settlement',
+    }
+
+    // Case A: Investor p2 goes bankrupt to UNRELATED 3rd-party creditor p3 -> both shares transfer to p3!
+    const bankruptToUnrelated = gameReducer(
+      {
+        ...setup,
+        pendingDebt: {
+          playerId: 'p2',
+          amount: 9999,
+          creditorId: 'p3',
+          reasonLabel: 'Sewa Bandara',
+          tileId: 5,
+          taxTileId: null,
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'DECLARE_BANKRUPT', playerId: 'p2' },
+    )
+    expect(bankruptToUnrelated.state.complexInvestors?.brown?.investorId).toBe('p3')
+    expect(bankruptToUnrelated.state.complexInvestors?.darkBlue?.investorId).toBe('p3')
+
+    // Case B: Investor p2 goes bankrupt to p1 (whose brown complex p2 invested in):
+    // p1's brown share FORFEITS (p1 becomes 100%), while p4's darkBlue share transfers to p1!
+    const bankruptToInvestedOwner = gameReducer(
+      {
+        ...setup,
+        pendingDebt: {
+          playerId: 'p2',
+          amount: 9999,
+          creditorId: 'p1',
+          reasonLabel: 'Sewa Teluk Ha Long',
+          tileId: 3,
+          taxTileId: null,
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'DECLARE_BANKRUPT', playerId: 'p2' },
+    )
+    expect(bankruptToInvestedOwner.state.complexInvestors?.brown).toBeUndefined()
+    expect(bankruptToInvestedOwner.state.complexInvestors?.darkBlue?.investorId).toBe('p1')
+
+    // Case C: Owner p1 goes bankrupt to unrelated creditor p3 -> p2 stays investor of brown with new owner p3!
+    const ownerBankruptToThird = gameReducer(
+      {
+        ...setup,
+        currentPlayerIndex: 0,
+        pendingDebt: {
+          playerId: 'p1',
+          amount: 9999,
+          creditorId: 'p3',
+          reasonLabel: 'Sewa Bandara',
+          tileId: 5,
+          taxTileId: null,
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'DECLARE_BANKRUPT', playerId: 'p1' },
+    )
+    expect(ownerBankruptToThird.state.owners[1]).toBe('p3')
+    expect(ownerBankruptToThird.state.owners[3]).toBe('p3')
+    expect(ownerBankruptToThird.state.complexInvestors?.brown?.investorId).toBe('p2')
+    expect(ownerBankruptToThird.state.complexInvestors?.brown?.sharePercent).toBe(30)
   })
 })

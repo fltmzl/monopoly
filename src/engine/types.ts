@@ -182,6 +182,7 @@ export type TurnPhase =
   | 'awaiting_free_parking'
   | 'awaiting_card_reveal'
   | 'awaiting_rent_decision'
+  | 'awaiting_investment_decision'
   | 'awaiting_card_target'
   | 'awaiting_debt_settlement'
   | 'awaiting_end_turn'
@@ -203,6 +204,25 @@ export interface PendingRent {
   ownerId: string
   tileId: number
   amount: number
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+}
+
+export interface ComplexInvestment {
+  group: ColorGroup
+  investorId: string
+  sharePercent: number
+  totalInvested: number
+  investedAtTurn: number
+}
+
+export interface PendingInvestmentOffer {
+  playerId: string
+  ownerId: string
+  group: ColorGroup
+  tileId: number
+  currentSharePercent: number
+  maxAddPercent: number
+  valuation: number
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
 }
 
@@ -306,6 +326,7 @@ export interface GameConfig {
   countryBuyFirst: boolean
   skillsEnabled?: boolean
   skillDraftMode?: SkillDraftMode
+  investorCardsEnabled?: boolean
 }
 
 export interface GameState {
@@ -327,8 +348,10 @@ export interface GameState {
   pendingAmnesty: AmnestyOffer | null
   pendingDebt: PendingDebt | null
   pendingRent: PendingRent | null
+  pendingInvestmentOffer?: PendingInvestmentOffer | null
   pendingCardAction: PendingCardAction | null
   pendingDrawnCard: PendingDrawnCard | null
+  complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
   rentBoostByPlayer: Record<string, boolean>
   skillRentBoostByPlayer?: Record<string, boolean>
   embargoedGroups?: Partial<Record<ColorGroup, string>>
@@ -487,6 +510,11 @@ export type GameAction =
   | {
       type: 'PAY_NORMAL_RENT'
       playerId: string
+    }
+  | {
+      type: 'RESPOND_INVESTMENT_OFFER'
+      playerId: string
+      sharePercent: number
     }
   | {
       type: 'RESOLVE_CARD_TARGET'
@@ -855,6 +883,51 @@ export type GameEvent =
       type: 'RENT_PHASE_ADVANCED'
       phase: number
       multiplier: number
+    }
+  | {
+      type: 'COMPLEX_INVESTED'
+      playerId: string
+      ownerId: string
+      group: ColorGroup
+      tileId: number
+      addedPercent: number
+      totalPercent: number
+      cost: number
+      isTopUp: boolean
+    }
+  | {
+      type: 'INVESTMENT_DIVIDEND_PAID'
+      investorId: string
+      ownerId: string
+      payerId: string
+      group: ColorGroup
+      tileId: number
+      amount: number
+    }
+  | {
+      type: 'INVESTMENT_DILUTED'
+      investorId: string
+      ownerId: string
+      group: ColorGroup
+      oldPercent: number
+      newPercent: number
+      shortfall: number
+      reason: string
+    }
+  | {
+      type: 'INVESTMENT_TRANSFERRED'
+      fromInvestorId: string
+      toInvestorId: string
+      group: ColorGroup
+      sharePercent: number
+    }
+  | {
+      type: 'INVESTMENT_FORFEITED'
+      investorId: string
+      ownerId: string | null
+      group: ColorGroup
+      sharePercent: number
+      reason: string
     }
 
 export interface ReducerResult {
