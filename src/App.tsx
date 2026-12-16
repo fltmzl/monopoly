@@ -12,9 +12,11 @@ import { CardTargetModal } from './ui/CardTargetModal'
 import { ChatEmoteDock } from './ui/ChatEmoteDock'
 import { DebtModal } from './ui/DebtModal'
 import { DevPanel } from './ui/DevPanel'
+import { DiceCollectionModal } from './ui/DiceCollectionModal'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
 import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
+import { LeaderboardModal } from './ui/LeaderboardModal'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
@@ -163,9 +165,10 @@ export function App() {
 
   const savedReconnect = playMode === 'online' && onlineError ? getSavedReconnectInfo() : null
 
-  // Auto-join via QR handoff query params OR reconnect into previous online room on refresh
+  // Auto-restore persistent account session + QR handoff / room reconnect on startup
   useEffect(() => {
     const state = useGameStore.getState()
+    void state.restoreAccountSession()
     if (state.onlineRoomId || state.onlineConnecting || state.playMode === 'online') return
 
     if (typeof window !== 'undefined' && window.location.search) {
@@ -190,13 +193,13 @@ export function App() {
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#102036]">
-      <MonopolyScene />
+      {screen === 'playing' && <MonopolyScene />}
 
       {screen === 'playing' && (
         <>
           <PlayerHUD />
           <TopControls />
-          {import.meta.env.DEV && playMode === 'local' && <DevPanel />}
+          {import.meta.env.DEV && <DevPanel />}
           {playMode === 'online' && <ChatEmoteDock />}
           <EventBanner />
           <TileInspector />
@@ -211,7 +214,6 @@ export function App() {
           <CardTargetModal />
           <PropertyWalletModal />
           <SkillDraftModal />
-          <SettingsModal />
           <VictoryModal />
 
           {playMode === 'online' && onlineError && !sessionPausedNotice && (
@@ -266,6 +268,9 @@ export function App() {
       )}
 
       <LobbyModal />
+      <SettingsModal />
+      <DiceCollectionModal />
+      <LeaderboardModal />
       <HandoffQRModal />
       <DeviceHandedOffOverlay />
     </main>

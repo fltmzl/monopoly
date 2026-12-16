@@ -1,17 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
   Check,
+  ChevronRight,
   Copy,
   Crown,
   Dices,
   DoorOpen,
   Download,
+  Gift,
+  Home,
   Loader2,
+  Lock,
+  Palette,
   Play,
   QrCode,
   RefreshCw,
   Save,
+  Settings,
+  Shirt,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
@@ -23,9 +31,13 @@ import {
   X,
 } from 'lucide-react'
 import {
+  DEFAULT_DICE_SKIN,
   DEFAULT_GAME_CONFIG,
+  GACHA_DICE_SKINS,
+  getDiceSkinMeta,
   normalizeGameConfig,
   pickUnusedColor,
+  type DiceSkinId,
   type GameConfig,
   type PlayerSetupConfig,
 } from '../engine'
@@ -36,6 +48,7 @@ import {
   getHandedOffRoomInfo,
   getSavedReconnectInfo,
 } from '../multiplayer/client'
+import { LobbyStage3D, type LobbyStageSeat } from '../scene/LobbyStage3D'
 import {
   DEFAULT_PLAYER_PRESETS,
   PLAYER_COLORS,
@@ -43,6 +56,10 @@ import {
   useGameStore,
 } from '../store/gameStore'
 import {
+  AuthAccountCard,
+  DICE_RARITY_META,
+  DiceMiniSwatch,
+  DicePreview3D,
   GameBadge,
   GameButton,
   GameModal,
@@ -53,6 +70,7 @@ import {
 } from './components'
 
 type LobbyTab = 'local' | 'online'
+type LobbySection = 'lobby' | 'kostum' | 'aturan' | 'sesi'
 
 const PLAYER_COUNTS = [2, 3, 4, 5, 6, 7, 8] as const
 
@@ -67,7 +85,7 @@ function ColorPalettePicker({
 }) {
   const usedSet = new Set(usedColors.map((c) => c.toLowerCase()))
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-slate-950/80 p-2">
+    <div className="mt-2 flex flex-wrap gap-1.5 rounded-2xl border border-white/15 bg-slate-950/80 p-2.5">
       {PLAYER_COLORS.map((hex) => {
         const lower = hex.toLowerCase()
         const isCurrent = selectedColor.toLowerCase() === lower
@@ -77,14 +95,20 @@ function ColorPalettePicker({
             key={hex}
             type="button"
             disabled={isTaken}
-            title={isTaken ? 'Sudah dipakai pemain lain' : isCurrent ? 'Warna aktif' : 'Pilih warna ini'}
+            title={
+              isTaken
+                ? 'Sudah dipakai pemain lain'
+                : isCurrent
+                  ? 'Warna aktif'
+                  : 'Pilih warna ini'
+            }
             onClick={() => onSelect(hex)}
-            className={`relative flex h-6 w-6 items-center justify-center rounded-lg border-2 transition ${
+            className={`relative flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${
               isCurrent
-                ? 'scale-110 cursor-pointer border-white ring-2 ring-amber-300/70'
+                ? 'scale-110 cursor-pointer border-white ring-2 ring-amber-300'
                 : isTaken
                   ? 'cursor-not-allowed border-white/15 opacity-25'
-                  : 'cursor-pointer border-white/40 hover:scale-110 hover:border-white'
+                  : 'cursor-pointer border-white/50 hover:scale-110 hover:border-white'
             }`}
             style={{ backgroundColor: hex }}
           >
@@ -138,6 +162,11 @@ export function LobbyModal() {
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
   const reclaimHandedOffSession = useGameStore((s) => s.reclaimHandedOffSession)
   const dismissDeviceHandedOffNotice = useGameStore((s) => s.dismissDeviceHandedOffNotice)
+  const accountProfile = useGameStore((s) => s.accountProfile)
+  const setDiceCollectionOpen = useGameStore((s) => s.setDiceCollectionOpen)
+  const setLeaderboardOpen = useGameStore((s) => s.setLeaderboardOpen)
+  const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
+  const equipAccountDiceSkin = useGameStore((s) => s.equipAccountDiceSkin)
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const [downloadingSaveId, setDownloadingSaveId] = useState<string | null>(null)
@@ -145,8 +174,11 @@ export function LobbyModal() {
   const [tab, setTab] = useState<LobbyTab>(() =>
     getSavedReconnectInfo() || getHandedOffRoomInfo() ? 'online' : 'local',
   )
+  const [section, setSection] = useState<LobbySection>('lobby')
+  const [showAuthPopover, setShowAuthPopover] = useState(false)
   const [playerCount, setPlayerCount] = useState<number>(4)
   const [setups, setSetups] = useState<PlayerSetupConfig[]>(DEFAULT_PLAYER_PRESETS)
+  const [selectedSeatIdx, setSelectedSeatIdx] = useState<number>(0)
   const [openColorPicker, setOpenColorPicker] = useState<string | null>(null)
   const [localConfig, setLocalConfig] = useState<GameConfig>({ ...DEFAULT_GAME_CONFIG })
   const updateLocalConfig = (patch: Partial<GameConfig>) =>
@@ -172,6 +204,7 @@ export function LobbyModal() {
   }
   const handleLocalPlayerCount = (count: number) => {
     setPlayerCount(count)
+    setSelectedSeatIdx((curr) => Math.min(curr, count - 1))
     setOpenColorPicker(null)
     setSetups((prev) => {
       const taken: string[] = []
@@ -194,14 +227,129 @@ export function LobbyModal() {
   useEffect(() => {
     if (onlineConnecting || onlineError) {
       setTab('online')
+      setSection('lobby')
     }
   }, [onlineConnecting, onlineError])
 
   useEffect(() => {
-    if (screen === 'lobby' && tab === 'online' && !onlineRoomId) {
+    if (screen === 'lobby' && (tab === 'online' || section === 'sesi') && !onlineRoomId) {
       void refreshSavedSessions()
     }
-  }, [screen, tab, onlineRoomId, refreshSavedSessions])
+  }, [screen, tab, section, onlineRoomId, refreshSavedSessions])
+
+  useEffect(() => {
+    if (!onlineRoomId || !localPlayerId) return
+    const mySeat = onlineSeats.find((s) => s.playerId === localPlayerId)
+    if (mySeat) {
+      setOnlineName(mySeat.name)
+      setOnlineColor(mySeat.color)
+      setOnlineToken(mySeat.token)
+    }
+  }, [onlineRoomId, localPlayerId])
+
+  // Sync selected seat index cleanly when entering waiting room or resizing room
+  useEffect(() => {
+    if (inWaitingRoom) {
+      const mySeatIdx = visibleSeats.findIndex((s) => s.playerId === localPlayerId)
+      if (mySeatIdx >= 0) {
+        setSelectedSeatIdx(mySeatIdx)
+      } else if (selectedSeatIdx >= visibleSeats.length) {
+        setSelectedSeatIdx(0)
+      }
+    } else if (tab === 'online') {
+      setSelectedSeatIdx(0)
+    }
+  }, [inWaitingRoom, localPlayerId, tab, visibleSeats.length])
+
+  const activeOnlineName = accountProfile?.username ?? onlineName
+  const activeOnlineDiceSkin: DiceSkinId = accountProfile?.equippedDice ?? DEFAULT_DICE_SKIN
+  const activeDiceMeta = getDiceSkinMeta(activeOnlineDiceSkin)
+
+  const stageSeats = useMemo<LobbyStageSeat[]>(() => {
+    if (inWaitingRoom) {
+      return visibleSeats.map((seat) => {
+        const isMe = seat.playerId === localPlayerId
+        const isSeatHost = Boolean(seat.sessionId && seat.sessionId === onlineHostSessionId)
+        const savedInfo = onlineSavedSeatBindings.find((b) => b.playerId === seat.playerId)
+        return {
+          key: seat.playerId,
+          seatIndex: seat.seatIndex,
+          name: seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1}`,
+          color: seat.color,
+          token: seat.token,
+          diceSkin: isMe ? activeOnlineDiceSkin : seat.diceSkin,
+          filled: seat.filled,
+          isBot: seat.isBot,
+          isHost: isSeatHost,
+          isMe,
+          connected: seat.connected,
+          statusText: isSeatHost ? 'HOST SIAP!' : 'READY!',
+          cashLabel:
+            showSavedSeatMode && savedInfo ? `$${savedInfo.cash.toLocaleString()}` : undefined,
+        }
+      })
+    }
+
+    if (tab === 'online') {
+      return [
+        {
+          key: 'online-prejoin-hero',
+          seatIndex: 0,
+          name: activeOnlineName.trim() || 'Kamu',
+          color: onlineColor,
+          token: onlineToken,
+          diceSkin: activeOnlineDiceSkin,
+          filled: true,
+          isBot: false,
+          isHost: true,
+          isMe: true,
+          connected: true,
+          statusText: accountProfile ? 'SIAP ONLINE!' : 'PILIH PION',
+        },
+      ]
+    }
+
+    return activeSetups.map((seat, idx) => ({
+      key: seat.id,
+      seatIndex: idx,
+      name: seat.name.trim() || `Pemain ${idx + 1}`,
+      color: seat.color,
+      token: seat.token,
+      diceSkin: idx === 0 ? activeOnlineDiceSkin : DEFAULT_DICE_SKIN,
+      filled: true,
+      isBot: seat.isBot,
+      isHost: idx === 0,
+      isMe: idx === 0,
+      connected: true,
+      statusText: idx === 0 ? 'HOST SIAP!' : 'READY!',
+    }))
+  }, [
+    inWaitingRoom,
+    visibleSeats,
+    localPlayerId,
+    onlineHostSessionId,
+    onlineSavedSeatBindings,
+    showSavedSeatMode,
+    activeOnlineDiceSkin,
+    tab,
+    activeOnlineName,
+    onlineColor,
+    onlineToken,
+    accountProfile,
+    activeSetups,
+  ])
+
+  const clampedSeatIdx = Math.min(selectedSeatIdx, Math.max(0, stageSeats.length - 1))
+  const heroCloseUp = section === 'kostum'
+  const displayedStageSeats =
+    heroCloseUp && stageSeats.length > 1 ? [stageSeats[clampedSeatIdx]] : stageSeats
+
+  const handleCopyRoomCode = () => {
+    if (!onlineRoomId) return
+    void navigator.clipboard?.writeText(onlineRoomId)
+    setCopiedCode(true)
+    setTimeout(() => setCopiedCode(false), 1600)
+  }
 
   const handleDownloadSave = async (saveId: string) => {
     setDownloadingSaveId(saveId)
@@ -236,463 +384,1150 @@ export function LobbyModal() {
     }
   }
 
-  useEffect(() => {
-    if (!onlineRoomId || !localPlayerId) return
-    const mySeat = onlineSeats.find((s) => s.playerId === localPlayerId)
-    if (mySeat) {
-      setOnlineName(mySeat.name)
-      setOnlineColor(mySeat.color)
-      setOnlineToken(mySeat.token)
-    }
-  }, [onlineRoomId, localPlayerId])
-
-  const handleCopyRoomCode = () => {
-    if (!onlineRoomId) return
-    void navigator.clipboard?.writeText(onlineRoomId)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 1600)
+  if (screen !== 'lobby') {
+    return null
   }
 
+  // Helpers for customizing current selected player across Local / Online Pre-Join / Waiting Room
+  const selectedLocalSeat = activeSetups[clampedSeatIdx] ?? activeSetups[0]
+  const selectedOnlineSeat = visibleSeats[clampedSeatIdx]
+  const activeEditColor =
+    tab === 'local' && !inWaitingRoom
+      ? selectedLocalSeat.color
+      : inWaitingRoom && selectedOnlineSeat
+        ? selectedOnlineSeat.color
+        : onlineColor
+  const activeEditToken =
+    tab === 'local' && !inWaitingRoom
+      ? selectedLocalSeat.token
+      : inWaitingRoom && selectedOnlineSeat
+        ? selectedOnlineSeat.token
+        : onlineToken
+
+  const canEditSelectedInKostum =
+    (tab === 'local' && !inWaitingRoom) ||
+    !inWaitingRoom ||
+    (Boolean(selectedOnlineSeat) && selectedOnlineSeat.playerId === localPlayerId && !showSavedSeatMode)
+
+  const handleUpdateWardrobeColor = (hex: string) => {
+    if (tab === 'local' && !inWaitingRoom) {
+      updateSeat(clampedSeatIdx, { color: hex })
+    } else if (inWaitingRoom && selectedOnlineSeat?.playerId === localPlayerId && !showSavedSeatMode) {
+      setOnlineColor(hex)
+      updateOnlineProfile({ color: hex })
+    } else {
+      setOnlineColor(hex)
+    }
+  }
+
+  const handleUpdateWardrobeToken = (tok: PlayerSetupConfig['token']) => {
+    if (tab === 'local' && !inWaitingRoom) {
+      updateSeat(clampedSeatIdx, { token: tok })
+    } else if (inWaitingRoom && selectedOnlineSeat?.playerId === localPlayerId && !showSavedSeatMode) {
+      setOnlineToken(tok)
+      updateOnlineProfile({ token: tok })
+    } else {
+      setOnlineToken(tok)
+    }
+  }
+
+  const usedColorsForWardrobe =
+    tab === 'local' && !inWaitingRoom
+      ? activeSetups.filter((_, i) => i !== clampedSeatIdx).map((s) => s.color)
+      : inWaitingRoom
+        ? visibleSeats
+            .filter((s) => s.filled && s.playerId !== localPlayerId)
+            .map((s) => s.color)
+        : []
+
+  const activeMatchConfig = inWaitingRoom ? onlineGameConfig : localConfig
+
   return (
-    <GameModal open={screen === 'lobby'} maxWidthClass="max-w-lg" zIndexClass="z-50">
-      <GamePanel className="max-h-[90dvh] overflow-y-auto p-3.5 sm:p-6">
-        <div className="text-center">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <GameBadge tone="amber" className="rounded-full px-3 py-1 tracking-widest uppercase">
-              <Sparkles className="h-3.5 w-3.5" />
-              Edisi Jelajah Asia 3D
-            </GameBadge>
-          </div>
-          <h1 className="mt-2 bg-gradient-to-r from-yellow-300 via-orange-300 to-rose-400 bg-clip-text font-display text-3xl font-extrabold tracking-wide text-transparent drop-shadow-[0_3px_0_rgba(15,23,42,0.9)] sm:text-5xl">
-            POLYVILLE 3D
-          </h1>
-          <p className="mt-1 text-xs font-bold text-sky-200/90">
-            Jelajahi negara Asia, koleksi destinasi ikonik, dan kuasai papan!
-          </p>
-        </div>
+    <div
+      className="fixed inset-0 z-40 flex flex-col overflow-hidden text-white select-none"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 42%, #7c3aed 0%, #3b82f6 52%, #1e1b4b 100%)',
+      }}
+    >
+      {/* Fall Guys Diagonal Studio Pattern Subtle Overlay */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-15"
+        style={{
+          backgroundImage:
+            'repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 14px, transparent 14px, transparent 36px)',
+        }}
+      />
 
-        {/* Mode Switcher (hidden once inside an online room) */}
-        {!inWaitingRoom && (
-          <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-slate-950/65 p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                clearOnlineError()
-                setTab('local')
-              }}
-              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 font-display text-xs font-extrabold transition ${
-                tab === 'local'
-                  ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow'
-                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Users className="h-4 w-4" />
-              Lokal / vs Bot
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                clearOnlineError()
-                setTab('online')
-              }}
-              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 font-display text-xs font-extrabold transition ${
-                tab === 'online'
-                  ? 'bg-gradient-to-b from-emerald-400 to-teal-600 text-white shadow'
-                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Wifi className="h-4 w-4" />
-              Multiplayer Online
-            </button>
-          </div>
-        )}
+      {/* Fullscreen Interactive 3D Podium Stage */}
+      <LobbyStage3D
+        seats={displayedStageSeats}
+        selectedSeatIndex={clampedSeatIdx}
+        heroCloseUp={heroCloseUp}
+        onSelectSeat={(idx) => {
+          setSelectedSeatIdx(idx)
+          setOpenColorPicker(null)
+        }}
+      />
 
-        {/* VIEW 1: LOCAL LOBBY */}
-        {!inWaitingRoom && tab === 'local' && (
-          <>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-2.5">
-              <span className="font-display text-sm font-bold text-white">Jumlah Pemain</span>
-              <div className="flex flex-wrap gap-1">
-                {PLAYER_COUNTS.map((count) => (
-                  <GamePillButton
-                    key={count}
-                    tone="amber"
-                    active={playerCount === count}
-                    onClick={() => handleLocalPlayerCount(count)}
-                    className="rounded-xl px-2.5 py-1 text-xs"
-                  >
-                    {count}P
-                  </GamePillButton>
-                ))}
+      {/* TOP BAR (Fall Guys Profile + Segmented Tabs + Currency & Settings) */}
+      <header className="pointer-events-none relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 sm:px-5 sm:pt-4">
+        {/* Top-Left: Profile Crown & Account Banner */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-300 to-amber-500 px-2.5 py-1.5 text-slate-950 shadow-[0_4px_0_rgba(146,64,14,0.85)]">
+            <Crown className="h-4 w-4 shrink-0" />
+            <div className="leading-none">
+              <div className="font-display text-xs font-black">
+                {accountProfile ? `${accountProfile.totalWins} WIN` : 'POLYVILLE'}
+              </div>
+              <div className="text-[9px] font-extrabold opacity-80">JELAJAH ASIA 3D</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAuthPopover((v) => !v)}
+            className="flex cursor-pointer items-center gap-2 rounded-2xl border-2 border-white/75 bg-sky-500/85 px-3 py-1.5 text-left shadow-[0_4px_0_rgba(12,74,110,0.8)] backdrop-blur-sm transition hover:brightness-110"
+          >
+            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/25">
+              {accountProfile ? (
+                <Lock className="h-3.5 w-3.5 text-white" />
+              ) : (
+                <User className="h-3.5 w-3.5 text-white" />
+              )}
+            </div>
+            <div className="leading-tight">
+              <div className="max-w-[110px] truncate font-display text-xs font-extrabold text-white">
+                {accountProfile ? `@${accountProfile.username}` : 'Guest (Login)'}
+              </div>
+              <div className="text-[9px] font-bold text-sky-100/90">
+                {accountProfile ? `${accountProfile.totalMatches} Match` : 'Klik simpan skor'}
               </div>
             </div>
+          </button>
+        </div>
 
-            <div className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
-              {activeSetups.map((seat, idx) => {
-                const pickerId = `local-${idx}`
-                const isPickerOpen = openColorPicker === pickerId
-                const usedByOthers = activeSetups
-                  .filter((_, i) => i !== idx)
-                  .map((s) => s.color)
+        {/* Top-Center: Fall Guys Pill Navigation */}
+        <nav className="pointer-events-auto order-3 flex w-full items-center justify-center gap-1 rounded-full border-2 border-slate-900/70 bg-slate-950/75 p-1 shadow-xl backdrop-blur-md lg:order-2 lg:w-auto">
+          {[
+            { id: 'lobby' as const, label: 'Lobi', icon: Home, activeBg: 'bg-pink-500 text-white' },
+            {
+              id: 'kostum' as const,
+              label: 'Kostum & Dadu',
+              icon: Shirt,
+              activeBg: 'bg-sky-400 text-slate-950',
+            },
+            {
+              id: 'aturan' as const,
+              label: 'Aturan',
+              icon: SlidersHorizontal,
+              activeBg: 'bg-amber-400 text-slate-950',
+            },
+            {
+              id: 'sesi' as const,
+              label: `Sesi (${savedSessions.length})`,
+              icon: Save,
+              activeBg: 'bg-emerald-400 text-slate-950',
+            },
+          ].map((nav) => {
+            const Icon = nav.icon
+            const isActive = section === nav.id
+            return (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setSection(nav.id)}
+                className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-extrabold transition ${
+                  isActive ? `${nav.activeBg} shadow` : 'text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{nav.label}</span>
+              </button>
+            )
+          })}
 
-                return (
-                  <div
-                    key={seat.id}
-                    className="rounded-2xl border border-white/15 bg-slate-900/75 px-3 py-2"
+          <button
+            type="button"
+            onClick={() => setLeaderboardOpen(true)}
+            className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-extrabold text-amber-300 transition hover:bg-white/10"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span>Peringkat</span>
+          </button>
+        </nav>
+
+        {/* Top-Right: Dice Gacha Pill & Settings */}
+        <div className="pointer-events-auto order-2 flex items-center gap-2 lg:order-3">
+          <button
+            type="button"
+            onClick={() => setDiceCollectionOpen(true)}
+            className="flex cursor-pointer items-center gap-1.5 rounded-full border-2 border-white/60 bg-slate-950/80 px-3 py-1.5 text-xs font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300"
+          >
+            <Dices className="h-4 w-4 text-amber-300" />
+            <span>{accountProfile ? `${accountProfile.unlockedDice.length}/11` : '11 Dadu'}</span>
+            {(accountProfile?.availableGachaTickets ?? 0) > 0 && (
+              <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                {accountProfile!.availableGachaTickets} Gacha!
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            title="Pengaturan Audio & Grafis"
+            onClick={() => setSettingsModalOpen(true)}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-white/65 bg-slate-950/80 text-white shadow-lg transition hover:scale-105 hover:border-sky-300"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Optional Account Login Popover triggered from Top-Left Pill */}
+      {showAuthPopover && (
+        <div className="pointer-events-auto absolute top-16 left-3 z-40 w-[92vw] max-w-sm rounded-3xl border-2 border-white/30 bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md sm:left-5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-display text-xs font-extrabold tracking-wider text-amber-300 uppercase">
+              Akun PolyVille
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAuthPopover(false)}
+              className="cursor-pointer rounded-full bg-white/10 p-1 text-slate-300 hover:bg-white/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <AuthAccountCard />
+        </div>
+      )}
+
+      {/* MAIN INTERACTIVE OVERLAY AREA (Center stays open for clicking 3D Podium!) */}
+      <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col justify-between px-3 pt-2 pb-3 sm:px-5 sm:pb-5">
+        <div className="flex min-h-0 flex-1 flex-col items-stretch justify-between gap-3 md:flex-row md:items-start">
+          {/* LEFT STAGE COLUMN */}
+          {section === 'lobby' && (
+            <aside className="pointer-events-auto flex max-h-[54dvh] w-full flex-col gap-2.5 overflow-y-auto pr-1 md:max-h-[calc(100dvh-10.5rem)] md:w-[340px]">
+              {/* Mode Switcher Pill */}
+              {!inWaitingRoom && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-white/25 bg-slate-950/75 p-1.5 shadow-xl backdrop-blur-md">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearOnlineError()
+                      setTab('local')
+                    }}
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 font-display text-xs font-extrabold transition ${
+                      tab === 'local'
+                        ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-[0_3px_0_rgba(146,64,14,0.85)]'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <button
-                          type="button"
-                          title="Pilih warna pion (wajib berbeda antar pemain)"
-                          onClick={() =>
-                            setOpenColorPicker((curr) => (curr === pickerId ? null : pickerId))
-                          }
-                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border-2 border-white/50 text-white shadow transition hover:scale-105"
-                          style={{ backgroundColor: seat.color }}
-                        >
-                          <TokenIcon shape={seat.token} className="h-4 w-4" />
-                        </button>
+                    <Users className="h-4 w-4" />
+                    Lokal / vs Bot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearOnlineError()
+                      setTab('online')
+                    }}
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 font-display text-xs font-extrabold transition ${
+                      tab === 'online'
+                        ? 'bg-gradient-to-b from-emerald-400 to-teal-600 text-white shadow-[0_3px_0_rgba(6,78,59,0.85)]'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Wifi className="h-4 w-4" />
+                    Online
+                  </button>
+                </div>
+              )}
 
-                        <input
-                          type="text"
-                          maxLength={20}
-                          value={seat.name}
-                          onChange={(e) => updateSeat(idx, { name: e.target.value })}
-                          className="w-32 rounded-xl border border-white/15 bg-slate-950/75 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-amber-400 sm:w-40"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          value={seat.token}
-                          onChange={(e) =>
-                            updateSeat(idx, { token: e.target.value as PlayerSetupConfig['token'] })
-                          }
-                          className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2 py-1 text-xs font-bold text-slate-100 outline-none"
-                        >
-                          {TOKEN_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-
+              {/* LEFT PANEL A: LOCAL / VS BOT */}
+              {!inWaitingRoom && tab === 'local' && (
+                <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/75 p-3.5 shadow-2xl backdrop-blur-md">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
+                      Jumlah Pemain
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {PLAYER_COUNTS.map((count) => (
                         <GamePillButton
-                          disabled={idx === 0}
-                          tone={seat.isBot ? 'sky' : 'emerald'}
-                          active={false}
-                          onClick={() => updateSeat(idx, { isBot: !seat.isBot })}
-                          className="rounded-xl px-2.5 py-1"
+                          key={count}
+                          tone="amber"
+                          active={playerCount === count}
+                          onClick={() => handleLocalPlayerCount(count)}
+                          className="rounded-xl px-2 py-0.5 text-[11px]"
                         >
-                          {seat.isBot ? <Bot className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
-                          {seat.isBot ? 'BOT' : 'MANUSIA'}
+                          {count}P
                         </GamePillButton>
-                      </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Quick Seat Chips (synced with 3D Podium Click!) */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeSetups.map((seat, idx) => {
+                      const active = clampedSeatIdx === idx
+                      return (
+                        <button
+                          key={seat.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSeatIdx(idx)
+                            setOpenColorPicker(null)
+                          }}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            active
+                              ? 'scale-105 border-amber-300 bg-white/15 text-white shadow'
+                              : 'border-white/20 bg-slate-900/75 text-slate-300 hover:border-white/50'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: seat.color }}
+                          />
+                          <span className="max-w-[75px] truncate">{seat.name || `P${idx + 1}`}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Focused Editor for Clicked 3D Podium Character */}
+                  <div className="rounded-2xl border border-white/15 bg-slate-900/80 p-3">
+                    <div className="mb-2 flex items-center justify-between text-[11px] font-extrabold text-sky-300 uppercase">
+                      <span>Edit Karakter #{clampedSeatIdx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSection('kostum')}
+                        className="inline-flex cursor-pointer items-center gap-0.5 text-[10px] text-pink-300 hover:underline"
+                      >
+                        Wardrobe <ChevronRight className="h-3 w-3" />
+                      </button>
                     </div>
 
-                    {isPickerOpen && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        title="Pilih warna pion"
+                        onClick={() =>
+                          setOpenColorPicker((curr) =>
+                            curr === 'local-focus' ? null : 'local-focus',
+                          )
+                        }
+                        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-2xl border-2 border-white/70 text-white shadow transition hover:scale-105"
+                        style={{ backgroundColor: selectedLocalSeat.color }}
+                      >
+                        <TokenIcon shape={selectedLocalSeat.token} className="h-5 w-5" />
+                      </button>
+
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={selectedLocalSeat.name}
+                        onChange={(e) => updateSeat(clampedSeatIdx, { name: e.target.value })}
+                        className="min-w-0 flex-1 rounded-xl border border-white/20 bg-slate-950/85 px-2.5 py-2 font-display text-sm font-bold text-white outline-none focus:border-amber-300"
+                      />
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <select
+                        value={selectedLocalSeat.token}
+                        onChange={(e) =>
+                          updateSeat(clampedSeatIdx, {
+                            token: e.target.value as PlayerSetupConfig['token'],
+                          })
+                        }
+                        className="min-w-0 flex-1 cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-100 outline-none"
+                      >
+                        {TOKEN_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <GamePillButton
+                        disabled={clampedSeatIdx === 0}
+                        tone={selectedLocalSeat.isBot ? 'sky' : 'emerald'}
+                        active={false}
+                        onClick={() =>
+                          updateSeat(clampedSeatIdx, { isBot: !selectedLocalSeat.isBot })
+                        }
+                        className="rounded-xl px-2.5 py-1.5"
+                      >
+                        {selectedLocalSeat.isBot ? (
+                          <Bot className="h-3.5 w-3.5" />
+                        ) : (
+                          <User className="h-3.5 w-3.5" />
+                        )}
+                        {selectedLocalSeat.isBot ? 'BOT' : 'MANUSIA'}
+                      </GamePillButton>
+                    </div>
+
+                    {openColorPicker === 'local-focus' && (
                       <ColorPalettePicker
-                        selectedColor={seat.color}
-                        usedColors={usedByOthers}
+                        selectedColor={selectedLocalSeat.color}
+                        usedColors={activeSetups
+                          .filter((_, i) => i !== clampedSeatIdx)
+                          .map((s) => s.color)}
                         onSelect={(hex) => {
-                          updateSeat(idx, { color: hex })
+                          updateSeat(clampedSeatIdx, { color: hex })
                           setOpenColorPicker(null)
                         }}
                       />
                     )}
                   </div>
-                )
-              })}
-            </div>
+                </div>
+              )}
 
-            <div className="mt-3">
-              <MatchConfigPanel config={localConfig} onChange={updateLocalConfig} />
-            </div>
+              {/* LEFT PANEL B: ONLINE PRE-JOIN */}
+              {!inWaitingRoom && tab === 'online' && (
+                <div className="space-y-2.5">
+                  {onlineConnecting && savedReconnect && (
+                    <div className="flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-400/60 bg-emerald-950/85 px-4 py-3 text-xs font-extrabold text-emerald-200 shadow-lg">
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-300" />
+                      <span>
+                        Menyambung ke Room{' '}
+                        <span className="font-mono text-amber-300">{savedReconnect.roomId}</span>...
+                      </span>
+                    </div>
+                  )}
 
-            <div className="mt-4 flex justify-center">
-              <GameButton
-                variant="gold"
-                size="lg"
-                className="w-full"
-                onClick={() =>
-                  startGame(
-                    activeSetups.map((s, i) => ({
-                      ...s,
-                      name: s.name.trim() || `Pemain ${i + 1}`,
-                    })),
-                    localConfig,
-                  )
-                }
-              >
-                <Play className="h-5 w-5 fill-current" />
-                MAIN SEKARANG!
-              </GameButton>
-            </div>
-          </>
-        )}
+                  {savedReconnect && !onlineConnecting && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-amber-300/70 bg-amber-950/85 px-3 py-2.5 text-xs shadow-lg">
+                      <div className="min-w-0">
+                        <div className="font-display font-extrabold text-amber-300">
+                          Sesi Terakhir Ada
+                        </div>
+                        <div className="truncate font-semibold text-slate-200">
+                          #{savedReconnect.roomId} ({savedReconnect.playerName})
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <GameButton
+                          variant="green"
+                          size="sm"
+                          disabled={onlineConnecting}
+                          onClick={() => void attemptReconnectOnline(savedReconnect)}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          SAMBUNG
+                        </GameButton>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearSavedReconnectInfo()
+                            setReconnectDismissed(true)
+                          }}
+                          className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-        {/* VIEW 2: ONLINE CREATE / JOIN */}
-        {!inWaitingRoom && tab === 'online' && (
-          <div className="mt-4 space-y-3">
-            {onlineConnecting && savedReconnect && (
-              <div className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-400/50 bg-emerald-950/45 px-4 py-3 text-xs font-extrabold text-emerald-200">
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-300" />
-                <span>
-                  Menyambung kembali ke Room{' '}
-                  <span className="font-mono text-amber-300">{savedReconnect.roomId}</span>...
-                </span>
-              </div>
-            )}
+                  {!savedReconnect && handedOffReturn && !onlineConnecting && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-sky-400/70 bg-sky-950/85 px-3 py-2.5 text-xs shadow-lg">
+                      <div className="min-w-0">
+                        <div className="font-display font-extrabold text-sky-300">
+                          Aktif di Perangkat Lain
+                        </div>
+                        <div className="truncate font-semibold text-slate-200">
+                          #{handedOffReturn.roomId} ({handedOffReturn.playerName})
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <GameButton
+                          variant="gold"
+                          size="sm"
+                          disabled={onlineConnecting}
+                          onClick={() => void reclaimHandedOffSession(handedOffReturn.roomId)}
+                        >
+                          <Smartphone className="h-3.5 w-3.5" />
+                          LANJUT
+                        </GameButton>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearHandedOffRoomInfo()
+                            dismissDeviceHandedOffNotice()
+                            setHandedOffDismissed(true)
+                          }}
+                          className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-            {savedReconnect && !onlineConnecting && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300/50 bg-amber-950/45 px-3.5 py-2.5 text-xs">
-                <div>
-                  <div className="font-display font-extrabold text-amber-300">
-                    Sesi Room Terakhir Tersedia
-                  </div>
-                  <div className="font-semibold text-slate-200">
-                    Room <span className="font-mono text-white">{savedReconnect.roomId}</span> (
-                    {savedReconnect.playerName})
+                  {onlineError && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-rose-400/75 bg-rose-950/90 px-3.5 py-2 text-xs font-bold text-rose-200 shadow-lg">
+                      <span>{onlineError}</span>
+                      <button
+                        type="button"
+                        onClick={clearOnlineError}
+                        className="cursor-pointer rounded-lg bg-white/10 p-1 hover:bg-white/20"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {!accountProfile && <AuthAccountCard />}
+
+                  <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-extrabold text-emerald-300 uppercase">
+                        Buat Room Baru
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {PLAYER_COUNTS.map((count) => (
+                          <GamePillButton
+                            key={count}
+                            tone="emerald"
+                            active={onlineMaxChoice === count}
+                            onClick={() => setOnlineMaxChoice(count)}
+                            className="rounded-xl px-1.5 py-0.5 text-[11px]"
+                          >
+                            {count}P
+                          </GamePillButton>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-slate-900/75 px-3 py-2 text-xs font-bold text-slate-200">
+                      <span className="flex items-center gap-1.5">
+                        <Bot className="h-4 w-4 text-sky-300" />
+                        Isi kursi kosong dengan Bot
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={fillWithBots}
+                        onChange={(e) => setFillWithBots(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-400"
+                      />
+                    </label>
+
+                    <GameButton
+                      variant="green"
+                      size="md"
+                      className="w-full"
+                      disabled={onlineConnecting || !accountProfile}
+                      onClick={() =>
+                        void createAndJoinOnlineRoom({
+                          name: activeOnlineName.trim() || 'Host',
+                          color: onlineColor,
+                          token: onlineToken,
+                          diceSkin: activeOnlineDiceSkin,
+                          maxPlayers: onlineMaxChoice,
+                          fillWithBots,
+                          config: localConfig,
+                        })
+                      }
+                    >
+                      {onlineConnecting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Wifi className="h-4 w-4" />
+                      )}
+                      {accountProfile ? 'BUAT ROOM ONLINE' : 'LOGIN USERNAME DULU'}
+                    </GameButton>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        if (!joinCode.trim() || onlineConnecting || !accountProfile) return
+                        void joinOnlineRoomByCode(joinCode, {
+                          name: activeOnlineName.trim() || 'Pemain',
+                          color: onlineColor,
+                          token: onlineToken,
+                          diceSkin: activeOnlineDiceSkin,
+                        })
+                      }}
+                      className="border-t border-white/10 pt-2.5"
+                    >
+                      <div className="mb-1.5 font-display text-[11px] font-extrabold text-sky-300 uppercase">
+                        Gabung Kode Room
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={8}
+                          value={joinCode}
+                          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                          placeholder="KODE (AB3K9P)"
+                          className="min-w-0 flex-1 rounded-xl border border-white/20 bg-slate-900 px-3 py-2 font-mono text-xs font-extrabold tracking-widest text-amber-300 uppercase placeholder:font-sans placeholder:text-[11px] placeholder:tracking-normal placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+                        />
+                        <GameButton
+                          type="submit"
+                          variant="blue"
+                          size="sm"
+                          disabled={!joinCode.trim() || onlineConnecting || !accountProfile}
+                        >
+                          {onlineConnecting ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            'GABUNG'
+                          )}
+                        </GameButton>
+                      </div>
+                    </form>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+              )}
+
+              {/* LEFT PANEL C: ONLINE WAITING ROOM */}
+              {inWaitingRoom && (
+                <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md">
+                  {/* Room Code Card */}
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/60 bg-emerald-950/45 px-3 py-2.5">
+                    <div>
+                      <div className="text-[10px] font-extrabold tracking-widest text-emerald-300 uppercase">
+                        Kode Room
+                      </div>
+                      <div className="font-mono text-2xl font-black tracking-[0.18em] text-amber-300">
+                        {onlineRoomId}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {Boolean(localPlayerId) && (
+                        <GamePillButton
+                          tone="sky"
+                          onClick={openHandoffQrModal}
+                          title="Scan QR pindah main ke HP"
+                          className="rounded-xl px-2.5 py-1.5"
+                        >
+                          <QrCode className="h-4 w-4" />
+                        </GamePillButton>
+                      )}
+                      <GamePillButton
+                        tone="emerald"
+                        onClick={handleCopyRoomCode}
+                        className="rounded-xl px-2.5 py-1.5"
+                      >
+                        {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                        <span className="text-[11px]">{copiedCode ? 'OK' : 'SALIN'}</span>
+                      </GamePillButton>
+                    </div>
+                  </div>
+
+                  {onlineError && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-400/60 bg-rose-950/70 px-3 py-2 text-xs font-bold text-rose-200">
+                      <span>{onlineError}</span>
+                      <button
+                        type="button"
+                        onClick={clearOnlineError}
+                        className="cursor-pointer rounded-lg bg-white/10 p-1 hover:bg-white/20"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {showSavedSeatMode ? (
+                    <div className="space-y-1.5 rounded-2xl border border-amber-400/45 bg-amber-950/35 px-3 py-2 text-xs">
+                      <div className="flex items-center justify-between font-display font-extrabold text-amber-300">
+                        <span>
+                          {isPlayingReclaim
+                            ? `RECLAIM • #${gameTurnNumber}`
+                            : `LANJUT SESI • #${gameTurnNumber}`}
+                        </span>
+                        <span className="text-[11px] text-slate-200">
+                          {visibleSeats.filter((s) => s.connected).length}/{onlineMaxPlayers} Online
+                        </span>
+                      </div>
+                      {!localPlayerId && (
+                        <p className="text-[11px] font-semibold text-amber-100">
+                          Klik karakter / kursi di panggung 3D lalu klik Ambil Kursi!
+                        </p>
+                      )}
+                      {onlinePendingClaimants.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold text-sky-200">
+                          <span>Menunggu pilih:</span>
+                          {onlinePendingClaimants.map((c) => (
+                            <GameBadge key={c.sessionId} tone="sky">
+                              {c.name}
+                            </GameBadge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-900/75 px-3 py-2">
+                      <span className="font-display text-xs font-bold text-white">
+                        Kapasitas ({filledSeatCount}/{onlineMaxPlayers})
+                      </span>
+                      {isHost ? (
+                        <div className="flex flex-wrap gap-1">
+                          {PLAYER_COUNTS.map((count) => (
+                            <GamePillButton
+                              key={count}
+                              tone="amber"
+                              active={onlineMaxPlayers === count}
+                              onClick={() => setOnlineMaxPlayers(count)}
+                              className="rounded-xl px-2 py-0.5 text-[11px]"
+                            >
+                              {count}P
+                            </GamePillButton>
+                          ))}
+                        </div>
+                      ) : (
+                        <GameBadge tone="sky">{onlineMaxPlayers}P</GameBadge>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Quick Seat Chips */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleSeats.map((seat) => {
+                      const active = clampedSeatIdx === seat.seatIndex
+                      return (
+                        <button
+                          key={seat.playerId}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSeatIdx(seat.seatIndex)
+                            setOpenColorPicker(null)
+                          }}
+                          className={`flex cursor-pointer items-center gap-1 rounded-full border-2 px-2 py-0.5 text-[10px] font-extrabold transition ${
+                            active
+                              ? 'scale-105 border-amber-300 bg-white/20 text-white'
+                              : 'border-white/15 bg-slate-900/75 text-slate-300 hover:border-white/50'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: seat.filled ? seat.color : '#64748b' }}
+                          />
+                          <span className="max-w-[70px] truncate">
+                            {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1}`}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Selected Seat Inspector in Waiting Room */}
+                  {selectedOnlineSeat && (() => {
+                    const seat = selectedOnlineSeat
+                    const isMe = seat.playerId === localPlayerId
+                    const savedInfo = onlineSavedSeatBindings.find((b) => b.playerId === seat.playerId)
+                    const canClaimThisSeat = isPlayingReclaim
+                      ? !seat.connected && !(savedInfo?.wasBot ?? seat.isBot)
+                      : !seat.sessionId
+                    const usedByOthers = visibleSeats
+                      .filter((s) => s.filled && s.playerId !== seat.playerId)
+                      .map((s) => s.color)
+
+                    return (
+                      <div className="space-y-2 rounded-2xl border border-white/15 bg-slate-900/85 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={!isMe || showSavedSeatMode}
+                              onClick={() => {
+                                if (!isMe || showSavedSeatMode) return
+                                setOpenColorPicker((c) =>
+                                  c === 'online-focus' ? null : 'online-focus',
+                                )
+                              }}
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-white/60 text-white ${
+                                isMe && !showSavedSeatMode
+                                  ? 'cursor-pointer hover:scale-105'
+                                  : 'opacity-90'
+                              }`}
+                              style={{ backgroundColor: seat.color }}
+                            >
+                              <TokenIcon shape={seat.token} className="h-4 w-4" />
+                            </button>
+                            <div className="min-w-0">
+                              <div className="truncate font-display text-sm font-extrabold text-white">
+                                {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1} Kosong`}
+                              </div>
+                              <div className="text-[10px] font-bold text-slate-400">
+                                {isMe
+                                  ? 'Karakter Kamu'
+                                  : seat.isBot
+                                    ? 'Bot AI Server'
+                                    : seat.filled
+                                      ? seat.connected
+                                        ? 'Pemain Terhubung'
+                                        : 'Terputus'
+                                      : 'Menunggu Teman'}
+                              </div>
+                            </div>
+                          </div>
+
+                          {showSavedSeatMode && canClaimThisSeat && (
+                            <GamePillButton
+                              tone="amber"
+                              onClick={() => claimSavedSeat(seat.playerId)}
+                              className="rounded-xl px-2.5 py-1 text-[11px]"
+                            >
+                              Ambil Kursi
+                            </GamePillButton>
+                          )}
+                          {showSavedSeatMode && !isPlayingReclaim && seat.sessionId && isHost && !isMe && (
+                            <GamePillButton
+                              tone="rose"
+                              onClick={() => releaseSavedSeat(seat.playerId)}
+                              className="rounded-xl px-2 py-1 text-[10px]"
+                            >
+                              Lepas
+                            </GamePillButton>
+                          )}
+                          {!showSavedSeatMode && !isMe && seat.isBot && isHost && seat.seatIndex > 0 && (
+                            <GamePillButton
+                              tone="rose"
+                              onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
+                              className="rounded-xl px-2 py-1 text-[10px]"
+                            >
+                              Kosongkan
+                            </GamePillButton>
+                          )}
+                          {!showSavedSeatMode &&
+                            !isMe &&
+                            !seat.isBot &&
+                            !seat.filled &&
+                            isHost &&
+                            seat.seatIndex > 0 && (
+                              <GamePillButton
+                                tone="sky"
+                                onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
+                                className="rounded-xl px-2.5 py-1 text-[11px]"
+                              >
+                                <Bot className="h-3.5 w-3.5" />+ Bot
+                              </GamePillButton>
+                            )}
+                        </div>
+
+                        {isMe && !showSavedSeatMode && (
+                          <div className="space-y-2 border-t border-white/10 pt-2">
+                            {!seat.accountUsername && (
+                              <input
+                                type="text"
+                                maxLength={20}
+                                value={onlineName}
+                                onChange={(e) => setOnlineName(e.target.value)}
+                                onBlur={() => {
+                                  if (onlineName.trim()) {
+                                    updateOnlineProfile({ name: onlineName.trim() })
+                                  }
+                                }}
+                                className="w-full rounded-xl border border-emerald-400/40 bg-slate-950 px-2.5 py-1.5 font-display text-xs font-bold text-white outline-none"
+                              />
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={seat.token}
+                                onChange={(e) => {
+                                  const tok = e.target.value as PlayerSetupConfig['token']
+                                  setOnlineToken(tok)
+                                  updateOnlineProfile({ token: tok })
+                                }}
+                                className="min-w-0 flex-1 cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2 py-1.5 text-xs font-bold text-slate-100 outline-none"
+                              >
+                                {TOKEN_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              {accountProfile && (
+                                <select
+                                  value={seat.diceSkin ?? activeOnlineDiceSkin}
+                                  onChange={(e) =>
+                                    void equipAccountDiceSkin(e.target.value as DiceSkinId)
+                                  }
+                                  className="cursor-pointer rounded-xl border border-amber-300/40 bg-slate-800 px-2 py-1.5 text-xs font-bold text-amber-200 outline-none"
+                                >
+                                  {accountProfile.unlockedDice.map((id) => (
+                                    <option key={id} value={id}>
+                                      🎲 {getDiceSkinMeta(id).name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+
+                            {openColorPicker === 'online-focus' && (
+                              <ColorPalettePicker
+                                selectedColor={seat.color}
+                                usedColors={usedByOthers}
+                                onSelect={(hex) => {
+                                  setOnlineColor(hex)
+                                  updateOnlineProfile({ color: hex })
+                                  setOpenColorPicker(null)
+                                }}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
+
                   <GameButton
-                    variant="green"
+                    variant="slate"
                     size="sm"
-                    disabled={onlineConnecting}
-                    onClick={() => void attemptReconnectOnline(savedReconnect)}
+                    onClick={() => void leaveOnlineRoom()}
+                    className="w-full"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    SAMBUNG
+                    <DoorOpen className="h-4 w-4" />
+                    KELUAR ROOM
                   </GameButton>
+                </div>
+              )}
+            </aside>
+          )}
+
+          {/* RIGHT STAGE COLUMN (Challenges / Match Summary Card in Lobi mode) */}
+          {section === 'lobby' && (
+            <aside className="pointer-events-auto hidden w-[275px] flex-col gap-2.5 lg:flex">
+              {/* Match Summary Card (Fall Guys Right Card) */}
+              <div className="rounded-3xl border-2 border-white/30 bg-sky-600/80 p-3.5 shadow-[0_6px_0_rgba(12,74,110,0.75)] backdrop-blur-md">
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-sm font-black tracking-wide text-white uppercase">
+                    Aturan Match
+                  </span>
                   <button
                     type="button"
-                    title="Abaikan sesi lama"
-                    onClick={() => {
-                      clearSavedReconnectInfo()
-                      setReconnectDismissed(true)
-                    }}
-                    className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
+                    onClick={() => setSection('aturan')}
+                    className="cursor-pointer rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black text-white transition hover:bg-white/30"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    Ubah →
                   </button>
                 </div>
-              </div>
-            )}
 
-            {!savedReconnect && handedOffReturn && !onlineConnecting && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-400/50 bg-sky-950/45 px-3.5 py-2.5 text-xs">
-                <div>
-                  <div className="font-display font-extrabold text-sky-300">
-                    Sesi Aktif di Perangkat Lain
+                <div className="mt-2.5 space-y-1.5 text-xs font-bold">
+                  <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
+                    <span className="text-sky-100">Modal / START</span>
+                    <span className="text-amber-300">
+                      ${activeMatchConfig.startingCash.toLocaleString()} / $
+                      {activeMatchConfig.goSalary}
+                    </span>
                   </div>
-                  <div className="font-semibold text-slate-200">
-                    Room <span className="font-mono text-white">{handedOffReturn.roomId}</span> (
-                    {handedOffReturn.playerName})
+                  <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
+                    <span className="text-sky-100">Mode Skill</span>
+                    <span className="text-emerald-300 uppercase">
+                      {activeMatchConfig.skillsEnabled === false
+                        ? 'Tanpa Skill'
+                        : activeMatchConfig.skillDraftMode === 'random'
+                          ? 'Random'
+                          : 'Pilih Sendiri'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
+                    <span className="text-sky-100">Jackpot Parkir</span>
+                    <span className="text-pink-200">
+                      {activeMatchConfig.freeParkingJackpot ? 'Aktif' : 'Nonaktif'}
+                    </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <GameButton
-                    variant="gold"
-                    size="sm"
-                    disabled={onlineConnecting}
-                    onClick={() => void reclaimHandedOffSession(handedOffReturn.roomId)}
-                  >
-                    <Smartphone className="h-3.5 w-3.5" />
-                    LANJUT DI SINI
-                  </GameButton>
-                  <button
-                    type="button"
-                    title="Hapus pengingat pindah perangkat"
-                    onClick={() => {
-                      clearHandedOffRoomInfo()
-                      dismissDeviceHandedOffNotice()
-                      setHandedOffDismissed(true)
-                    }}
-                    className="cursor-pointer rounded-lg bg-white/10 p-1 text-slate-300 hover:bg-white/20"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
               </div>
-            )}
 
-            {onlineError && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-400/60 bg-rose-950/55 px-3.5 py-2 text-xs font-bold text-rose-200">
-                <span>{onlineError}</span>
+              {/* Active 3D Dice Preview Badge */}
+              <div className="flex items-center justify-between gap-2.5 rounded-3xl border-2 border-white/30 bg-slate-950/75 p-3 shadow-xl backdrop-blur-md">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <DiceMiniSwatch skinId={activeOnlineDiceSkin} className="h-10 w-10 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
+                      Dadu Aktif Kamu
+                    </div>
+                    <div className="truncate font-display text-sm font-extrabold text-white">
+                      {activeDiceMeta.name}
+                    </div>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={clearOnlineError}
-                  className="cursor-pointer rounded-lg bg-white/10 p-1 hover:bg-white/20"
+                  onClick={() => setDiceCollectionOpen(true)}
+                  className="shrink-0 cursor-pointer rounded-xl bg-amber-400 px-2.5 py-1.5 font-display text-[11px] font-black text-slate-950 shadow transition hover:bg-amber-300"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  Ganti
                 </button>
               </div>
-            )}
+            </aside>
+          )}
 
-            {/* Player Profile Bar */}
-            <div className="rounded-2xl border border-white/15 bg-slate-900/75 p-3">
-              <div className="mb-2 text-[11px] font-extrabold tracking-wider text-sky-300 uppercase">
-                Profil Pion Kamu
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* TAB: KOSTUM & DADU (Live Wardrobe Drawer alongside Hero Pedestal) */}
+          {section === 'kostum' && (
+            <aside className="pointer-events-auto flex max-h-[62dvh] w-full flex-col gap-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/82 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[370px]">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    title="Pilih warna pion"
-                    onClick={() =>
-                      setOpenColorPicker((curr) => (curr === 'online-pre' ? null : 'online-pre'))
-                    }
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border-2 border-white/50 text-white shadow transition hover:scale-105"
-                    style={{ backgroundColor: onlineColor }}
-                  >
-                    <TokenIcon shape={onlineToken} className="h-4 w-4" />
-                  </button>
-                  <input
-                    type="text"
-                    maxLength={20}
-                    value={onlineName}
-                    onChange={(e) => setOnlineName(e.target.value)}
-                    placeholder="Nama kamu..."
-                    className="w-36 rounded-xl border border-white/15 bg-slate-950/80 px-2.5 py-1.5 font-display text-sm font-bold text-white outline-none focus:border-emerald-400 sm:w-44"
-                  />
+                  <Palette className="h-5 w-5 text-pink-400" />
+                  <h2 className="font-display text-base font-extrabold text-white">
+                    Kostum Pion &amp; Dadu
+                  </h2>
                 </div>
-                <select
-                  value={onlineToken}
-                  onChange={(e) => setOnlineToken(e.target.value as PlayerSetupConfig['token'])}
-                  className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-100 outline-none"
+                <button
+                  type="button"
+                  onClick={() => setSection('lobby')}
+                  className="cursor-pointer rounded-full bg-white/10 px-2.5 py-1 text-xs font-extrabold text-slate-200 hover:bg-white/20"
                 >
-                  {TOKEN_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  Selesai ✓
+                </button>
               </div>
-              {openColorPicker === 'online-pre' && (
+
+              {tab === 'local' && !inWaitingRoom && activeSetups.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeSetups.map((seat, idx) => (
+                    <button
+                      key={seat.id}
+                      type="button"
+                      onClick={() => setSelectedSeatIdx(idx)}
+                      className={`flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${
+                        clampedSeatIdx === idx
+                          ? 'border-amber-300 bg-amber-400 text-slate-950'
+                          : 'border-white/20 bg-slate-900 text-slate-200'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: seat.color }}
+                      />
+                      {seat.name || `P${idx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {!canEditSelectedInKostum && (
+                <div className="rounded-xl border border-amber-400/40 bg-amber-950/50 px-3 py-2 text-xs font-bold text-amber-200">
+                  Pilih kursimu sendiri untuk mengganti kostum di room online.
+                </div>
+              )}
+
+              {/* 12 Token Shapes Grid */}
+              <div>
+                <div className="mb-1.5 text-[11px] font-extrabold tracking-wider text-sky-300 uppercase">
+                  Pilih Model Pion ({TOKEN_OPTIONS.length})
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {TOKEN_OPTIONS.map((opt) => {
+                    const selected = activeEditToken === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={!canEditSelectedInKostum}
+                        onClick={() => handleUpdateWardrobeToken(opt.value)}
+                        className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 px-2 py-2 text-[11px] font-extrabold transition ${
+                          selected
+                            ? 'border-amber-300 bg-pink-500/35 text-white shadow'
+                            : 'border-white/15 bg-slate-900/75 text-slate-200 hover:border-white/40'
+                        } disabled:cursor-not-allowed disabled:opacity-50`}
+                      >
+                        <TokenIcon shape={opt.value} className="h-4 w-4" />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Colors */}
+              <div>
+                <div className="text-[11px] font-extrabold tracking-wider text-sky-300 uppercase">
+                  Warna Pion
+                </div>
                 <ColorPalettePicker
-                  selectedColor={onlineColor}
-                  usedColors={[]}
+                  selectedColor={activeEditColor}
+                  usedColors={usedColorsForWardrobe}
                   onSelect={(hex) => {
-                    setOnlineColor(hex)
-                    setOpenColorPicker(null)
+                    if (canEditSelectedInKostum) handleUpdateWardrobeColor(hex)
                   }}
                 />
-              )}
-            </div>
+              </div>
 
-            {/* Create Room Card */}
-            <div className="space-y-2.5 rounded-2xl border border-emerald-400/35 bg-slate-900/80 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-display text-sm font-extrabold text-emerald-300">
-                  Buat Room Baru
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {PLAYER_COUNTS.map((count) => (
-                    <GamePillButton
-                      key={count}
-                      tone="emerald"
-                      active={onlineMaxChoice === count}
-                      onClick={() => setOnlineMaxChoice(count)}
-                      className="rounded-xl px-2 py-0.5 text-xs"
-                    >
-                      {count}P
-                    </GamePillButton>
-                  ))}
+              {/* Owned Dice Selector */}
+              <div className="rounded-2xl border border-amber-300/35 bg-slate-900/80 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-display text-xs font-extrabold text-amber-300 uppercase">
+                    Skin Dadu Kamu
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDiceCollectionOpen(true)}
+                    className="cursor-pointer rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-slate-950 hover:bg-amber-300"
+                  >
+                    Buka Koleksi &amp; Gacha →
+                  </button>
                 </div>
-              </div>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs font-bold text-slate-200">
-                <span className="flex items-center gap-1.5">
-                  <Bot className="h-4 w-4 text-sky-300" />
-                  Isi kursi kosong dengan Bot
-                </span>
-                <input
-                  type="checkbox"
-                  checked={fillWithBots}
-                  onChange={(e) => setFillWithBots(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-400"
-                />
-              </label>
-
-              <MatchConfigPanel config={localConfig} onChange={updateLocalConfig} />
-
-              <GameButton
-                variant="green"
-                size="md"
-                className="w-full"
-                disabled={onlineConnecting}
-                onClick={() =>
-                  void createAndJoinOnlineRoom({
-                    name: onlineName.trim() || 'Host',
-                    color: onlineColor,
-                    token: onlineToken,
-                    maxPlayers: onlineMaxChoice,
-                    fillWithBots,
-                    config: localConfig,
-                  })
-                }
-              >
-                {onlineConnecting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                {accountProfile ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {accountProfile.unlockedDice.map((id) => {
+                      const meta = getDiceSkinMeta(id)
+                      const isEquipped = accountProfile.equippedDice === id
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => void equipAccountDiceSkin(id)}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-xl border-2 px-2 py-1 text-xs font-extrabold transition ${
+                            isEquipped
+                              ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                              : 'border-white/15 bg-slate-950/75 text-slate-200 hover:border-white/40'
+                          }`}
+                        >
+                          <DiceMiniSwatch skinId={id} className="h-5 w-5" />
+                          <span>{meta.name}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 ) : (
-                  <Wifi className="h-4 w-4" />
+                  <p className="text-xs font-semibold text-slate-300">
+                    Login Username di pojok kiri atas untuk membuka &amp; memakai skin dadu gacha.
+                  </p>
                 )}
-                BUAT ROOM ONLINE
-              </GameButton>
-            </div>
-
-            {/* Join Room via Code Card */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!joinCode.trim() || onlineConnecting) return
-                void joinOnlineRoomByCode(joinCode, {
-                  name: onlineName.trim() || 'Pemain',
-                  color: onlineColor,
-                  token: onlineToken,
-                })
-              }}
-              className="space-y-2.5 rounded-2xl border border-sky-400/35 bg-slate-900/80 p-3.5"
-            >
-              <div className="font-display text-sm font-extrabold text-sky-300">
-                Gabung via Kode Room
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  maxLength={8}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="KODE ROOM (CONTOH: AB3K9P)"
-                  className="min-w-0 flex-1 rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 font-mono text-sm font-extrabold tracking-widest text-amber-300 uppercase placeholder:font-sans placeholder:text-[11px] placeholder:tracking-normal placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
-                />
-                <GameButton
-                  type="submit"
-                  variant="blue"
-                  size="md"
-                  disabled={!joinCode.trim() || onlineConnecting}
+            </aside>
+          )}
+
+          {/* TAB: ATURAN MATCH */}
+          {section === 'aturan' && (
+            <aside className="pointer-events-auto max-h-[65dvh] w-full overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/88 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[430px]">
+              <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+                <span className="font-display text-base font-extrabold text-amber-300">
+                  Aturan &amp; Config Match
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSection('lobby')}
+                  className="cursor-pointer rounded-full bg-white/10 px-2.5 py-1 text-xs font-extrabold text-slate-200 hover:bg-white/20"
                 >
-                  {onlineConnecting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    'GABUNG'
-                  )}
-                </GameButton>
+                  Tutup ✕
+                </button>
               </div>
-            </form>
+              <MatchConfigPanel
+                config={activeMatchConfig}
+                readOnly={inWaitingRoom ? !isHost || showSavedSeatMode : false}
+                onChange={(patch) =>
+                  inWaitingRoom ? setOnlineGameConfig(patch) : updateLocalConfig(patch)
+                }
+              />
+            </aside>
+          )}
 
-            {/* Saved Sessions Card (Pause & Resume Tomorrow) */}
-            <div className="space-y-2.5 rounded-2xl border border-amber-400/35 bg-slate-900/80 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* TAB: SESI TERSIMPAN */}
+          {section === 'sesi' && (
+            <aside className="pointer-events-auto max-h-[65dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/88 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[460px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div>
-                  <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-amber-300">
+                  <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-emerald-300">
                     <Save className="h-4 w-4" />
                     <span>Sesi Tersimpan (Lanjut Lain Hari)</span>
                   </div>
-                  <div className="text-[10px] font-semibold text-slate-400">
-                    Otomatis tersimpan tiap aksi, saat Host tekan Simpan &amp; Jeda, atau ketika semua pemain keluar.
+                  <div className="text-[11px] font-semibold text-slate-300">
+                    Lanjutkan game multiplayer yang sebelumnya disimpan &amp; dijeda.
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -705,39 +1540,52 @@ export function LobbyModal() {
                   />
                   <GamePillButton
                     tone="sky"
-                    title="Upload file JSON backup sesi"
                     onClick={() => uploadInputRef.current?.click()}
                     className="rounded-xl px-2.5 py-1 text-[11px]"
                   >
                     <Upload className="h-3.5 w-3.5" />
-                    Upload JSON
+                    Upload
                   </GamePillButton>
                   <GamePillButton
                     tone="slate"
-                    title="Segarkan daftar sesi tersimpan"
                     onClick={() => void refreshSavedSessions()}
                     className="rounded-xl px-2 py-1 text-[11px]"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${savedSessionsLoading ? 'animate-spin' : ''}`} />
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${savedSessionsLoading ? 'animate-spin' : ''}`}
+                    />
                   </GamePillButton>
+                  <button
+                    type="button"
+                    onClick={() => setSection('lobby')}
+                    className="cursor-pointer rounded-full bg-white/10 px-2.5 py-1 text-xs font-extrabold text-slate-200 hover:bg-white/20"
+                  >
+                    ✕
+                  </button>
                 </div>
               </div>
 
+              {!accountProfile && (
+                <div className="rounded-2xl border border-amber-400/40 bg-amber-950/45 px-3 py-2 text-xs font-bold text-amber-200">
+                  Login Username dulu untuk melanjutkan atau bergabung ke room online.
+                </div>
+              )}
+
               {savedSessionsLoading && savedSessions.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 py-4 text-xs font-bold text-slate-400">
+                <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-slate-300">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Memuat sesi tersimpan...
                 </div>
               ) : savedSessions.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-slate-950/50 px-3 py-2.5 text-center text-[11px] font-semibold text-slate-400">
+                <div className="rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-6 text-center text-xs font-semibold text-slate-400">
                   Belum ada sesi online tersimpan di server.
                 </div>
               ) : (
-                <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                <div className="space-y-2.5">
                   {savedSessions.map((save) => (
                     <div
                       key={save.saveId}
-                      className="rounded-xl border border-white/15 bg-slate-950/75 p-2.5"
+                      className="rounded-2xl border border-white/15 bg-slate-900/85 p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
@@ -748,7 +1596,7 @@ export function LobbyModal() {
                             <GameBadge tone="sky">Putaran #{save.turnNumber}</GameBadge>
                             {save.activeRoomId && !save.activePaused ? (
                               <GameBadge tone="emerald">
-                                Sedang Aktif (#{save.activeRoomId})
+                                Aktif (#{save.activeRoomId})
                               </GameBadge>
                             ) : (
                               <GameBadge
@@ -769,7 +1617,7 @@ export function LobbyModal() {
                             )}
                           </div>
                           <div className="mt-0.5 text-[10px] font-semibold text-slate-400">
-                            Terakhir: {new Date(save.updatedAt).toLocaleString('id-ID')}
+                            {new Date(save.updatedAt).toLocaleString('id-ID')}
                           </div>
                         </div>
 
@@ -778,30 +1626,33 @@ export function LobbyModal() {
                             <GameButton
                               variant="blue"
                               size="sm"
-                              disabled={onlineConnecting}
-                              onClick={() =>
+                              disabled={onlineConnecting || !accountProfile}
+                              onClick={() => {
+                                setSection('lobby')
                                 void joinOnlineRoomByCode(save.activeRoomId!, {
-                                  name: onlineName.trim() || 'Pemain',
+                                  name: activeOnlineName.trim() || 'Pemain',
                                   color: onlineColor,
                                   token: onlineToken,
+                                  diceSkin: activeOnlineDiceSkin,
                                 })
-                              }
+                              }}
                             >
-                              <Wifi className="h-3.5 w-3.5" />
-                              GABUNG ROOM
+                              GABUNG
                             </GameButton>
                           ) : (
                             <GameButton
                               variant="gold"
                               size="sm"
-                              disabled={onlineConnecting}
-                              onClick={() =>
+                              disabled={onlineConnecting || !accountProfile}
+                              onClick={() => {
+                                setSection('lobby')
                                 void createResumedOnlineRoom(save.saveId, {
-                                  name: onlineName.trim() || 'Host',
+                                  name: activeOnlineName.trim() || 'Host',
                                   color: onlineColor,
                                   token: onlineToken,
+                                  diceSkin: activeOnlineDiceSkin,
                                 })
-                              }
+                              }}
                             >
                               <Play className="h-3.5 w-3.5 fill-current" />
                               LANJUTKAN
@@ -812,15 +1663,15 @@ export function LobbyModal() {
                             title="Download backup JSON"
                             disabled={downloadingSaveId === save.saveId}
                             onClick={() => void handleDownloadSave(save.saveId)}
-                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-sky-300 transition hover:bg-slate-700 disabled:opacity-50"
+                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-sky-300 hover:bg-slate-700 disabled:opacity-50"
                           >
                             <Download className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            title="Hapus sesi tersimpan"
+                            title="Hapus sesi"
                             onClick={() => void deleteSavedSessionById(save.saveId)}
-                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-rose-300 transition hover:bg-rose-950"
+                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-rose-300 hover:bg-rose-950"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -831,7 +1682,7 @@ export function LobbyModal() {
                         {save.players.map((p) => (
                           <span
                             key={p.playerId}
-                            className={`inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${
+                            className={`inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950 px-2 py-0.5 text-[10px] font-bold ${
                               p.bankrupt ? 'text-slate-500 line-through' : 'text-slate-200'
                             }`}
                           >
@@ -839,7 +1690,7 @@ export function LobbyModal() {
                               className="h-2 w-2 shrink-0 rounded-full"
                               style={{ backgroundColor: p.color }}
                             />
-                            <span className="max-w-[110px] truncate">{p.name}</span>
+                            <span className="max-w-[100px] truncate">{p.name}</span>
                             <span className="shrink-0 text-amber-300">${p.cash}</span>
                             <span className="shrink-0 text-sky-300">🏠{p.propertyCount}</span>
                           </span>
@@ -849,355 +1700,26 @@ export function LobbyModal() {
                   ))}
                 </div>
               )}
-            </div>
+            </aside>
+          )}
+        </div>
+
+        {/* BOTTOM DOCK (Fall Guys Left Info Strip + Big Iconic Bottom-Right PLAY / READY CTA!) */}
+        <footer className="pointer-events-none flex flex-wrap items-end justify-between gap-3 pt-2">
+          <div className="pointer-events-auto hidden items-center gap-2 rounded-full border border-white/25 bg-slate-950/70 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 backdrop-blur-md sm:flex">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span>Klik karakter di panggung 3D untuk edit • Kembar = Bonus Lempar</span>
           </div>
-        )}
 
-        {/* VIEW 3: ONLINE WAITING ROOM */}
-        {inWaitingRoom && (
-          <div className="mt-4 space-y-3">
-            {/* Room Code Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/50 bg-emerald-950/35 px-4 py-3">
-              <div>
-                <div className="text-[10px] font-extrabold tracking-widest text-emerald-300 uppercase">
-                  Kode Room Online
-                </div>
-                <div className="font-mono text-2xl font-black tracking-[0.2em] text-amber-300">
-                  {onlineRoomId}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {Boolean(localPlayerId) && (
-                  <GamePillButton
-                    tone="sky"
-                    onClick={openHandoffQrModal}
-                    title="Scan QR untuk pindah bermain ke HP"
-                    className="rounded-xl px-2.5 py-1.5"
-                  >
-                    <QrCode className="h-4 w-4" />
-                    <span className="hidden sm:inline">QR PINDAH HP</span>
-                  </GamePillButton>
-                )}
-                <GamePillButton
-                  tone="emerald"
-                  onClick={handleCopyRoomCode}
-                  title="Salin kode room"
-                  className="rounded-xl px-3 py-1.5"
-                >
-                  {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  {copiedCode ? 'TERSALIN' : 'SALIN KODE'}
-                </GamePillButton>
-              </div>
-            </div>
-
-            {onlineError && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-400/60 bg-rose-950/55 px-3.5 py-2 text-xs font-bold text-rose-200">
-                <span>{onlineError}</span>
-                <button
-                  type="button"
-                  onClick={clearOnlineError}
-                  className="cursor-pointer rounded-lg bg-white/10 p-1 hover:bg-white/20"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Host Seat Count Control OR Resumed / Mid-game Reclaim Info Banner */}
-            {showSavedSeatMode ? (
-              <div className="space-y-2 rounded-2xl border border-amber-400/40 bg-amber-950/25 px-4 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-display text-xs font-extrabold text-amber-300">
-                    {isPlayingReclaim
-                      ? `AMBIL KURSI TERPUTUS • Putaran #${gameTurnNumber}`
-                      : `LANJUTAN SESI • Putaran #${gameTurnNumber}`}
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-300">
-                    {visibleSeats.filter((s) => s.connected).length}/{onlineMaxPlayers} Terhubung
-                  </span>
-                </div>
-                {!localPlayerId && (
-                  <p className="text-[11px] font-bold text-amber-200">
-                    {isPlayingReclaim
-                      ? 'Match sedang berjalan! Klik Ambil Kursi pada karaktermu yang terputus / digantikan Bot sementara.'
-                      : 'Browser/perangkat kamu belum terikat otomatis. Klik Ambil Kursi pada karaktermu di bawah!'}
-                  </p>
-                )}
-                {onlinePendingClaimants.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-sky-200">
-                    <span>Belum pilih kursi:</span>
-                    {onlinePendingClaimants.map((c) => (
-                      <GameBadge key={c.sessionId} tone="sky" className="max-w-[140px]">
-                        <span className="truncate">{c.name}</span>
-                      </GameBadge>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-2">
-                <span className="font-display text-xs font-bold text-white">
-                  Maksimal Pemain ({filledSeatCount}/{onlineMaxPlayers} Terisi)
-                </span>
-                {isHost ? (
-                  <div className="flex flex-wrap gap-1">
-                    {PLAYER_COUNTS.map((count) => (
-                      <GamePillButton
-                        key={count}
-                        tone="amber"
-                        active={onlineMaxPlayers === count}
-                        onClick={() => setOnlineMaxPlayers(count)}
-                        className="rounded-xl px-2 py-0.5 text-xs"
-                      >
-                        {count}P
-                      </GamePillButton>
-                    ))}
-                  </div>
-                ) : (
-                  <GameBadge tone="sky">{onlineMaxPlayers}P</GameBadge>
-                )}
-              </div>
-            )}
-
-            {/* Live Room Seats */}
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-              {visibleSeats.map((seat) => {
-                const isMe = seat.playerId === localPlayerId
-                const isSeatHost = Boolean(seat.sessionId && seat.sessionId === onlineHostSessionId)
-                const savedInfo = onlineSavedSeatBindings.find((b) => b.playerId === seat.playerId)
-                const usedByOthers = visibleSeats
-                  .filter((s) => s.filled && s.playerId !== seat.playerId)
-                  .map((s) => s.color)
-                const isMyPickerOpen = !showSavedSeatMode && isMe && openColorPicker === 'online-seat'
-                const canClaimThisSeat = isPlayingReclaim
-                  ? !seat.connected && !(savedInfo?.wasBot ?? seat.isBot)
-                  : !seat.sessionId
-
-                return (
-                  <div
-                    key={seat.playerId}
-                    className={`rounded-2xl border px-3 py-2 ${
-                      isMe
-                        ? 'border-emerald-400/55 bg-emerald-950/25'
-                        : 'border-white/15 bg-slate-900/75'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={!isMe || showSavedSeatMode}
-                          title={
-                            isMe && !showSavedSeatMode
-                              ? 'Pilih warna pion kamu'
-                              : seat.name
-                          }
-                          onClick={() => {
-                            if (!isMe || showSavedSeatMode) return
-                            setOpenColorPicker((curr) =>
-                              curr === 'online-seat' ? null : 'online-seat',
-                            )
-                          }}
-                          className={`flex h-9 w-9 items-center justify-center rounded-xl border-2 border-white/50 text-white shadow ${
-                            isMe && !showSavedSeatMode
-                              ? 'cursor-pointer transition hover:scale-105'
-                              : 'opacity-90'
-                          }`}
-                          style={{ backgroundColor: seat.color }}
-                        >
-                          <TokenIcon shape={seat.token} className="h-4 w-4" />
-                        </button>
-
-                      {isMe && !showSavedSeatMode ? (
-                        <input
-                          type="text"
-                          maxLength={20}
-                          value={onlineName}
-                          onChange={(e) => {
-                            setOnlineName(e.target.value)
-                          }}
-                          onBlur={() => {
-                            if (onlineName.trim()) {
-                              updateOnlineProfile({ name: onlineName.trim() })
-                            }
-                          }}
-                          className="w-32 rounded-xl border border-emerald-400/40 bg-slate-950/80 px-2.5 py-1 font-display text-sm font-bold text-white outline-none focus:border-emerald-300 sm:w-40"
-                        />
-                      ) : (
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
-                            <span className="max-w-[160px] truncate">
-                              {showSavedSeatMode
-                                ? seat.name
-                                : seat.filled
-                                  ? seat.name
-                                  : `Kursi ${seat.seatIndex + 1} Kosong`}
-                            </span>
-                            {isSeatHost && (
-                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-label="Host" />
-                            )}
-                            {showSavedSeatMode && savedInfo && (
-                              <span className="shrink-0 text-[11px] font-extrabold text-amber-300">
-                                • ${savedInfo.cash.toLocaleString()} • 🏠{savedInfo.propertyCount}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] font-bold text-slate-400">
-                            {showSavedSeatMode
-                              ? isPlayingReclaim
-                                ? seat.connected
-                                  ? 'Aktif Online'
-                                  : savedInfo?.wasBot
-                                    ? 'Bot AI Permanen'
-                                    : 'Terputus / Digantikan Bot sementara'
-                                : seat.sessionId
-                                  ? seat.connected
-                                    ? 'Terkunci & siap lanjut'
-                                    : 'Terputus (menunggu reconnect...)'
-                                  : savedInfo?.wasBot
-                                    ? 'Bot AI sesi sebelumnya (bisa diambil alih)'
-                                    : 'Belum masuk (akan dijalankan Bot sementara jika lanjut)'
-                              : seat.isBot
-                                ? 'Bot AI Server'
-                                : seat.filled
-                                  ? seat.connected
-                                    ? 'Pemain Online'
-                                    : 'Terputus (menunggu reconnect...)'
-                                  : 'Menunggu teman bergabung...'}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {showSavedSeatMode ? (
-                        <>
-                          {isMe && (
-                            <GameBadge tone="emerald">
-                              {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
-                            </GameBadge>
-                          )}
-                          {canClaimThisSeat && (
-                            <GamePillButton
-                              tone="amber"
-                              onClick={() => claimSavedSeat(seat.playerId)}
-                              className="rounded-xl px-2.5 py-1 text-[11px]"
-                            >
-                              <User className="h-3.5 w-3.5" />
-                              Ambil Kursi
-                            </GamePillButton>
-                          )}
-                          {!isPlayingReclaim && seat.sessionId && isHost && !isMe && (
-                            <GamePillButton
-                              tone="rose"
-                              onClick={() => releaseSavedSeat(seat.playerId)}
-                              title="Lepas pemain dari kursi ini jika salah pilih"
-                              className="rounded-xl px-2 py-1 text-[10px]"
-                            >
-                              Lepas Kursi
-                            </GamePillButton>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {isMe && (
-                            <>
-                              <select
-                                value={seat.token}
-                                onChange={(e) => {
-                                  const tok = e.target.value as PlayerSetupConfig['token']
-                                  setOnlineToken(tok)
-                                  updateOnlineProfile({ token: tok })
-                                }}
-                                className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2 py-1 text-xs font-bold text-slate-100 outline-none"
-                              >
-                                {TOKEN_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <GameBadge tone="emerald">
-                                {isSeatHost ? 'HOST • KAMU' : 'KAMU'}
-                              </GameBadge>
-                            </>
-                          )}
-
-                          {!isMe && seat.isBot && (
-                            <>
-                              <GameBadge tone="sky">
-                                <Bot className="h-3 w-3" />
-                                BOT
-                              </GameBadge>
-                              {isHost && seat.seatIndex > 0 && (
-                                <GamePillButton
-                                  tone="rose"
-                                  onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
-                                  className="rounded-xl px-2 py-1 text-[10px]"
-                                >
-                                  Kosongkan
-                                </GamePillButton>
-                              )}
-                            </>
-                          )}
-
-                          {!isMe && !seat.isBot && !seat.filled && isHost && seat.seatIndex > 0 && (
-                            <GamePillButton
-                              tone="sky"
-                              onClick={() => toggleOnlineBotSeat(seat.seatIndex)}
-                              className="rounded-xl px-2.5 py-1 text-[11px]"
-                            >
-                              <Bot className="h-3.5 w-3.5" />+ Bot
-                            </GamePillButton>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {isMyPickerOpen && (
-                    <ColorPalettePicker
-                      selectedColor={seat.color}
-                      usedColors={usedByOthers}
-                      onSelect={(hex) => {
-                        setOnlineColor(hex)
-                        updateOnlineProfile({ color: hex })
-                        setOpenColorPicker(null)
-                      }}
-                    />
-                  )}
-                </div>
-              )
-            })}
-            </div>
-
-            {/* Match Rules Config (editable by Host in new room, readOnly in resumed/playing room) */}
-            <MatchConfigPanel
-              config={onlineGameConfig}
-              readOnly={!isHost || showSavedSeatMode}
-              onChange={(patch) => setOnlineGameConfig(patch)}
-            />
-
-            {/* Bottom Controls */}
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <GameButton
-                variant="slate"
-                size="md"
-                onClick={() => void leaveOnlineRoom()}
-                className="sm:w-1/3"
-              >
-                <DoorOpen className="h-4 w-4" />
-                KELUAR
-              </GameButton>
-
-              {isPlayingReclaim ? (
-                <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-400/35 bg-slate-900/80 px-4 py-2.5 text-xs font-extrabold text-amber-200">
-                  Pilih salah satu kursi terputus di atas untuk masuk ke match!
+          <div className="pointer-events-auto ml-auto flex items-center gap-2.5">
+            {inWaitingRoom ? (
+              isPlayingReclaim ? (
+                <div className="rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-3 text-xs font-extrabold text-amber-200 shadow-2xl">
+                  Klik salah satu kursi terputus lalu pilih Ambil Kursi!
                 </div>
               ) : isHost ? (
-                <GameButton
-                  variant="gold"
-                  size="md"
+                <button
+                  type="button"
                   disabled={
                     onlineIsResumedRoom
                       ? visibleSeats.every((s) => s.sessionId === null)
@@ -1213,42 +1735,110 @@ export function LobbyModal() {
                       startOnlineGame()
                     }
                   }}
-                  className="flex-1"
+                  className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-7 py-3.5 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_6px_0_#b45309,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Play className="h-4 w-4 fill-current" />
-                  {onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}
-                </GameButton>
+                  <Play className="h-6 w-6 fill-current" />
+                  <span>{onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}</span>
+                </button>
               ) : (
-                <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-sky-400/35 bg-slate-900/80 px-4 py-2.5 text-xs font-extrabold text-sky-200">
-                  <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                  {onlineIsResumedRoom
-                    ? 'Menunggu Host melanjutkan permainan...'
-                    : 'Menunggu Host memulai permainan...'}
+                <div className="flex items-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-6 py-3.5 font-display text-sm font-black text-white shadow-[0_6px_0_#075985]">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>
+                    {onlineIsResumedRoom
+                      ? 'MENUNGGU HOST LANJUT...'
+                      : 'MENUNGGU HOST MULAI...'}
+                  </span>
                 </div>
-              )}
-            </div>
+              )
+            ) : tab === 'online' ? (
+              <button
+                type="button"
+                onClick={() => setSection(section === 'kostum' ? 'lobby' : 'kostum')}
+                className="flex cursor-pointer items-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-6 py-3.5 font-display text-base font-black tracking-wide text-white shadow-[0_6px_0_#0369a1,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1"
+              >
+                <Shirt className="h-5 w-5" />
+                <span>{section === 'kostum' ? 'KEMBALI KE LOBI' : 'KOSTUM & DADU'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  startGame(
+                    activeSetups.map((s, i) => ({
+                      ...s,
+                      name: s.name.trim() || `Pemain ${i + 1}`,
+                      diceSkin: i === 0 ? activeOnlineDiceSkin : DEFAULT_DICE_SKIN,
+                    })),
+                    localConfig,
+                  )
+                }
+                className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-8 py-3.5 font-display text-xl font-black tracking-wide text-slate-950 shadow-[0_6px_0_#b45309,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1"
+              >
+                <Play className="h-6 w-6 fill-current" />
+                <span>MAIN SEKARANG!</span>
+              </button>
+            )}
           </div>
-        )}
-
-        <div className="mt-3 flex items-center justify-center gap-4 text-[11px] font-bold text-slate-300/75">
-          <span className="flex items-center gap-1">
-            <Dices className="h-3.5 w-3.5 text-amber-300" />
-            Kembar = Bonus Lempar
-          </span>
-          <span>•</span>
-          <span>Klik petak 3D untuk info</span>
-        </div>
-      </GamePanel>
-    </GameModal>
+        </footer>
+      </div>
+    </div>
   )
 }
 
 export function VictoryModal() {
   const game = useGameStore((s) => s.game)
   const playMode = useGameStore((s) => s.playMode)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
+  const onlineVictoryGacha = useGameStore((s) => s.onlineVictoryGacha)
+  const accountProfile = useGameStore((s) => s.accountProfile)
+  const triggerVictoryGachaSpin = useGameStore((s) => s.triggerVictoryGachaSpin)
+  const equipAccountDiceSkin = useGameStore((s) => s.equipAccountDiceSkin)
   const startGame = useGameStore((s) => s.startGame)
   const returnToLobby = useGameStore((s) => s.returnToLobby)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
+
+  const [spinRevealId, setSpinRevealId] = useState<DiceSkinId | null>(null)
+  const [revealDoneForMatchId, setRevealDoneForMatchId] = useState<string | null>(null)
+  const [equippedJustNow, setEquippedJustNow] = useState(false)
+
+  useEffect(() => {
+    setEquippedJustNow(false)
+    setRevealDoneForMatchId(null)
+    setSpinRevealId(null)
+  }, [onlineVictoryGacha?.matchId])
+
+  useEffect(() => {
+    if (
+      !onlineVictoryGacha ||
+      onlineVictoryGacha.status !== 'revealed' ||
+      !onlineVictoryGacha.unlockedDiceId
+    ) {
+      return
+    }
+    if (revealDoneForMatchId === onlineVictoryGacha.matchId) return
+
+    let idx = 0
+    const spinInterval = setInterval(() => {
+      idx = (idx + 1) % GACHA_DICE_SKINS.length
+      setSpinRevealId(GACHA_DICE_SKINS[idx].id)
+    }, 105)
+
+    const finishTimer = setTimeout(() => {
+      clearInterval(spinInterval)
+      setSpinRevealId(onlineVictoryGacha.unlockedDiceId)
+      setRevealDoneForMatchId(onlineVictoryGacha.matchId)
+    }, 2000)
+
+    return () => {
+      clearInterval(spinInterval)
+      clearTimeout(finishTimer)
+    }
+  }, [
+    onlineVictoryGacha?.matchId,
+    onlineVictoryGacha?.status,
+    onlineVictoryGacha?.unlockedDiceId,
+    revealDoneForMatchId,
+  ])
 
   const open = game.phase === 'game_over' && Boolean(game.winnerId)
   const winner = game.players.find((p) => p.id === game.winnerId)
@@ -1257,19 +1847,143 @@ export function VictoryModal() {
     return b.cash - a.cash
   })
 
+  const isWinnerClient = Boolean(
+    playMode === 'online' &&
+      onlineVictoryGacha &&
+      localPlayerId &&
+      localPlayerId === onlineVictoryGacha.winnerPlayerId,
+  )
+  const isRevealing = Boolean(
+    onlineVictoryGacha?.status === 'revealed' &&
+      onlineVictoryGacha.unlockedDiceId &&
+      revealDoneForMatchId !== onlineVictoryGacha.matchId,
+  )
+  const isRevealFinished = Boolean(
+    onlineVictoryGacha?.status === 'revealed' &&
+      onlineVictoryGacha.unlockedDiceId &&
+      revealDoneForMatchId === onlineVictoryGacha.matchId,
+  )
+  const displayGachaSkinId = isRevealing
+    ? (spinRevealId ?? GACHA_DICE_SKINS[0].id)
+    : onlineVictoryGacha?.unlockedDiceId ?? null
+  const displayGachaMeta = displayGachaSkinId ? getDiceSkinMeta(displayGachaSkinId) : null
+
   return (
-    <GameModal open={open} maxWidthClass="max-w-sm" zIndexClass="z-50">
-      <GamePanel glow="gold" className="p-6 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow-lg">
-          <Trophy className="h-9 w-9" />
+    <GameModal open={open} maxWidthClass="max-w-md" zIndexClass="z-50">
+      <GamePanel glow="gold" className="max-h-[90dvh] overflow-y-auto p-5 text-center sm:p-6">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow-lg">
+          <Trophy className="h-8 w-8" />
         </div>
 
-        <h2 className="mt-3 font-display text-2xl font-extrabold text-amber-300 game-text-stroke">
+        <h2 className="mt-2.5 font-display text-2xl font-extrabold text-amber-300 game-text-stroke">
           {winner?.name} MENANG!
         </h2>
         <p className="mt-1 text-xs font-bold text-sky-200">
           Taipan Tak Terkalahkan di PolyVille!
         </p>
+
+        {/* Live End-of-Match Multiplayer Victory Gacha Showcase (Spectated by all!) */}
+        {playMode === 'online' && onlineVictoryGacha && (
+          <div className="mt-3.5 rounded-2xl border-2 border-amber-300/55 bg-slate-950/75 p-3.5 text-center">
+            {onlineVictoryGacha.eligible ? (
+              onlineVictoryGacha.status === 'ready' ? (
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-0.5 text-[11px] font-black text-amber-300 uppercase">
+                    <Gift className="h-3.5 w-3.5" />
+                    Sesi Gacha Pemenang
+                  </div>
+                  {isWinnerClient ? (
+                    <>
+                      <p className="text-xs font-bold text-slate-200">
+                        Seluruh pemain sedang menyaksikan! Buka Gacha Dadu kemenanganmu sekarang!
+                      </p>
+                      <GameButton
+                        variant="gold"
+                        size="md"
+                        className="w-full"
+                        onClick={triggerVictoryGachaSpin}
+                      >
+                        <Gift className="h-4 w-4" />
+                        BUKA GACHA DADU!
+                      </GameButton>
+                    </>
+                  ) : (
+                    <p className="animate-pulse text-xs font-extrabold text-amber-200">
+                      👀 Menunggu @{onlineVictoryGacha.winnerUsername} membuka Gacha Dadu kemenangan...
+                    </p>
+                  )}
+                </div>
+              ) : onlineVictoryGacha.status === 'complete' ? (
+                <div className="text-xs font-extrabold text-emerald-300">
+                  🏆 Koleksi 11/11 Dadu @{onlineVictoryGacha.winnerUsername} sudah lengkap!
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/20 px-3 py-0.5 text-[11px] font-black text-amber-300 uppercase">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {isRevealing
+                      ? `@${onlineVictoryGacha.winnerUsername} sedang mengundi dadu...`
+                      : `👑 @${onlineVictoryGacha.winnerUsername} mendapatkan:`}
+                  </div>
+                  {displayGachaSkinId && displayGachaMeta && (
+                    <div className="flex flex-col items-center">
+                      <DicePreview3D
+                        skinId={displayGachaSkinId}
+                        spinFast={isRevealing}
+                        className="h-28 w-28"
+                      />
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <span className="font-display text-base font-extrabold text-white">
+                          {displayGachaMeta.name}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
+                            DICE_RARITY_META[displayGachaMeta.rarity].badgeClass
+                          }`}
+                        >
+                          {DICE_RARITY_META[displayGachaMeta.rarity].label}
+                        </span>
+                      </div>
+                      {isRevealFinished && isWinnerClient && (
+                        <div className="mt-2">
+                          <GameButton
+                            variant="green"
+                            size="sm"
+                            disabled={
+                              equippedJustNow ||
+                              accountProfile?.equippedDice === displayGachaSkinId
+                            }
+                            onClick={() => {
+                              void equipAccountDiceSkin(displayGachaSkinId).then((ok) => {
+                                if (ok) setEquippedJustNow(true)
+                              })
+                            }}
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {equippedJustNow ||
+                            accountProfile?.equippedDice === displayGachaSkinId
+                              ? 'DADU TERPASANG!'
+                              : 'PAKAI DADU INI'}
+                          </GameButton>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            ) : (
+              <p className="text-[11px] font-bold text-slate-300">
+                {onlineVictoryGacha.reason ?? 'Pertandingan selesai.'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {playMode === 'local' && (
+          <p className="mt-2 text-[11px] font-semibold text-slate-400">
+            Mode Lokal / vs Bot: kemenangan tidak dihitung ke Leaderboard &amp; Gacha Multiplayer.
+          </p>
+        )}
 
         <div className="mt-4 space-y-1.5 text-left">
           {sorted.map((p, i) => (
@@ -1318,6 +2032,7 @@ export function VictoryModal() {
                     isBot: p.isBot,
                     color: p.color,
                     token: p.token,
+                    diceSkin: p.diceSkin,
                   })),
                   game.config,
                 )

@@ -4,14 +4,23 @@ import { soundFX } from '../audio/soundEffects'
 import {
   clearHandedOffRoomInfo,
   clearSavedReconnectInfo,
+  clearStoredAccountSession,
   createOnlineRoom,
   deleteSavedSession,
+  equipDiceSkinApi,
+  fetchLeaderboardApi,
   fetchSavedSessions,
+  fetchSessionAccountApi,
   getHandedOffRoomInfo,
   getSavedReconnectInfo,
+  getStoredAccountSession,
   importSavedSessionFile,
   joinOnlineRoom,
+  loginAccountApi,
+  logoutAccountApi,
   reconnectOnlineRoom,
+  registerAccountApi,
+  rollDiceGachaApi,
   saveHandedOffRoomInfo,
   saveReconnectInfo,
   type HandedOffReturnInfo,
@@ -20,7 +29,10 @@ import {
 import type {
   ChatMessage,
   ClientJoinOptions,
+  GachaRollResponse,
+  LeaderboardEntry,
   PendingClaimant,
+  PlayerAccountProfile,
   PublicSavedSeatBinding,
   RoomActionResultPayload,
   RoomHandedOffPayload,
@@ -30,6 +42,7 @@ import type {
   RoomSnapshot,
   RoomWelcomePayload,
   SavedSessionSummary,
+  VictoryGachaState,
 } from '../multiplayer/protocol'
 import {
   ensureRapierReady,
@@ -49,12 +62,14 @@ import {
   getRentPhaseFromTurn,
   getRentPhaseMultiplier,
   getTileById,
+  normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
 } from '../engine'
 import type {
   CashEndpoint,
   ColorGroup,
+  DiceSkinId,
   GameAction,
   GameCard,
   GameConfig,
@@ -901,6 +916,17 @@ interface GameStoreState {
   handoffLoading: boolean
   handoffError: string | null
   deviceHandedOffNotice: Omit<HandedOffReturnInfo, 'savedAt'> | null
+  onlineVictoryGacha: VictoryGachaState | null
+
+  // Account, Dice Collection/Gacha & Leaderboard
+  accountProfile: PlayerAccountProfile | null
+  accountAuthToken: string | null
+  accountLoading: boolean
+  accountError: string | null
+  diceCollectionOpen: boolean
+  leaderboardOpen: boolean
+  leaderboardEntries: LeaderboardEntry[]
+  leaderboardLoading: boolean
 
   startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
@@ -926,7 +952,12 @@ interface GameStoreState {
   joinOnlineRoomByCode: (roomCode: string, options: ClientJoinOptions) => Promise<void>
   attemptReconnectOnline: (tokenOrInfo: SavedReconnectInfo | string) => Promise<void>
   leaveOnlineRoom: () => Promise<void>
-  updateOnlineProfile: (patch: { name?: string; color?: string; token?: TokenShape }) => void
+  updateOnlineProfile: (patch: {
+    name?: string
+    color?: string
+    token?: TokenShape
+    diceSkin?: DiceSkinId
+  }) => void
   toggleOnlineBotSeat: (seatIndex: number) => void
   setOnlineMaxPlayers: (maxPlayers: number) => void
   setOnlineGameConfig: (patch: Partial<GameConfig>) => void
@@ -939,7 +970,7 @@ interface GameStoreState {
   deleteSavedSessionById: (saveId: string) => Promise<void>
   createResumedOnlineRoom: (
     saveId: string,
-    profile?: { name?: string; color?: string; token?: TokenShape },
+    profile?: { name?: string; color?: string; token?: TokenShape; diceSkin?: DiceSkinId },
   ) => Promise<void>
   claimSavedSeat: (playerId: string) => void
   releaseSavedSeat: (playerId: string) => void
@@ -952,6 +983,19 @@ interface GameStoreState {
   joinOnlineRoomByHandoff: (roomId: string, handoffToken: string) => Promise<void>
   reclaimHandedOffSession: (roomIdOverride?: string) => Promise<void>
   dismissDeviceHandedOffNotice: () => void
+  triggerVictoryGachaSpin: () => void
+
+  // Account, Gacha & Leaderboard actions
+  restoreAccountSession: () => Promise<void>
+  registerAccountByUsername: (username: string) => Promise<boolean>
+  loginAccountByUsername: (username: string) => Promise<boolean>
+  logoutAccountSession: () => Promise<void>
+  clearAccountError: () => void
+  setDiceCollectionOpen: (open: boolean) => void
+  setLeaderboardOpen: (open: boolean) => void
+  refreshLeaderboard: () => Promise<void>
+  equipAccountDiceSkin: (diceId: DiceSkinId) => Promise<boolean>
+  rollLobbyDiceGacha: () => Promise<GachaRollResponse | null>
 
   // Development-only helpers
   devSetCash: (playerId: string, cash: number) => void
@@ -963,6 +1007,8 @@ interface GameStoreState {
   devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
   devSimulateDebt: (mode: 'survivable' | 'insolvent') => void
   devSetTurnNumber: (turnNumber: number, bumpMinLap?: boolean) => void
+  devSimulateWin: (options?: { forceSoloGacha?: boolean }) => void
+  devSetDiceSkin: (diceSkin: DiceSkinId, targetPlayerId?: string) => void
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
@@ -1573,6 +1619,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineSavedSeatBindings: snapshot.savedSeatBindings ?? [],
           onlinePendingClaimants: snapshot.pendingClaimants ?? [],
           onlineTradeComposingPlayerId: nextComposingId,
+          onlineVictoryGacha: snapshot.victoryGacha ?? curr.onlineVictoryGacha,
           sessionPausedNotice: pauseNotice ?? curr.sessionPausedNotice,
           activeBanner: nextBanner,
         }
@@ -1680,6 +1727,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineSavedSeatBindings: [],
         onlinePendingClaimants: [],
         onlineTradeComposingPlayerId: null,
+        onlineVictoryGacha: null,
         isAnimating: false,
         isRollingDice: false,
         tradeModalOpen: false,
@@ -1726,7 +1774,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           payload.rollPower,
           payload.seq,
         )
+        if (normalizedNext.phase === 'game_over') {
+          void get().restoreAccountSession()
+        }
       })
+    })
+
+    room.onMessage<VictoryGachaState>('victory_gacha_update', (payload) => {
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      set({ onlineVictoryGacha: payload })
+      if (payload.status === 'revealed' && payload.unlockedDiceId) {
+        soundFX.playDouble()
+        void get().restoreAccountSession()
+      }
     })
 
     room.onMessage<{ playerId: string | null }>('trade_composing', (payload) => {
@@ -1918,6 +1978,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     handoffLoading: false,
     handoffError: null,
     deviceHandedOffNotice: null,
+    onlineVictoryGacha: null,
+
+    accountProfile: null,
+    accountAuthToken: getStoredAccountSession()?.authToken ?? null,
+    accountLoading: false,
+    accountError: null,
+    diceCollectionOpen: false,
+    leaderboardOpen: false,
+    leaderboardEntries: [],
+    leaderboardLoading: false,
 
     startGame: (setups, config) => {
       void leaveActiveRoomSafely()
@@ -2199,6 +2269,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlinePendingClaimants: [],
         sessionPausedNotice: null,
         onlineTradeComposingPlayerId: null,
+        onlineVictoryGacha: null,
         isAnimating: false,
         isRollingDice: false,
         tradeModalOpen: false,
@@ -2212,6 +2283,153 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pathTrailTileIds: [],
         sessionToken: s.sessionToken + 1,
       }))
+    },
+
+    triggerVictoryGachaSpin: () => {
+      activeRoomInstance?.send('open_victory_gacha')
+    },
+
+    restoreAccountSession: async () => {
+      const stored = getStoredAccountSession()
+      if (!stored) {
+        set({ accountProfile: null, accountAuthToken: null })
+        return
+      }
+      set({ accountLoading: true })
+      try {
+        const profile = await fetchSessionAccountApi(stored.authToken)
+        if (!profile) {
+          clearStoredAccountSession()
+          set({ accountProfile: null, accountAuthToken: null, accountLoading: false })
+          return
+        }
+        set({
+          accountProfile: profile,
+          accountAuthToken: stored.authToken,
+          accountLoading: false,
+        })
+      } catch {
+        set({ accountLoading: false })
+      }
+    },
+
+    registerAccountByUsername: async (username) => {
+      set({ accountLoading: true, accountError: null })
+      try {
+        const res = await registerAccountApi(username)
+        set({
+          accountProfile: res.profile,
+          accountAuthToken: res.authToken,
+          accountLoading: false,
+          accountError: null,
+        })
+        return true
+      } catch (err) {
+        set({
+          accountLoading: false,
+          accountError: err instanceof Error ? err.message : 'Gagal mendaftar username.',
+        })
+        return false
+      }
+    },
+
+    loginAccountByUsername: async (username) => {
+      set({ accountLoading: true, accountError: null })
+      try {
+        const res = await loginAccountApi(username)
+        set({
+          accountProfile: res.profile,
+          accountAuthToken: res.authToken,
+          accountLoading: false,
+          accountError: null,
+        })
+        return true
+      } catch (err) {
+        set({
+          accountLoading: false,
+          accountError: err instanceof Error ? err.message : 'Gagal login username.',
+        })
+        return false
+      }
+    },
+
+    logoutAccountSession: async () => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (token) {
+        await logoutAccountApi(token)
+      } else {
+        clearStoredAccountSession()
+      }
+      set({
+        accountProfile: null,
+        accountAuthToken: null,
+        accountError: null,
+      })
+    },
+
+    clearAccountError: () => set({ accountError: null }),
+
+    setDiceCollectionOpen: (open) => {
+      set({ diceCollectionOpen: open })
+      if (open) {
+        void get().restoreAccountSession()
+      }
+    },
+
+    setLeaderboardOpen: (open) => {
+      set({ leaderboardOpen: open })
+      if (open) {
+        void get().refreshLeaderboard()
+      }
+    },
+
+    refreshLeaderboard: async () => {
+      set({ leaderboardLoading: true })
+      try {
+        const entries = await fetchLeaderboardApi(50)
+        set({ leaderboardEntries: entries, leaderboardLoading: false })
+      } catch {
+        set({ leaderboardLoading: false })
+      }
+    },
+
+    equipAccountDiceSkin: async (diceId) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ accountError: 'Silakan login terlebih dahulu.' })
+        return false
+      }
+      try {
+        const updatedProfile = await equipDiceSkinApi(token, diceId)
+        set({ accountProfile: updatedProfile, accountError: null })
+        if (get().playMode === 'online' && get().onlineRoomStatus === 'waiting') {
+          activeRoomInstance?.send('update_profile', { diceSkin: diceId })
+        }
+        return true
+      } catch (err) {
+        set({
+          accountError: err instanceof Error ? err.message : 'Gagal memasang skin dadu.',
+        })
+        return false
+      }
+    },
+
+    rollLobbyDiceGacha: async () => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ accountError: 'Silakan login terlebih dahulu.' })
+        return null
+      }
+      try {
+        const res = await rollDiceGachaApi(token)
+        set({ accountProfile: res.profile, accountError: null })
+        return res
+      } catch (err) {
+        set({
+          accountError: err instanceof Error ? err.message : 'Gagal membuka gacha dadu.',
+        })
+        return null
+      }
     },
 
     updateOnlineProfile: (patch) => {
@@ -2753,6 +2971,62 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         },
       }
     }),
+
+  devSimulateWin: (options) => {
+    const state = get()
+    if (state.playMode === 'online') {
+      activeRoomInstance?.send('dev_simulate_win', {
+        forceSoloGacha: Boolean(options?.forceSoloGacha),
+      })
+      return
+    }
+    const winner =
+      state.game.players.find((p) => !p.isBot && !p.bankrupt) ??
+      state.game.players[state.game.currentPlayerIndex]
+    if (!winner) return
+    soundFX.playDouble()
+    set((s) => ({
+      tradeModalOpen: false,
+      amnestyModalOpen: false,
+      drawnCardPopup: null,
+      game: {
+        ...s.game,
+        players: s.game.players.map((p) =>
+          p.id === winner.id ? { ...p, bankrupt: false } : { ...p, bankrupt: true },
+        ),
+        phase: 'game_over',
+        winnerId: winner.id,
+        pendingPropertyTileId: null,
+        auction: null,
+        pendingTrade: null,
+        pendingAmnesty: null,
+        pendingDebt: null,
+        pendingRent: null,
+        pendingCardAction: null,
+        pendingDrawnCard: null,
+        logs: [`[DEV] ${winner.name} disimulasikan MENANG!`, ...s.game.logs].slice(0, 40),
+      },
+    }))
+  },
+
+  devSetDiceSkin: (diceSkin, targetPlayerId) => {
+    const state = get()
+    const normalized = normalizeDiceSkinId(diceSkin)
+    if (state.playMode === 'online') {
+      activeRoomInstance?.send('dev_set_dice_skin', { diceSkin: normalized })
+      return
+    }
+    const currentId =
+      targetPlayerId ?? state.game.players[state.game.currentPlayerIndex]?.id ?? 'p1'
+    set((s) => ({
+      game: {
+        ...s.game,
+        players: s.game.players.map((p) =>
+          p.id === currentId ? { ...p, diceSkin: normalized } : p,
+        ),
+      },
+    }))
+  },
   }
 })
 

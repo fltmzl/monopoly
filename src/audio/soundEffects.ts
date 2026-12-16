@@ -106,6 +106,7 @@ type SfxKey =
   | 'chatPop'
   | 'taunt'
   | 'turnAlert'
+  | 'diceMorph'
 
 class SoundManager {
   private muted = false
@@ -210,6 +211,15 @@ class SoundManager {
           { freq: 1567.98, start: 0.19, duration: 0.3, wave: 'sine', volume: 0.36 },
         ],
         0.78,
+      ),
+      diceMorph: makeHowl(
+        0.48,
+        [
+          { freq: 1318.51, start: 0, duration: 0.09, wave: 'sine', volume: 0.24 },
+          { freq: 1760.0, start: 0.07, duration: 0.1, wave: 'sine', volume: 0.28 },
+          { freq: 2349.32, start: 0.15, duration: 0.28, wave: 'triangle', volume: 0.26 },
+        ],
+        0.65,
       ),
     }
 
@@ -346,6 +356,10 @@ class SoundManager {
 
   playTurnAlert() {
     this.playKey('turnAlert')
+  }
+
+  playDiceMorph() {
+    this.playKey('diceMorph')
   }
 }
 

@@ -1,3 +1,5 @@
+import type { DiceSkinId } from './diceCatalog'
+
 export type ColorGroup =
   | 'brown'
   | 'lightBlue'
@@ -148,6 +150,7 @@ export interface Player {
   isBot: boolean
   color: string
   token: TokenShape
+  diceSkin?: DiceSkinId
   cash: number
   position: number
   laps: number
@@ -865,4 +868,5 @@ export interface PlayerSetupConfig {
   isBot: boolean
   color: string
   token: TokenShape
+  diceSkin?: DiceSkinId
 }

@@ -1,15 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import { CloseCode, Room, type Client } from 'colyseus'
 import {
+  DEFAULT_DICE_SKIN,
   DEFAULT_GAME_CONFIG,
   MAX_PLAYERS,
   MIN_PLAYERS,
   createInitialGameState,
   decideBotAction,
   gameReducer,
+  normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
   pickUnusedColor,
+  type DiceSkinId,
   type GameAction,
   type GameConfig,
   type GameState,
@@ -32,7 +35,9 @@ import {
   type RoomSnapshot,
   type SavedSeatBinding,
   type SavedSessionPayload,
+  type VictoryGachaState,
 } from '../src/multiplayer/protocol'
+import { defaultLeaderboardStore } from './leaderboardStore'
 import { defaultSaveStore, generateSaveId } from './saveStore'
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -94,6 +99,9 @@ export class MonopolyRoom extends Room {
   private savedSeatBindings: SavedSeatBinding[] = []
   private pendingClaimants: (PendingClaimant & { resumeKey: string })[] = []
   private tradeComposingPlayerId: string | null = null
+  private matchId: string | null = null
+  private matchRecorded = false
+  private victoryGacha: VictoryGachaState | null = null
 
   onCreate(options: ClientJoinOptions = {}) {
     this.roomId = generateRoomCode()
@@ -133,6 +141,8 @@ export class MonopolyRoom extends Room {
         playerId: `p${idx + 1}`,
         sessionId: null,
         name: defaultBot ? `Bot ${BOT_NAMES[idx] ?? idx + 1}` : `Pemain ${idx + 1}`,
+        accountUsername: null,
+        diceSkin: DEFAULT_DICE_SKIN,
         isBot: defaultBot,
         color: DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0],
         token: DEFAULT_SEAT_TOKENS[idx] ?? 'crown',
@@ -204,6 +214,9 @@ export class MonopolyRoom extends Room {
     this.status = 'waiting'
     this.pausedByHost = false
     this.supersededByResumedRoom = false
+    this.matchRecorded = false
+    this.victoryGacha = null
+    this.matchId = `match-${saved.saveId}-${Date.now().toString(36)}`
     this.saveId = saved.saveId
     this.saveCreatedAt = saved.createdAt
     this.maxSeats = saved.maxPlayers
@@ -225,11 +238,16 @@ export class MonopolyRoom extends Room {
         if (binding.resumeKey) {
           this.authorizeSeatResumeKey(binding.playerId, binding.resumeKey)
         }
+        const linkedProfile = !binding.wasBot
+          ? defaultLeaderboardStore.getProfileByUsername(binding.name)
+          : null
         return {
           seatIndex: idx,
           playerId: binding.playerId,
           sessionId: null,
-          name: binding.name,
+          name: linkedProfile?.username ?? binding.name,
+          accountUsername: linkedProfile?.username ?? null,
+          diceSkin: linkedProfile?.equippedDice ?? DEFAULT_DICE_SKIN,
           isBot: binding.wasBot,
           color: binding.color,
           token: binding.token,
@@ -242,6 +260,8 @@ export class MonopolyRoom extends Room {
         playerId: `p${idx + 1}`,
         sessionId: null,
         name: `Pemain ${idx + 1}`,
+        accountUsername: null,
+        diceSkin: DEFAULT_DICE_SKIN,
         isBot: false,
         color: DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0],
         token: DEFAULT_SEAT_TOKENS[idx] ?? 'crown',
@@ -346,14 +366,15 @@ export class MonopolyRoom extends Room {
   }
 
   private registerMessageHandlers() {
-    this.onMessage<{ name?: string; color?: string; token?: TokenShape }>(
+    this.onMessage<{ name?: string; color?: string; token?: TokenShape; diceSkin?: DiceSkinId }>(
       'update_profile',
       (client, payload) => {
         if (this.status !== 'waiting' || this.isResumedRoom) return
         const seat = this.seats.find((s) => s.sessionId === client.sessionId)
         if (!seat) return
 
-        if (typeof payload.name === 'string' && payload.name.trim()) {
+        // Registered account usernames are permanent for Leaderboard integrity
+        if (!seat.accountUsername && typeof payload.name === 'string' && payload.name.trim()) {
           seat.name = payload.name.trim().slice(0, 20)
         }
         if (
@@ -366,9 +387,114 @@ export class MonopolyRoom extends Room {
         if (payload.token && VALID_TOKENS.includes(payload.token)) {
           seat.token = payload.token
         }
+        if (payload.diceSkin && seat.accountUsername) {
+          const accProfile = defaultLeaderboardStore.getProfileByUsername(seat.accountUsername)
+          if (accProfile && accProfile.unlockedDice.includes(payload.diceSkin)) {
+            seat.diceSkin = payload.diceSkin
+          }
+        }
         this.broadcastSnapshot()
       },
     )
+
+    this.onMessage('open_victory_gacha', (client) => {
+      if (
+        this.status !== 'playing' ||
+        !this.gameState ||
+        this.gameState.phase !== 'game_over' ||
+        !this.victoryGacha ||
+        !this.victoryGacha.eligible ||
+        this.victoryGacha.status !== 'ready'
+      ) {
+        return
+      }
+      const winnerSeat = this.seats.find(
+        (s) => s.playerId === this.victoryGacha?.winnerPlayerId && s.sessionId === client.sessionId,
+      )
+      if (!winnerSeat) return
+
+      try {
+        const res = defaultLeaderboardStore.rollVictoryGachaByRoom(
+          this.victoryGacha.matchId,
+          this.victoryGacha.winnerUsername,
+        )
+        this.victoryGacha = {
+          ...this.victoryGacha,
+          status: res.alreadyComplete ? 'complete' : 'revealed',
+          unlockedDiceId: res.unlockedDiceId,
+        }
+        this.broadcast('victory_gacha_update', this.victoryGacha)
+      } catch (err) {
+        console.warn('[MonopolyRoom] Failed to open victory gacha:', err)
+      }
+    })
+
+    if (process.env.NODE_ENV !== 'production') {
+      this.onMessage<{ forceSoloGacha?: boolean }>('dev_simulate_win', (client, payload) => {
+        if (this.status !== 'playing' || !this.gameState || this.gameState.phase === 'game_over') {
+          return
+        }
+        const winnerSeat = this.seats.find((s) => s.sessionId === client.sessionId)
+        if (!winnerSeat) return
+
+        this.stopAllTimers()
+        const nextPlayers = this.gameState.players.map((p) =>
+          p.id === winnerSeat.playerId ? { ...p, bankrupt: false } : { ...p, bankrupt: true },
+        )
+        this.gameState = {
+          ...this.gameState,
+          players: nextPlayers,
+          phase: 'game_over',
+          winnerId: winnerSeat.playerId,
+          pendingPropertyTileId: null,
+          auction: null,
+          pendingTrade: null,
+          pendingAmnesty: null,
+          pendingDebt: null,
+          pendingRent: null,
+          pendingCardAction: null,
+          pendingDrawnCard: null,
+          logs: [`[DEV] ${winnerSeat.name} disimulasikan MENANG!`, ...this.gameState.logs].slice(
+            0,
+            40,
+          ),
+        }
+        this.tradeComposingPlayerId = null
+        this.persistSession('autosave')
+
+        this.broadcast('action_result', {
+          seq: ++this.actionSeq,
+          state: this.gameState,
+          events: [],
+        })
+        this.recordAndBroadcastVictory(Boolean(payload?.forceSoloGacha))
+      })
+
+      this.onMessage<{ diceSkin?: DiceSkinId }>('dev_set_dice_skin', (client, payload) => {
+        if (!this.gameState) return
+        const targetSeat =
+          this.seats.find((s) => s.sessionId === client.sessionId) ??
+          this.seats.find(
+            (s) => s.playerId === this.gameState?.players[this.gameState.currentPlayerIndex]?.id,
+          )
+        if (!targetSeat) return
+        const nextSkin = normalizeDiceSkinId(payload?.diceSkin)
+        targetSeat.diceSkin = nextSkin
+        this.gameState = {
+          ...this.gameState,
+          players: this.gameState.players.map((p) =>
+            p.id === targetSeat.playerId ? { ...p, diceSkin: nextSkin } : p,
+          ),
+        }
+        this.persistSession('autosave')
+        this.broadcast('action_result', {
+          seq: ++this.actionSeq,
+          state: this.gameState,
+          events: [],
+        })
+        this.broadcastSnapshot()
+      })
+    }
 
     this.onMessage<{ seatIndex: number }>('toggle_bot_seat', (client, payload) => {
       if (this.status !== 'waiting' || this.isResumedRoom || client.sessionId !== this.hostSessionId) {
@@ -381,10 +507,14 @@ export class MonopolyRoom extends Room {
       if (seat.isBot) {
         seat.isBot = false
         seat.filled = false
+        seat.accountUsername = null
+        seat.diceSkin = DEFAULT_DICE_SKIN
         seat.name = `Pemain ${seat.seatIndex + 1}`
       } else {
         seat.isBot = true
         seat.filled = true
+        seat.accountUsername = null
+        seat.diceSkin = DEFAULT_DICE_SKIN
         seat.name = `Bot ${BOT_NAMES[seat.seatIndex] ?? seat.seatIndex + 1}`
         seat.color = pickUnusedColor(this.getUsedColors(seat.playerId), seat.color)
       }
@@ -431,6 +561,9 @@ export class MonopolyRoom extends Room {
       this.status = 'playing'
       this.pausedByHost = false
       this.supersededByResumedRoom = false
+      this.matchRecorded = false
+      this.victoryGacha = null
+      this.matchId = `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
       this.saveId = generateSaveId(this.roomId)
       this.saveCreatedAt = Date.now()
       this.registerSaveOwnership(this.saveId)
@@ -631,6 +764,9 @@ export class MonopolyRoom extends Room {
 
       this.status = 'playing'
       this.pausedByHost = false
+      if (!this.matchId) {
+        this.matchId = `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+      }
       this.persistSession('autosave')
       this.broadcastSnapshot()
       this.scheduleNextBotStep(800)
@@ -1033,6 +1169,27 @@ export class MonopolyRoom extends Room {
     } else if (seat.name.startsWith('Bot ')) {
       seat.name = `Pemain ${seat.seatIndex + 1}`
     }
+    const authProfile = options.authToken
+      ? defaultLeaderboardStore.getProfileByToken(options.authToken)
+      : null
+    if (authProfile) {
+      const duplicateAccountSeat = this.seats.find(
+        (s) =>
+          s.seatIndex < this.maxSeats &&
+          s.playerId !== seat.playerId &&
+          s.sessionId !== null &&
+          s.accountUsername?.toLowerCase() === authProfile.username.toLowerCase(),
+      )
+      if (duplicateAccountSeat) {
+        throw new Error(`Akun @${authProfile.username} sudah bergabung di room ini.`)
+      }
+      seat.accountUsername = authProfile.username
+      seat.name = authProfile.username
+      seat.diceSkin = authProfile.equippedDice
+    } else {
+      seat.accountUsername = null
+      seat.diceSkin = normalizeDiceSkinId(options.diceSkin)
+    }
     if (
       typeof options.color === 'string' &&
       /^#[0-9a-fA-F]{6}$/.test(options.color) &&
@@ -1219,6 +1376,7 @@ export class MonopolyRoom extends Room {
     // Other humans are still playing -> hand control to Bot AI so match isn't soft-locked
     if (code === CloseCode.CONSENTED) {
       this.clearSeatResumeKeys(seat.playerId)
+      seat.accountUsername = null
     }
     seat.sessionId = null
     seat.isBot = true
@@ -1272,6 +1430,10 @@ export class MonopolyRoom extends Room {
     }
     this.broadcast('action_result', payload)
 
+    if (result.state.phase === 'game_over') {
+      this.recordAndBroadcastVictory(false)
+    }
+
     // Give clients enough time for dice + hop animations before scheduling next Bot step
     const moveSteps = result.events
       .filter((e) => e.type === 'TOKEN_MOVED')
@@ -1285,6 +1447,60 @@ export class MonopolyRoom extends Room {
     const waitMs =
       result.state.phase === 'awaiting_card_reveal' ? Math.max(baseWait, 2400) : baseWait
     this.scheduleNextBotStep(waitMs)
+  }
+
+  private recordAndBroadcastVictory(allowSoloDevTest: boolean) {
+    if (!this.gameState || this.gameState.phase !== 'game_over' || this.matchRecorded) {
+      return
+    }
+    this.matchRecorded = true
+    const activeSeats = this.seats.slice(0, this.maxSeats).filter((s) => s.filled)
+    const humanUsernames = activeSeats
+      .map((s) => s.accountUsername)
+      .filter((u): u is string => Boolean(u))
+    const winnerSeat = activeSeats.find((s) => s.playerId === this.gameState?.winnerId)
+    const winnerPlayer = this.gameState.players.find((p) => p.id === this.gameState?.winnerId)
+    const winnerAccount =
+      winnerSeat && !winnerSeat.isBot && winnerSeat.accountUsername
+        ? winnerSeat.accountUsername
+        : null
+
+    const matchId =
+      this.matchId ?? `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+    const outcome = defaultLeaderboardStore.recordMultiplayerMatchResult({
+      matchId,
+      roomCode: this.roomId,
+      humanUsernames,
+      winnerUsername: winnerAccount,
+      playerCount: this.gameState.players.length,
+      turnNumber: this.gameState.turnNumber,
+      allowSoloDevTest: allowSoloDevTest && process.env.NODE_ENV !== 'production',
+    })
+
+    if (outcome.recorded && outcome.winnerUsername && winnerAccount) {
+      this.victoryGacha = {
+        matchId,
+        winnerPlayerId: this.gameState.winnerId ?? '',
+        winnerUsername: outcome.winnerUsername,
+        eligible: true,
+        status: outcome.eligibleForGacha ? 'ready' : 'complete',
+        unlockedDiceId: null,
+      }
+    } else {
+      this.victoryGacha = {
+        matchId,
+        winnerPlayerId: this.gameState.winnerId ?? '',
+        winnerUsername: winnerAccount ?? winnerPlayer?.name ?? 'Pemenang',
+        eligible: false,
+        status: 'complete',
+        unlockedDiceId: null,
+        reason:
+          outcome.humanCount < 2
+            ? 'Leaderboard & Gacha hanya dihitung jika minimal ada 2 pemain manusia.'
+            : 'Hanya pemenang manusia yang membuka gacha dadu.',
+      }
+    }
+    this.broadcast('victory_gacha_update', this.victoryGacha)
   }
 
   private scheduleNextBotStep(delayMs: number) {
@@ -1351,6 +1567,7 @@ export class MonopolyRoom extends Room {
         connected: c.connected,
       })),
       tradeComposingPlayerId: this.tradeComposingPlayerId,
+      victoryGacha: this.victoryGacha,
     }
   }
 

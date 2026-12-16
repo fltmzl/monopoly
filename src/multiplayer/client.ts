@@ -1,6 +1,10 @@
 import { Client, type Room } from '@colyseus/sdk'
+import type { DiceSkinId } from '../engine'
 import type {
   ClientJoinOptions,
+  GachaRollResponse,
+  LeaderboardEntry,
+  PlayerAccountProfile,
   SavedSessionPayload,
   SavedSessionSummary,
 } from './protocol'
@@ -8,8 +12,45 @@ import type {
 const RECONNECT_STORAGE_KEY = 'polyville_reconnect_v1'
 const HANDOFF_RETURN_STORAGE_KEY = 'polyville_handed_off_v1'
 const IDENTITY_STORAGE_KEY = 'polyville_identity_key_v1'
+const ACCOUNT_SESSION_STORAGE_KEY = 'polyville_account_session_v1'
 const RECONNECT_MAX_AGE_MS = 60 * 60 * 1000 // 60 minutes
 const HANDOFF_RETURN_MAX_AGE_MS = 6 * 60 * 60 * 1000 // 6 hours
+
+export interface StoredAccountSession {
+  username: string
+  authToken: string
+}
+
+export function getStoredAccountSession(): StoredAccountSession | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(ACCOUNT_SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredAccountSession>
+    if (!parsed?.username || !parsed?.authToken) return null
+    return { username: parsed.username, authToken: parsed.authToken }
+  } catch {
+    return null
+  }
+}
+
+export function saveStoredAccountSession(session: StoredAccountSession) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(ACCOUNT_SESSION_STORAGE_KEY, JSON.stringify(session))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearStoredAccountSession() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(ACCOUNT_SESSION_STORAGE_KEY)
+  } catch {
+    // Ignore
+  }
+}
 
 export interface HandedOffReturnInfo {
   roomId: string
@@ -99,6 +140,128 @@ export async function deleteSavedSession(saveId: string): Promise<void> {
   if (!res.ok) {
     throw new Error('Gagal menghapus sesi tersimpan.')
   }
+}
+
+async function readApiJson<T>(res: Response): Promise<Partial<T> & { error?: string }> {
+  const text = await res.text()
+  if (!text) return {}
+  try {
+    return JSON.parse(text) as Partial<T> & { error?: string }
+  } catch {
+    return {
+      error:
+        res.status === 404
+          ? 'Endpoint server belum aktif (404). Restart server (npm run server / npm run dev:all).'
+          : `Respons server tidak valid (${res.status}).`,
+    } as Partial<T> & { error?: string }
+  }
+}
+
+export async function registerAccountApi(username: string): Promise<{
+  profile: PlayerAccountProfile
+  authToken: string
+}> {
+  const res = await fetch(`${getServerHttpUrl()}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username }),
+  })
+  const data = await readApiJson<{
+    profile: PlayerAccountProfile
+    authToken: string
+  }>(res)
+  if (!res.ok || !data.profile || !data.authToken) {
+    throw new Error(data.error ?? 'Gagal mendaftarkan username.')
+  }
+  saveStoredAccountSession({ username: data.profile.username, authToken: data.authToken })
+  return { profile: data.profile, authToken: data.authToken }
+}
+
+export async function loginAccountApi(username: string): Promise<{
+  profile: PlayerAccountProfile
+  authToken: string
+}> {
+  const res = await fetch(`${getServerHttpUrl()}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username }),
+  })
+  const data = await readApiJson<{
+    profile: PlayerAccountProfile
+    authToken: string
+  }>(res)
+  if (!res.ok || !data.profile || !data.authToken) {
+    throw new Error(data.error ?? 'Gagal login username.')
+  }
+  saveStoredAccountSession({ username: data.profile.username, authToken: data.authToken })
+  return { profile: data.profile, authToken: data.authToken }
+}
+
+export async function fetchSessionAccountApi(
+  authToken: string,
+): Promise<PlayerAccountProfile | null> {
+  const res = await fetch(`${getServerHttpUrl()}/auth/session`, {
+    headers: { Authorization: `Bearer ${authToken}` },
+  })
+  if (!res.ok) return null
+  const data = await readApiJson<{ profile: PlayerAccountProfile }>(res)
+  return data.profile ?? null
+}
+
+export async function logoutAccountApi(authToken: string): Promise<void> {
+  try {
+    await fetch(`${getServerHttpUrl()}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+  } finally {
+    clearStoredAccountSession()
+  }
+}
+
+export async function fetchLeaderboardApi(limit = 50): Promise<LeaderboardEntry[]> {
+  const res = await fetch(`${getServerHttpUrl()}/leaderboard?limit=${limit}`)
+  if (!res.ok) throw new Error('Gagal memuat leaderboard.')
+  const data = await readApiJson<{ leaderboard: LeaderboardEntry[] }>(res)
+  return Array.isArray(data.leaderboard) ? data.leaderboard : []
+}
+
+export async function equipDiceSkinApi(
+  authToken: string,
+  diceId: DiceSkinId,
+): Promise<PlayerAccountProfile> {
+  const res = await fetch(`${getServerHttpUrl()}/profile/equip-dice`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({ diceId }),
+  })
+  const data = await readApiJson<{ profile: PlayerAccountProfile }>(res)
+  if (!res.ok || !data.profile) {
+    throw new Error(data.error ?? 'Gagal mengganti dadu aktif.')
+  }
+  return data.profile
+}
+
+export async function rollDiceGachaApi(
+  authToken: string,
+  matchId?: string,
+): Promise<GachaRollResponse> {
+  const res = await fetch(`${getServerHttpUrl()}/gacha/roll`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify(matchId ? { matchId } : {}),
+  })
+  const data = await readApiJson<GachaRollResponse>(res)
+  if (!res.ok || !data.profile) {
+    throw new Error(data.error ?? 'Gagal membuka gacha dadu.')
+  }
+  return data as GachaRollResponse
 }
 
 let cachedClient: Client | null = null
@@ -213,7 +376,8 @@ export async function createOnlineRoom(options: ClientJoinOptions): Promise<{
 }> {
   const client = getColyseusClient()
   const resumeKey = options.resumeKey ?? getOrCreatePersistentResumeKey()
-  const room = await client.create('monopoly', { ...options, resumeKey })
+  const authToken = options.authToken ?? getStoredAccountSession()?.authToken
+  const room = await client.create('monopoly', { ...options, resumeKey, authToken })
   saveReconnectInfo(room, options.name ?? 'Host', resumeKey)
   return { room, resumeKey }
 }
@@ -228,7 +392,8 @@ export async function joinOnlineRoom(
   const client = getColyseusClient()
   const cleanCode = roomCode.trim().toUpperCase()
   const resumeKey = options.resumeKey ?? getOrCreatePersistentResumeKey()
-  const room = await client.joinById(cleanCode, { ...options, resumeKey })
+  const authToken = options.authToken ?? getStoredAccountSession()?.authToken
+  const room = await client.joinById(cleanCode, { ...options, resumeKey, authToken })
   saveReconnectInfo(room, options.name ?? 'Pemain', resumeKey)
   return { room, resumeKey }
 }
@@ -251,9 +416,11 @@ export async function reconnectOnlineRoom(info: SavedReconnectInfo | string): Pr
   } catch (reconnectErr) {
     // Fallback: reclaim seat directly by roomId + resumeKey if Colyseus token expired/consumed
     if (saved?.roomId && saved?.resumeKey) {
+      const authToken = getStoredAccountSession()?.authToken
       const room = await client.joinById(saved.roomId, {
         name: playerName,
         resumeKey: saved.resumeKey,
+        authToken,
       })
       saveReconnectInfo(room, playerName, saved.resumeKey)
       return { room, playerName, resumeKey: saved.resumeKey }

@@ -5,6 +5,10 @@ import { Server } from 'colyseus'
 import { WebSocketTransport } from '@colyseus/ws-transport'
 import { MonopolyRoom } from './MonopolyRoom'
 import {
+  AccountStoreError,
+  defaultLeaderboardStore,
+} from './leaderboardStore'
+import {
   defaultSaveStore,
   generateSaveId,
   normalizeSavedSessionPayload,
@@ -35,6 +39,18 @@ function loadEnvFiles() {
       }
     }
   }
+}
+
+function extractBearerToken(req: IncomingMessage): string {
+  const authHeader = req.headers?.authorization
+  if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim()
+  }
+  const xToken = req.headers?.['x-auth-token']
+  if (typeof xToken === 'string' && xToken.trim()) {
+    return xToken.trim()
+  }
+  return ''
 }
 
 function parsePort(raw: string | undefined, fallback: number): number {
@@ -81,7 +97,7 @@ const gameServer = new Server({
     app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
       res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Auth-Token')
       if (req.method === 'OPTIONS') {
         res.statusCode = 204
         res.end()
@@ -96,6 +112,135 @@ const gameServer = new Server({
     app.get('/', (_req: unknown, res: { send: (body: string) => void }) => {
       res.send('Polyville 3D Colyseus Multiplayer Server')
     })
+
+    app.post(
+      '/auth/register',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void } },
+      ) => {
+        try {
+          const body = (await readJsonBody(req)) as { username?: string }
+          const created = defaultLeaderboardStore.registerUsername(body?.username)
+          res.status(201).json(created)
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal mendaftarkan akun.',
+          })
+        }
+      },
+    )
+
+    app.post(
+      '/auth/login',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        try {
+          const body = (await readJsonBody(req)) as { username?: string }
+          const session = defaultLeaderboardStore.loginWithUsername(body?.username)
+          res.json(session)
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal login akun.',
+          })
+        }
+      },
+    )
+
+    app.get(
+      '/auth/session',
+      (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        const token = extractBearerToken(req)
+        const profile = defaultLeaderboardStore.getProfileByToken(token)
+        if (!profile) {
+          res.status(401).json({ error: 'Sesi login tidak valid atau kedaluwarsa.' })
+          return
+        }
+        res.json({ profile })
+      },
+    )
+
+    app.post(
+      '/auth/logout',
+      (req: IncomingMessage, res: { json: (body: unknown) => void }) => {
+        const token = extractBearerToken(req)
+        defaultLeaderboardStore.logoutToken(token)
+        res.json({ ok: true })
+      },
+    )
+
+    app.get(
+      '/leaderboard',
+      (
+        req: { query?: { limit?: string } },
+        res: { json: (body: unknown) => void },
+      ) => {
+        const limit = Number(req.query?.limit)
+        const entries = defaultLeaderboardStore.getLeaderboard(
+          Number.isFinite(limit) && limit > 0 ? limit : 50,
+        )
+        res.json({ leaderboard: entries })
+      },
+    )
+
+    app.post(
+      '/profile/equip-dice',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { diceId?: string }
+          const profile = defaultLeaderboardStore.equipDiceSkin(token, body?.diceId)
+          res.json({ profile })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal memasang dadu.',
+          })
+        }
+      },
+    )
+
+    app.post(
+      '/gacha/roll',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { matchId?: string }
+          const result = defaultLeaderboardStore.rollDiceGacha(token, body?.matchId)
+          res.json(result)
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal membuka gacha dadu.',
+          })
+        }
+      },
+    )
 
     app.get('/saves', (_req: unknown, res: { json: (body: unknown) => void }) => {
       const saves = defaultSaveStore.listSaves().map((save) => {

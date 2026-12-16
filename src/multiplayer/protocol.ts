@@ -1,5 +1,6 @@
 import {
   PLAYER_COLORS,
+  type DiceSkinId,
   type GameConfig,
   type GameEvent,
   type GameState,
@@ -7,11 +8,53 @@ import {
   type TokenShape,
 } from '../engine'
 
+export interface PlayerAccountProfile {
+  username: string
+  equippedDice: DiceSkinId
+  unlockedDice: DiceSkinId[]
+  totalWins: number
+  totalMatches: number
+  gachaDrawsUsed: number
+  availableGachaTickets: number
+  lastColor: string | null
+  lastToken: TokenShape | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface LeaderboardEntry {
+  rank: number
+  username: string
+  totalWins: number
+  totalMatches: number
+  equippedDice: DiceSkinId
+  unlockedCount: number
+  lastWinAt: number | null
+}
+
+export interface GachaRollResponse {
+  alreadyComplete: boolean
+  unlockedDiceId: DiceSkinId | null
+  profile: PlayerAccountProfile
+}
+
+export interface VictoryGachaState {
+  matchId: string
+  winnerPlayerId: string
+  winnerUsername: string
+  eligible: boolean
+  status: 'ready' | 'revealed' | 'complete'
+  unlockedDiceId: DiceSkinId | null
+  reason?: string
+}
+
 export interface RoomSeat {
   seatIndex: number
   playerId: string
   sessionId: string | null
   name: string
+  accountUsername?: string | null
+  diceSkin?: DiceSkinId
   isBot: boolean
   color: string
   token: TokenShape
@@ -97,6 +140,7 @@ export interface RoomSnapshot {
   savedSeatBindings: PublicSavedSeatBinding[]
   pendingClaimants: PendingClaimant[]
   tradeComposingPlayerId: string | null
+  victoryGacha: VictoryGachaState | null
 }
 
 export interface RoomWelcomePayload {
@@ -133,8 +177,10 @@ export interface RoomHandedOffPayload {
 
 export interface ClientJoinOptions {
   name?: string
+  authToken?: string
   color?: string
   token?: TokenShape
+  diceSkin?: DiceSkinId
   maxPlayers?: number
   fillWithBots?: boolean
   config?: Partial<GameConfig>
@@ -164,5 +210,6 @@ export function seatsToPlayerSetups(seats: RoomSeat[]): PlayerSetupConfig[] {
       isBot: s.isBot,
       color: s.color,
       token: s.token,
+      diceSkin: s.diceSkin,
     }))
 }

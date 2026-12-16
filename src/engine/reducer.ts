@@ -16,6 +16,7 @@ import {
   pickUnusedColor,
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
+import { normalizeDiceSkinId } from './diceCatalog'
 import {
   ACTIVE_SKILLS,
   PASSIVE_SKILLS,
@@ -694,6 +695,7 @@ export function createInitialGameState(
       isBot: s.isBot,
       color: uniqueColor,
       token: s.token,
+      diceSkin: normalizeDiceSkinId(s.diceSkin),
       cash: config.startingCash,
       position: 0,
       laps: 0,
@@ -867,6 +869,7 @@ export function normalizeGameState(
           : []
         return {
           ...p,
+          diceSkin: normalizeDiceSkinId(p.diceSkin),
           cash: typeof p.cash === 'number' && Number.isFinite(p.cash) ? p.cash : config.startingCash,
           position:
             typeof p.position === 'number' && Number.isInteger(p.position)

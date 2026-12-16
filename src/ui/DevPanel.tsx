@@ -6,26 +6,31 @@ import {
   Coins,
   Dices,
   Flame,
+  Gift,
   Home,
   Lock,
   Navigation,
   Repeat,
   Sparkles,
+  Trophy,
   Wallet,
   X,
 } from 'lucide-react'
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  DEFAULT_DICE_SKIN,
+  DICE_SKINS,
   JAIL_TILE_ID,
   formatRentMultiplier,
+  getDiceSkinMeta,
   getRentPhaseFromTurn,
   getRentPhaseMultiplier,
   getRentPhaseStartTurn,
 } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
-import { GameButton, GamePanel, GamePillButton } from './components'
+import { DiceMiniSwatch, GameButton, GamePanel, GamePillButton } from './components'
 
 const PROPERTY_TILES = BOARD_TILES.filter((t) => t.type === 'property')
 
@@ -60,6 +65,7 @@ export function DevPanel() {
   const [turnInput, setTurnInput] = useState('10')
 
   const game = useGameStore((s) => s.game)
+  const playMode = useGameStore((s) => s.playMode)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const devSetCash = useGameStore((s) => s.devSetCash)
@@ -71,6 +77,9 @@ export function DevPanel() {
   const devSetGroupLevel = useGameStore((s) => s.devSetGroupLevel)
   const devSimulateDebt = useGameStore((s) => s.devSimulateDebt)
   const devSetTurnNumber = useGameStore((s) => s.devSetTurnNumber)
+  const devSimulateWin = useGameStore((s) => s.devSimulateWin)
+  const devSetDiceSkin = useGameStore((s) => s.devSetDiceSkin)
+  const localPlayerId = useGameStore((s) => s.localPlayerId)
 
   const rentPhase = game.rentPhase ?? getRentPhaseFromTurn(game.turnNumber)
   const rentPhaseMultLabel = formatRentMultiplier(getRentPhaseMultiplier(rentPhase))
@@ -81,6 +90,15 @@ export function DevPanel() {
   const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
 
   const currentPlayer = game.players[game.currentPlayerIndex]
+  const diceTargetPlayer =
+    (playMode === 'online' && localPlayerId
+      ? game.players.find((p) => p.id === localPlayerId)
+      : currentPlayer) ?? currentPlayer
+  const activeDiceSkin = diceTargetPlayer?.diceSkin ?? DEFAULT_DICE_SKIN
+  const activeDiceIdx = Math.max(
+    0,
+    DICE_SKINS.findIndex((s) => s.id === activeDiceSkin),
+  )
   const canRollNow =
     !isAnimating &&
     game.phase === 'awaiting_roll' &&
@@ -126,6 +144,8 @@ export function DevPanel() {
                 </button>
               </div>
 
+              {playMode === 'local' && (
+                <>
               {/* 0. Turn & Rent Phase Simulator */}
               <div className="space-y-2 rounded-xl border border-amber-300/25 bg-slate-950/65 p-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -549,6 +569,131 @@ export function DevPanel() {
                     Trade / Bangkrut ($320)
                   </GameButton>
                 </div>
+              </div>
+                </>
+              )}
+
+              {/* 8. 11 Dice Skin Tester (Local & Online Dev) */}
+              <div className="space-y-2 rounded-xl border border-sky-400/35 bg-slate-950/65 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-extrabold text-sky-200 uppercase">
+                    <Dices className="h-3.5 w-3.5 text-amber-300" />
+                    Test 11 Model Dadu
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prev = DICE_SKINS[(activeDiceIdx - 1 + DICE_SKINS.length) % DICE_SKINS.length]
+                        devSetDiceSkin(prev.id, diceTargetPlayer?.id)
+                      }}
+                      className="cursor-pointer rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = DICE_SKINS[(activeDiceIdx + 1) % DICE_SKINS.length]
+                        devSetDiceSkin(next.id, diceTargetPlayer?.id)
+                      }}
+                      className="cursor-pointer rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/80 px-2 py-1">
+                  <DiceMiniSwatch skinId={activeDiceSkin} className="h-6 w-6" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[11px] font-extrabold text-white">
+                      {getDiceSkinMeta(activeDiceSkin).name}
+                    </div>
+                    <div className="text-[9px] font-bold text-slate-400">
+                      Pemilik: {diceTargetPlayer?.name ?? '-'} ({activeDiceIdx + 1}/{DICE_SKINS.length})
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1">
+                  {DICE_SKINS.map((skin) => {
+                    const isActive = skin.id === activeDiceSkin
+                    return (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        onClick={() => devSetDiceSkin(skin.id, diceTargetPlayer?.id)}
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                          isActive
+                            ? 'border-amber-300 bg-amber-500/20 text-amber-200'
+                            : 'border-white/10 bg-slate-900/75 text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <DiceMiniSwatch skinId={skin.id} className="h-4 w-4 rounded-md" />
+                        <span className="truncate text-[10px] font-bold">{skin.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* 9. Instant Victory & Gacha Tester */}
+              <div className="space-y-2 rounded-xl border border-amber-300/45 bg-amber-950/35 p-2.5">
+                <div className="flex items-center justify-between font-extrabold text-amber-200 uppercase">
+                  <span className="flex items-center gap-1">
+                    <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                    Simulasi Menang &amp; Gacha
+                  </span>
+                </div>
+                {playMode === 'online' ? (
+                  <>
+                    <p className="text-[10px] leading-snug text-amber-100/80">
+                      Menangkan room online sekarang untuk menguji Victory Modal, Gacha Dadu, &amp;
+                      Leaderboard.
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      <GameButton
+                        variant="gold"
+                        size="sm"
+                        disabled={isAnimating || game.phase === 'game_over'}
+                        onClick={() => {
+                          devSimulateWin({ forceSoloGacha: true })
+                          setOpen(false)
+                        }}
+                      >
+                        <Gift className="h-3.5 w-3.5" />
+                        Menang + Tes Gacha (1/2+ Tab)
+                      </GameButton>
+                      <GameButton
+                        variant="blue"
+                        size="sm"
+                        disabled={isAnimating || game.phase === 'game_over'}
+                        onClick={() => {
+                          devSimulateWin({ forceSoloGacha: false })
+                          setOpen(false)
+                        }}
+                      >
+                        <Trophy className="h-3.5 w-3.5" />
+                        Menang Sesuai Aturan (Wajib 2 Manusia)
+                      </GameButton>
+                    </div>
+                  </>
+                ) : (
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    className="w-full"
+                    disabled={isAnimating || game.phase === 'game_over'}
+                    onClick={() => {
+                      devSimulateWin()
+                      setOpen(false)
+                    }}
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    Simulasi Menang (Victory Modal)
+                  </GameButton>
+                )}
               </div>
             </GamePanel>
           </motion.div>

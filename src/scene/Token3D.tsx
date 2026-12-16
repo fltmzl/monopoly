@@ -6,7 +6,7 @@ import { BOARD_SIZE, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { getTokenWorldTarget } from './boardLayout'
 
-interface TokenMotionState {
+export interface TokenMotionState {
   dx: number
   dz: number
   dist: number
@@ -3166,7 +3166,7 @@ function CapingTokenModel({
   )
 }
 
-function TokenModel({
+export function TokenModel({
   shape,
   color,
   motionRef,
