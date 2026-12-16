@@ -223,6 +223,8 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipColorPrimary: '#ffffff',
     pipColorHighlight: '#f0f9ff',
     previewGradient: 'linear-gradient(135deg, #0ea5e9 0%, #bae6fd 100%)',
+    faceTextureBasePath: '/dice-skins/soda-cat',
+    faceTextureExt: 'png',
   },
   {
     id: 'sakura',
@@ -242,6 +244,8 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipColorPrimary: '#f472b6',
     pipColorHighlight: '#ec4899',
     previewGradient: 'linear-gradient(135deg, #fff1f2 0%, #f9a8d4 100%)',
+    faceTextureBasePath: '/dice-skins/sakura',
+    faceTextureExt: 'png',
   },
   {
     id: 'dragon',
@@ -290,6 +294,8 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissive: '#bae6fd',
     pipEmissiveIntensity: 0.75,
     previewGradient: 'linear-gradient(135deg, #3b82f6 0%, #bae6fd 55%, #ffffff 100%)',
+    faceTextureBasePath: '/dice-skins/crystal',
+    faceTextureExt: 'png',
   },
   {
     id: 'card',
@@ -311,6 +317,8 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissive: '#b91c1c',
     pipEmissiveIntensity: 0.3,
     previewGradient: 'linear-gradient(135deg, #111827 0%, #991b1b 52%, #eab308 100%)',
+    faceTextureBasePath: '/dice-skins/card',
+    faceTextureExt: 'png',
   },
 ] as const
 

@@ -108,6 +108,309 @@ const diceMaterialsCache = new Map<string, THREE.MeshPhysicalMaterial[]>()
 // Three.js BoxGeometry material groups: [+X, -X, +Y, -Y, +Z, -Z] -> dice values [3, 4, 1, 6, 2, 5]
 const BOX_GROUP_FACE_VALUES = [3, 4, 1, 6, 2, 5] as const
 
+interface DetectedOrb {
+  u: number
+  vImg: number
+  radius: number
+}
+
+const conquerorFaceOrbsCache = new Map<number, DetectedOrb[]>()
+const sodaCatFaceOrbsCache = new Map<number, DetectedOrb[]>()
+const diceOrbListeners = new Set<() => void>()
+
+const SHARED_CONQUEROR_DOME_GEO = (() => {
+  const geo = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)
+  geo.rotateX(Math.PI / 2)
+  return geo
+})()
+
+const SHARED_CONQUEROR_GLASS_MAT = new THREE.MeshPhysicalMaterial({
+  color: '#fb923c',
+  emissive: '#f97316',
+  emissiveIntensity: 0.65,
+  roughness: 0.06,
+  metalness: 0.06,
+  clearcoat: 1,
+  clearcoatRoughness: 0.04,
+  transparent: true,
+  opacity: 0.82,
+})
+
+const SHARED_CONQUEROR_CORE_MAT = new THREE.MeshStandardMaterial({
+  color: '#fef08a',
+  emissive: '#fb923c',
+  emissiveIntensity: 1.25,
+  roughness: 0.22,
+})
+
+const SHARED_SODA_GLASS_MAT = new THREE.MeshPhysicalMaterial({
+  color: '#bae6fd',
+  emissive: '#7dd3fc',
+  emissiveIntensity: 0.28,
+  roughness: 0.04,
+  metalness: 0.06,
+  clearcoat: 1,
+  clearcoatRoughness: 0.02,
+  transparent: true,
+  opacity: 0.62,
+})
+
+const SHARED_SODA_CORE_MAT = new THREE.MeshPhysicalMaterial({
+  color: '#ffffff',
+  emissive: '#e0f2fe',
+  emissiveIntensity: 0.36,
+  roughness: 0.08,
+  clearcoat: 0.9,
+})
+
+/**
+ * Shared connected-component BFS detector returning normalized circular pip (u, vImg, radius) centers.
+ */
+function detectCircularPipsFromImage(
+  image: CanvasImageSource,
+  pixelMatches: (r: number, g: number, b: number) => boolean,
+  options?: { minArea?: number; radiusScale?: number },
+): { orbs: DetectedOrb[]; data: Uint8ClampedArray; size: number } {
+  const N = 128
+  const margin = 20
+  const minArea = options?.minArea ?? 65
+  const radiusScale = options?.radiusScale ?? 0.9
+
+  const srcCanvas = document.createElement('canvas')
+  srcCanvas.width = N
+  srcCanvas.height = N
+  const sCtx = srcCanvas.getContext('2d')!
+  sCtx.drawImage(image, 0, 0, N, N)
+  const { data } = sCtx.getImageData(0, 0, N, N)
+
+  const mask = new Uint8Array(N * N)
+  for (let y = margin; y <= N - 1 - margin; y += 1) {
+    for (let x = margin; x <= N - 1 - margin; x += 1) {
+      const i = y * N + x
+      if (pixelMatches(data[i * 4] / 255, data[i * 4 + 1] / 255, data[i * 4 + 2] / 255)) {
+        mask[i] = 1
+      }
+    }
+  }
+
+  const visited = new Uint8Array(N * N)
+  const queue = new Int32Array(N * N)
+  const orbs: DetectedOrb[] = []
+
+  for (let y = margin; y <= N - 1 - margin; y += 1) {
+    for (let x = margin; x <= N - 1 - margin; x += 1) {
+      const start = y * N + x
+      if (!mask[start] || visited[start]) continue
+
+      let head = 0
+      let tail = 0
+      queue[tail++] = start
+      visited[start] = 1
+
+      let minX = x
+      let maxX = x
+      let minY = y
+      let maxY = y
+      let sumX = 0
+      let sumY = 0
+      let area = 0
+
+      while (head < tail) {
+        const idx = queue[head++]
+        const cx = idx % N
+        const cy = (idx - cx) / N
+        sumX += cx
+        sumY += cy
+        area += 1
+        if (cx < minX) minX = cx
+        if (cx > maxX) maxX = cx
+        if (cy < minY) minY = cy
+        if (cy > maxY) maxY = cy
+
+        if (cx > margin - 1 && mask[idx - 1] && !visited[idx - 1]) {
+          visited[idx - 1] = 1
+          queue[tail++] = idx - 1
+        }
+        if (cx < N - margin && mask[idx + 1] && !visited[idx + 1]) {
+          visited[idx + 1] = 1
+          queue[tail++] = idx + 1
+        }
+        if (cy > margin - 1 && mask[idx - N] && !visited[idx - N]) {
+          visited[idx - N] = 1
+          queue[tail++] = idx - N
+        }
+        if (cy < N - margin && mask[idx + N] && !visited[idx + N]) {
+          visited[idx + N] = 1
+          queue[tail++] = idx + N
+        }
+      }
+
+      const w = maxX - minX + 1
+      const h = maxY - minY + 1
+      const aspect = Math.max(w, h) / Math.max(1, Math.min(w, h))
+      const fillRatio = area / Math.max(1, w * h)
+      if (area >= minArea && aspect < 1.65 && fillRatio > 0.48) {
+        orbs.push({
+          u: sumX / area / (N - 1),
+          vImg: sumY / area / (N - 1),
+          radius: ((w + h) * 0.25 / (N - 1)) * radiusScale,
+        })
+      }
+    }
+  }
+
+  return { orbs, data, size: N }
+}
+
+/**
+ * Generates seamless bump + PBR roughness maps AND auto-detects exact (u, v, radius)
+ * of each glowing molten orb inside the Conqueror face PNG.
+ */
+function analyzeConquerorFaceTexture(image: CanvasImageSource): {
+  bumpTex: THREE.CanvasTexture
+  roughTex: THREE.CanvasTexture
+  orbs: DetectedOrb[]
+} {
+  const { orbs, data, size: N } = detectCircularPipsFromImage(
+    image,
+    (r, g, b) => r > 0.72 && g > 0.28 && r - b > 0.44,
+    { minArea: 65, radiusScale: 0.9 },
+  )
+
+  const bumpCanvas = document.createElement('canvas')
+  bumpCanvas.width = N
+  bumpCanvas.height = N
+  const bCtx = bumpCanvas.getContext('2d')!
+  const bumpImg = bCtx.createImageData(N, N)
+
+  const roughCanvas = document.createElement('canvas')
+  roughCanvas.width = N
+  roughCanvas.height = N
+  const rCtx = roughCanvas.getContext('2d')!
+  const roughImg = rCtx.createImageData(N, N)
+
+  for (let i = 0; i < N * N; i += 1) {
+    const p = i * 4
+    const r = data[p] / 255
+    const g = data[p + 1] / 255
+    const b = data[p + 2] / 255
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    let h = 0.35
+    let rough = 0.62
+    if (lum < 0.16) {
+      h = 0.08 + lum * 1.1
+      rough = 0.78
+    } else if (lum > 0.36) {
+      h = 0.45 + (lum - 0.36) * 0.55
+      rough = 0.24
+    } else {
+      h = 0.28 + lum * 0.25
+      rough = 0.58
+    }
+
+    const bumpByte = Math.round(THREE.MathUtils.clamp(h, 0, 1) * 255)
+    bumpImg.data[p] = bumpByte
+    bumpImg.data[p + 1] = bumpByte
+    bumpImg.data[p + 2] = bumpByte
+    bumpImg.data[p + 3] = 255
+
+    const rb = Math.round(THREE.MathUtils.clamp(rough, 0.08, 0.9) * 255)
+    roughImg.data[p] = rb
+    roughImg.data[p + 1] = rb
+    roughImg.data[p + 2] = rb
+    roughImg.data[p + 3] = 255
+  }
+
+  bCtx.putImageData(bumpImg, 0, 0)
+  rCtx.putImageData(roughImg, 0, 0)
+
+  const bumpTex = new THREE.CanvasTexture(bumpCanvas)
+  const roughTex = new THREE.CanvasTexture(roughCanvas)
+  bumpTex.wrapS = THREE.ClampToEdgeWrapping
+  bumpTex.wrapT = THREE.ClampToEdgeWrapping
+  roughTex.wrapS = THREE.ClampToEdgeWrapping
+  roughTex.wrapT = THREE.ClampToEdgeWrapping
+  return { bumpTex, roughTex, orbs }
+}
+
+function faceUvToLocalPose(
+  groupIdx: number,
+  u: number,
+  vImg: number,
+): { pos: [number, number, number]; rot: [number, number, number] } {
+  const s = 0.495
+  switch (groupIdx) {
+    case 0: // +X
+      return { pos: [s, 0.5 - vImg, 0.5 - u], rot: [0, Math.PI / 2, 0] }
+    case 1: // -X
+      return { pos: [-s, 0.5 - vImg, -0.5 + u], rot: [0, -Math.PI / 2, 0] }
+    case 2: // +Y
+      return { pos: [-0.5 + u, s, -0.5 + vImg], rot: [-Math.PI / 2, 0, 0] }
+    case 3: // -Y
+      return { pos: [-0.5 + u, -s, 0.5 - vImg], rot: [Math.PI / 2, 0, 0] }
+    case 4: // +Z
+      return { pos: [-0.5 + u, 0.5 - vImg, s], rot: [0, 0, 0] }
+    default: // -Z
+      return { pos: [0.5 - u, 0.5 - vImg, -s], rot: [0, Math.PI, 0] }
+  }
+}
+
+function TexturedOrbDomes({
+  size,
+  cache,
+  coreMat,
+  glassMat,
+  coreDepth = 0.44,
+  glassDepth = 0.65,
+}: {
+  size: number
+  cache: Map<number, DetectedOrb[]>
+  coreMat: THREE.Material
+  glassMat: THREE.Material
+  coreDepth?: number
+  glassDepth?: number
+}) {
+  const [, setTick] = useState(0)
+
+  useEffect(() => {
+    if (cache.size >= 5) return
+    const notify = () => setTick((t) => t + 1)
+    diceOrbListeners.add(notify)
+    return () => {
+      diceOrbListeners.delete(notify)
+    }
+  }, [cache])
+
+  return (
+    <group scale={[size, size, size]}>
+      {BOX_GROUP_FACE_VALUES.map((faceVal, groupIdx) => {
+        const orbs = cache.get(faceVal)
+        if (!orbs || orbs.length === 0) return null
+        return orbs.map((orb, oIdx) => {
+          const { pos, rot } = faceUvToLocalPose(groupIdx, orb.u, orb.vImg)
+          return (
+            <group key={`orb-${faceVal}-${oIdx}`} position={pos} rotation={rot}>
+              <mesh
+                geometry={SHARED_CONQUEROR_DOME_GEO}
+                material={coreMat}
+                scale={[orb.radius * 0.72, orb.radius * 0.72, orb.radius * coreDepth]}
+                dispose={null}
+              />
+              <mesh
+                geometry={SHARED_CONQUEROR_DOME_GEO}
+                material={glassMat}
+                scale={[orb.radius, orb.radius, orb.radius * glassDepth]}
+                dispose={null}
+              />
+            </group>
+          )
+        })
+      })}
+    </group>
+  )
+}
+
 function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalMaterial[] | null {
   if (!skin.faceTextureBasePath) return null
   const ext = skin.faceTextureExt ?? 'png'
@@ -120,68 +423,124 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
   const isFuture = skin.id === 'future'
   const isFirstPlace = skin.id === 'first_place'
   const isConqueror = skin.id === 'conqueror'
+  const isSodaCat = skin.id === 'soda_cat'
+  const isSakura = skin.id === 'sakura'
+  const isCrystal = skin.id === 'crystal'
+  const isCard = skin.id === 'card'
   const mats = BOX_GROUP_FACE_VALUES.map((faceVal) => {
-    const tex = diceTextureLoader.load(`${skin.faceTextureBasePath}/face-${faceVal}.${ext}`)
-    tex.colorSpace = THREE.SRGBColorSpace
-    tex.anisotropy = 4
-    tex.wrapS = THREE.ClampToEdgeWrapping
-    tex.wrapT = THREE.ClampToEdgeWrapping
-    return new THREE.MeshPhysicalMaterial({
+    const mat = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      map: tex,
-      roughness: isPoring
-        ? 0.08
-        : isDragon
-          ? 0.28
-          : isFuture
-            ? 0.22
-            : isFirstPlace
-              ? 0.16
-              : isConqueror
-                ? 0.34
-                : Math.max(0.12, skin.roughness),
+      roughness:
+        isPoring || isSodaCat
+          ? 0.06
+          : isCrystal
+            ? 0.05
+            : isSakura
+              ? 0.1
+              : isCard || isFirstPlace
+                ? 0.16
+                : isDragon
+                  ? 0.28
+                  : isFuture
+                    ? 0.22
+                    : isConqueror
+                      ? 0.38
+                      : Math.max(0.12, skin.roughness),
       metalness: isDragon
         ? 0.32
         : isFuture
           ? 0.36
-          : isFirstPlace
+          : isFirstPlace || isCard
             ? 0.34
             : isConqueror
-              ? 0.45
-              : Math.min(0.25, skin.metalness),
-      clearcoat: isDragon
-        ? 0.55
-        : isFuture
-          ? 0.85
-          : isFirstPlace
-            ? 0.92
-            : isConqueror
-              ? 0.35
-              : skin.clearcoat,
-      clearcoatRoughness: isPoring ? 0.05 : isDragon || isConqueror ? 0.22 : isFuture ? 0.1 : 0.08,
+              ? 0.48
+              : isCrystal
+                ? 0.2
+                : Math.min(0.25, skin.metalness),
+      clearcoat:
+        isSodaCat || isSakura || isCrystal
+          ? 0.98
+          : isDragon
+            ? 0.55
+            : isFuture
+              ? 0.85
+              : isFirstPlace || isCard
+                ? 0.94
+                : isConqueror
+                  ? 0.45
+                  : skin.clearcoat,
+      clearcoatRoughness:
+        isPoring || isSodaCat || isSakura || isCrystal
+          ? 0.04
+          : isDragon || isConqueror
+            ? 0.2
+            : isFuture
+              ? 0.1
+              : 0.07,
       emissive: isPoring
         ? '#fbcfe8'
-        : isDragon || isConqueror
-          ? '#fb923c'
-          : isFuture
-            ? '#38bdf8'
-            : isFirstPlace
-              ? '#fef08a'
-              : '#ffffff',
-      emissiveMap: tex,
+        : isSakura
+          ? '#fbcfe8'
+          : isSodaCat || isCrystal
+            ? '#bae6fd'
+            : isDragon || isConqueror
+              ? '#fb923c'
+              : isFuture
+                ? '#38bdf8'
+                : isFirstPlace || isCard
+                  ? '#fef08a'
+                  : '#ffffff',
       emissiveIntensity: isPoring
         ? 0.08
-        : isDragon
-          ? 0.34
-          : isFuture
-            ? 0.36
-            : isFirstPlace
-              ? 0.16
-              : isConqueror
-                ? 0.42
-                : 0.24,
+        : isSakura
+          ? 0.07
+          : isSodaCat
+            ? 0.1
+            : isCrystal
+              ? 0.22
+              : isDragon
+                ? 0.34
+                : isFuture
+                  ? 0.36
+                  : isFirstPlace || isCard
+                    ? 0.15
+                    : isConqueror
+                      ? 0.42
+                      : 0.24,
       alphaTest: isPoring ? 0.18 : 0,
     })
+
+    const tex = diceTextureLoader.load(
+      `${skin.faceTextureBasePath}/face-${faceVal}.${ext}`,
+      (loaded) => {
+        if (!loaded.image) return
+        if (isConqueror) {
+          const { bumpTex, roughTex, orbs } = analyzeConquerorFaceTexture(loaded.image as CanvasImageSource)
+          mat.bumpMap = bumpTex
+          mat.bumpScale = 0.036
+          mat.roughnessMap = roughTex
+          mat.roughness = 1
+          mat.needsUpdate = true
+          conquerorFaceOrbsCache.set(faceVal, orbs)
+          diceOrbListeners.forEach((fn) => fn())
+        } else if (isSodaCat && faceVal >= 2) {
+          const { orbs } = detectCircularPipsFromImage(
+            loaded.image as CanvasImageSource,
+            (r, g, b) => r > 0.78 && g > 0.82 && b > 0.84 && Math.abs(r - b) < 0.15,
+            { minArea: 60, radiusScale: 0.94 },
+          )
+          sodaCatFaceOrbsCache.set(faceVal, orbs)
+          diceOrbListeners.forEach((fn) => fn())
+        }
+      },
+    )
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 4
+    tex.wrapS = THREE.ClampToEdgeWrapping
+    tex.wrapT = THREE.ClampToEdgeWrapping
+    mat.map = tex
+    mat.emissiveMap = tex
+    return mat
   })
   diceMaterialsCache.set(cacheKey, mats)
   return mats
@@ -593,6 +952,26 @@ export function DiceCubeVisual3D({
           receiveShadow={receiveShadow}
           dispose={null}
         />
+        {skin.id === 'conqueror' && (
+          <TexturedOrbDomes
+            size={size}
+            cache={conquerorFaceOrbsCache}
+            coreMat={SHARED_CONQUEROR_CORE_MAT}
+            glassMat={SHARED_CONQUEROR_GLASS_MAT}
+            coreDepth={0.44}
+            glassDepth={0.65}
+          />
+        )}
+        {skin.id === 'soda_cat' && (
+          <TexturedOrbDomes
+            size={size}
+            cache={sodaCatFaceOrbsCache}
+            coreMat={SHARED_SODA_CORE_MAT}
+            glassMat={SHARED_SODA_GLASS_MAT}
+            coreDepth={0.38}
+            glassDepth={0.58}
+          />
+        )}
       </group>
     )
   }
@@ -745,6 +1124,56 @@ const SHARED_FORGE_SPARK_MAT = new THREE.MeshBasicMaterial({
 })
 const SHARED_FORGE_HEAT_RING_GEO = new THREE.RingGeometry(0.32, 0.39, 32)
 const FORGE_SPARK_COLORS = ['#fff7ed', '#fde047', '#fb923c', '#f97316', '#ef4444'] as const
+
+const SHARED_SODA_FIZZ_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.78,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const SODA_FIZZ_COLORS = ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8'] as const
+
+const SHARED_SAKURA_PETAL_GEO = (() => {
+  const shape = new THREE.Shape()
+  shape.moveTo(0, -1)
+  shape.bezierCurveTo(0.85, -0.55, 0.95, 0.45, 0.26, 0.92)
+  shape.lineTo(0, 0.66) // classic cherry-blossom petal tip notch
+  shape.lineTo(-0.26, 0.92)
+  shape.bezierCurveTo(-0.95, 0.45, -0.85, -0.55, 0, -1)
+  return new THREE.ShapeGeometry(shape, 5)
+})()
+
+const SHARED_SAKURA_PETAL_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.9,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+})
+const SAKURA_PETAL_COLORS = ['#fbcfe8', '#f9a8d4', '#fce7f3', '#f472b6', '#ffffff'] as const
+
+const SHARED_CRYSTAL_PRISM_GEO = new THREE.OctahedronGeometry(1, 0)
+const SHARED_CRYSTAL_PRISM_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.88,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const CRYSTAL_PRISM_COLORS = ['#ffffff', '#e0f2fe', '#bae6fd', '#a5f3fc', '#ddd6fe'] as const
+
+const SHARED_MINI_CARD_GEO = new THREE.BoxGeometry(0.068, 0.096, 0.008)
+const SHARED_MINI_CARD_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.22,
+  metalness: 0.35,
+  emissive: '#fde047',
+  emissiveIntensity: 0.18,
+})
+const CARD_CASINO_COLORS = ['#dc2626', '#1e293b', '#facc15', '#fef3c7'] as const
 
 function hash01(seedValue: number): number {
   const x = Math.sin(seedValue) * 43758.5453123
@@ -1402,6 +1831,458 @@ export function ConquerorForgeFX({
   )
 }
 
+interface SodaFizzSpec {
+  phaseOffset: number
+  speed: number
+  radialAngle: number
+  radialDist: number
+  baseRadius: number
+  fizzFreq: number
+  fizzAmp: number
+  colorHex: string
+}
+
+/**
+ * Crisp carbonated cyan & white soda fizz rising briskly around the Soda Cat die.
+ * Shares SHARED_PORING_BUBBLE_GEO + lightweight additive material with zero dynamic lights.
+ */
+export function SodaCatFizzFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 20,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const fizz = useMemo<SodaFizzSpec[]>(() => {
+    const items: SodaFizzSpec[] = []
+    for (let i = 0; i < count; i += 1) {
+      const r1 = hash01((i + 1) * 14.71 + seed * 51.33)
+      const r2 = hash01((i + 1) * 37.91 + seed * 29.17)
+      const r3 = hash01((i + 1) * 83.27 + seed * 67.49)
+      const isHeroBubble = i % 4 === 0
+      items.push({
+        phaseOffset: (i / count + r1 * 0.15) % 1,
+        speed: (isHeroBubble ? 0.65 : 0.95) + r2 * 0.45,
+        radialAngle: (i / count) * Math.PI * 2 + r3 * 1.2,
+        radialDist: 0.24 + r1 * 0.25,
+        baseRadius: (isHeroBubble ? 0.036 : 0.016) + r2 * 0.02,
+        fizzFreq: 9 + r3 * 8,
+        fizzAmp: 0.024 + r1 * 0.025,
+        colorHex: SODA_FIZZ_COLORS[i % SODA_FIZZ_COLORS.length],
+      })
+    }
+    return items
+  }, [count, seed])
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    fizz.forEach((f, i) => {
+      col.set(f.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [fizz])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < fizz.length; i += 1) {
+      const f = fizz[i]
+      const life = (t * f.speed + f.phaseOffset) % 1
+      const fadeIn = Math.min(1, life / 0.14)
+      const popOut = life > 0.84 ? Math.max(0.001, 1 - (life - 0.84) / 0.16) : 1
+      const r = f.baseRadius * scaleFactor * fadeIn * popOut
+      const spread = 0.78 + life * 0.55
+
+      dummy.position.set(
+        ox +
+          Math.cos(f.radialAngle) * f.radialDist * scaleFactor * spread +
+          Math.sin(t * f.fizzFreq + i * 2.1) * f.fizzAmp * scaleFactor,
+        oy + (-0.12 + life * 1.25) * scaleFactor,
+        oz +
+          Math.sin(f.radialAngle) * f.radialDist * scaleFactor * spread +
+          Math.cos(t * f.fizzFreq * 0.9 + i * 1.7) * f.fizzAmp * scaleFactor,
+      )
+      dummy.scale.setScalar(r)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_PORING_BUBBLE_GEO, SHARED_SODA_FIZZ_MAT, fizz.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
+interface SakuraPetalSpec {
+  phaseOffset: number
+  speed: number
+  swirlAngle: number
+  swirlRadius: number
+  driftX: number
+  flutterFreq: number
+  tumbleX: number
+  tumbleZ: number
+  baseScale: number
+  colorHex: string
+}
+
+/**
+ * Graceful fluttering cherry-blossom petals drifting on a spring breeze around the Sakura die.
+ * Shares a single notched petal ShapeGeometry + InstancedMesh with zero dynamic pointLights.
+ */
+export function SakuraPetalsFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 16,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const petals = useMemo<SakuraPetalSpec[]>(() => {
+    const items: SakuraPetalSpec[] = []
+    for (let i = 0; i < count; i += 1) {
+      const r1 = hash01((i + 1) * 21.37 + seed * 43.11)
+      const r2 = hash01((i + 1) * 49.83 + seed * 19.67)
+      const r3 = hash01((i + 1) * 77.19 + seed * 63.29)
+      items.push({
+        phaseOffset: (i / count + r1 * 0.14) % 1,
+        speed: 0.28 + r2 * 0.24,
+        swirlAngle: (i / count) * Math.PI * 2 + r3 * 0.9,
+        swirlRadius: 0.28 + r1 * 0.3,
+        driftX: (r2 - 0.35) * 0.26,
+        flutterFreq: 2.2 + r3 * 2.4,
+        tumbleX: 1.5 + r1 * 2.2,
+        tumbleZ: 1.8 + r2 * 2.1,
+        baseScale: 0.036 + r2 * 0.028,
+        colorHex: SAKURA_PETAL_COLORS[i % SAKURA_PETAL_COLORS.length],
+      })
+    }
+    return items
+  }, [count, seed])
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    petals.forEach((p, i) => {
+      col.set(p.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [petals])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < petals.length; i += 1) {
+      const pt = petals[i]
+      const life = (t * pt.speed + pt.phaseOffset) % 1
+      const fadeIn = Math.min(1, life / 0.16)
+      const fadeOut = life > 0.78 ? Math.max(0.001, 1 - (life - 0.78) / 0.22) : 1
+      const s = pt.baseScale * scaleFactor * fadeIn * fadeOut
+
+      const angle = pt.swirlAngle + life * 1.4
+      const sway = Math.sin(t * pt.flutterFreq + i * 2.4) * 0.09 * scaleFactor
+      const r = pt.swirlRadius * scaleFactor
+
+      dummy.position.set(
+        ox + Math.cos(angle) * r + sway + pt.driftX * life * scaleFactor,
+        oy + (0.78 - life * 1.04) * scaleFactor,
+        oz + Math.sin(angle) * r + Math.cos(t * pt.flutterFreq * 0.8 + i) * 0.06 * scaleFactor,
+      )
+      dummy.rotation.set(
+        Math.sin(t * pt.tumbleX + i) * 1.2 + 0.5,
+        angle + t * 0.8,
+        Math.cos(t * pt.tumbleZ + i) * 0.9,
+      )
+      dummy.scale.setScalar(s)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_SAKURA_PETAL_GEO, SHARED_SAKURA_PETAL_MAT, petals.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
+interface CrystalPrismSpec {
+  orbitAngle: number
+  orbitSpeed: number
+  orbitRadius: number
+  yLane: number
+  floatFreq: number
+  sparkleFreq: number
+  phaseOffset: number
+  baseScale: number
+  colorHex: string
+}
+
+/**
+ * Refracting ice-diamond prism shards orbiting and twinkling around the Crystal die.
+ * Uses 1 shared Octahedron InstancedMesh + AdditiveBlending with zero dynamic lights.
+ */
+export function CrystalPrismFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 16,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const shards = useMemo<CrystalPrismSpec[]>(() => {
+    const items: CrystalPrismSpec[] = []
+    for (let i = 0; i < count; i += 1) {
+      const r1 = hash01((i + 1) * 18.43 + seed * 37.91)
+      const r2 = hash01((i + 1) * 44.19 + seed * 63.27)
+      const r3 = hash01((i + 1) * 79.61 + seed * 15.83)
+      items.push({
+        orbitAngle: (i / count) * Math.PI * 2 + r1 * 0.5,
+        orbitSpeed: (i % 2 === 0 ? 0.52 : -0.38) + (r2 - 0.5) * 0.2,
+        orbitRadius: 0.4 + r1 * 0.16,
+        yLane: -0.22 + r3 * 0.64,
+        floatFreq: 1.8 + r2 * 1.9,
+        sparkleFreq: 3.5 + r3 * 4.2,
+        phaseOffset: r1 * Math.PI * 2,
+        baseScale: 0.02 + r2 * 0.022,
+        colorHex: CRYSTAL_PRISM_COLORS[i % CRYSTAL_PRISM_COLORS.length],
+      })
+    }
+    return items
+  }, [count, seed])
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    shards.forEach((s, i) => {
+      col.set(s.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [shards])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < shards.length; i += 1) {
+      const sh = shards[i]
+      const angle = sh.orbitAngle + t * sh.orbitSpeed
+      const flash = 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t * sh.sparkleFreq + sh.phaseOffset)), 2)
+      const sc = sh.baseScale * scaleFactor * flash
+      const r = sh.orbitRadius * scaleFactor
+      const by = oy + (sh.yLane + Math.sin(t * sh.floatFreq + sh.phaseOffset) * 0.065) * scaleFactor
+
+      dummy.position.set(ox + Math.cos(angle) * r, by, oz + Math.sin(angle) * r)
+      dummy.rotation.set(t * 1.4 + i, angle + t * 1.9, Math.sin(t + i) * 0.35)
+      dummy.scale.set(sc * 0.65, sc * 1.85, sc * 0.65)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_CRYSTAL_PRISM_GEO, SHARED_CRYSTAL_PRISM_MAT, shards.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
+interface CardOrbitSpec {
+  orbitAngle: number
+  orbitSpeed: number
+  orbitRadius: number
+  yLane: number
+  bobFreq: number
+  tiltOffset: number
+  phaseOffset: number
+  cardScale: number
+  colorHex: string
+}
+
+/**
+ * Floating royal casino playing cards orbiting the VIP Card die cleanly on 1 InstancedMesh.
+ */
+export function CardCasinoFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 10,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const cards = useMemo<CardOrbitSpec[]>(() => {
+    const items: CardOrbitSpec[] = []
+    for (let i = 0; i < count; i += 1) {
+      const r1 = hash01((i + 1) * 16.91 + seed * 31.17)
+      const r2 = hash01((i + 1) * 47.23 + seed * 59.41)
+      const r3 = hash01((i + 1) * 88.37 + seed * 19.73)
+      items.push({
+        orbitAngle: (i / count) * Math.PI * 2,
+        orbitSpeed: (i % 2 === 0 ? 0.62 : -0.48) + (r1 - 0.5) * 0.16,
+        orbitRadius: 0.44 + r2 * 0.12,
+        yLane: -0.15 + r3 * 0.56,
+        bobFreq: 2.0 + r1 * 1.6,
+        tiltOffset: (r2 - 0.5) * 0.5,
+        phaseOffset: r3 * Math.PI * 2,
+        cardScale: 0.72 + r1 * 0.34,
+        colorHex: CARD_CASINO_COLORS[i % CARD_CASINO_COLORS.length],
+      })
+    }
+    return items
+  }, [count, seed])
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    cards.forEach((c, i) => {
+      col.set(c.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [cards])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < cards.length; i += 1) {
+      const c = cards[i]
+      const angle = c.orbitAngle + t * c.orbitSpeed
+      const r = c.orbitRadius * scaleFactor
+      const by = oy + (c.yLane + Math.sin(t * c.bobFreq + c.phaseOffset) * 0.055) * scaleFactor
+
+      dummy.position.set(ox + Math.cos(angle) * r, by, oz + Math.sin(angle) * r)
+      dummy.rotation.set(
+        c.tiltOffset + Math.sin(t * 2.2 + i) * 0.22,
+        -angle + Math.PI / 2 + Math.sin(t * 1.6 + i) * 0.3,
+        Math.cos(t * 1.9 + i) * 0.25,
+      )
+      dummy.scale.setScalar(c.cardScale * scaleFactor)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_MINI_CARD_GEO, SHARED_MINI_CARD_MAT, cards.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
 /**
  * Shared aura dispatcher for animated dice skins (board dice, preview cards, and lobby hero).
  */
@@ -1479,6 +2360,54 @@ export function DiceSkinAuraFX({
         scaleFactor={scaleFactor}
         count={scaleCount(20)}
         seed={seedOffset + 41}
+      />
+    )
+  }
+  if (skinId === 'soda_cat') {
+    return (
+      <SodaCatFizzFX
+        active
+        targetRef={targetRef}
+        origin={[origin[0], origin[1] - 0.15 * scaleFactor, origin[2]]}
+        scaleFactor={scaleFactor}
+        count={scaleCount(20)}
+        seed={seedOffset + 51}
+      />
+    )
+  }
+  if (skinId === 'sakura') {
+    return (
+      <SakuraPetalsFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(16)}
+        seed={seedOffset + 61}
+      />
+    )
+  }
+  if (skinId === 'crystal') {
+    return (
+      <CrystalPrismFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(16)}
+        seed={seedOffset + 71}
+      />
+    )
+  }
+  if (skinId === 'card') {
+    return (
+      <CardCasinoFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(10)}
+        seed={seedOffset + 81}
       />
     )
   }

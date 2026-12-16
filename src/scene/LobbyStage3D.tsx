@@ -87,8 +87,8 @@ function computeSeatLayout(
   const tightFormation = count >= 6
   const xStep = tightFormation ? 1.44 : count >= 4 ? 1.62 : 1.78
 
-  // Shift group slightly when even count > 2 so center of mass stays balanced
-  const xBias = count === 4 ? 0.45 : 0
+  // Center formation symmetrically around x = 0; camera gently offsets horizontally on wide desktop
+  const xBias = count === 4 ? 0.8 : 0
 
   for (let i = 0; i < count; i += 1) {
     if (i === 0) {
@@ -123,6 +123,20 @@ function computeSeatLayout(
         scale: tightFormation ? 1.4 : 1.54,
         isHero: false,
       })
+    }
+  }
+
+  // Re-center group centroid around x = 0 so portrait view frames all seats evenly
+  if (layouts.length > 1) {
+    let minX = Infinity
+    let maxX = -Infinity
+    for (const l of layouts) {
+      if (l.pos[0] < minX) minX = l.pos[0]
+      if (l.pos[0] > maxX) maxX = l.pos[0]
+    }
+    const midX = (minX + maxX) / 2
+    if (Math.abs(midX) > 0.01) {
+      for (const l of layouts) l.pos[0] -= midX
     }
   }
 
@@ -450,7 +464,7 @@ function LobbyPedestal({
       <Html
         position={[0, isHero ? 1.85 : 1.58, 0]}
         center
-        zIndexRange={[18, 0]}
+        zIndexRange={[8, 0]}
       >
         <button
           type="button"
@@ -465,29 +479,29 @@ function LobbyPedestal({
         >
           {/* Top Ready / Host / Bot Pill */}
           <div
-            className={`mb-1 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black tracking-wide whitespace-nowrap shadow-md ${badge.bg}`}
+            className={`mb-0.5 flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-black tracking-wide whitespace-nowrap shadow-md sm:mb-1 sm:px-2 sm:text-[10px] ${badge.bg}`}
           >
-            {badge.icon === 'ready' && <Check className="h-3 w-3 stroke-[3]" />}
-            {badge.icon === 'host' && <Crown className="h-3 w-3 text-amber-200" />}
-            {badge.icon === 'bot' && <Bot className="h-3 w-3" />}
-            {badge.icon === 'offline' && <WifiOff className="h-3 w-3" />}
-            {badge.icon === 'open' && <UserPlus className="h-3 w-3" />}
+            {badge.icon === 'ready' && <Check className="h-2.5 w-2.5 stroke-[3] sm:h-3 sm:w-3" />}
+            {badge.icon === 'host' && <Crown className="h-2.5 w-2.5 text-amber-200 sm:h-3 sm:w-3" />}
+            {badge.icon === 'bot' && <Bot className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+            {badge.icon === 'offline' && <WifiOff className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+            {badge.icon === 'open' && <UserPlus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
             <span>{badge.label}</span>
           </div>
 
           {/* Fall Guys Colored Nameplate Capsule */}
           <div
-            className={`relative flex items-center gap-1.5 rounded-full border-2 px-3 py-1 font-display text-xs font-extrabold whitespace-nowrap text-white shadow-[0_4px_14px_rgba(15,23,42,0.45)] ${
+            className={`relative flex items-center gap-1 rounded-full border-2 px-2 py-0.5 font-display text-[10px] font-extrabold whitespace-nowrap text-white shadow-[0_4px_14px_rgba(15,23,42,0.45)] sm:gap-1.5 sm:px-3 sm:py-1 sm:text-xs ${
               isSelected ? 'border-amber-300 ring-2 ring-amber-300/75' : 'border-white/85'
             }`}
             style={{ backgroundColor: nameplateBg }}
           >
             {seat.isMe && (
-              <span className="rounded-full bg-slate-950/35 px-1.5 py-0.2 text-[9px] font-black uppercase">
+              <span className="hidden rounded-full bg-slate-950/35 px-1.5 py-0.2 text-[9px] font-black uppercase sm:inline">
                 KAMU
               </span>
             )}
-            <span className="max-w-[105px] truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]">
+            <span className="max-w-[72px] truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)] sm:max-w-[105px]">
               {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1}`}
             </span>
             {seat.cashLabel && (
@@ -526,34 +540,38 @@ function LobbyCameraRig({
 
   useFrame((state, delta) => {
     const aspect = size.width / Math.max(1, size.height)
-    const isNarrow = aspect < 1.15
-    const narrowBoost = isNarrow ? (1.15 - aspect) * 3.8 : 0
+    const isPortrait = aspect < 0.92
+    const horizontalScale = aspect < 1.15 ? Math.min(2.25, 1.15 / Math.max(0.42, aspect)) : 1
 
     let baseZ = 6.9
     let baseY = 2.35
     let targetY = 0.65
 
     if (heroCloseUp || seatCount <= 1) {
-      baseZ = 4.6 + narrowBoost * 0.75
-      baseY = 1.95
-      targetY = 0.78
+      baseZ = 4.6 * (0.95 + (horizontalScale - 1) * 0.52)
+      baseY = isPortrait ? 2.15 : 1.95
+      targetY = isPortrait ? -0.95 : 0.78
     } else if (seatCount >= 6) {
-      baseZ = 9.5 + narrowBoost * 1.15
-      baseY = 3.15
-      targetY = 0.72
+      baseZ = 9.5 * (0.95 + (horizontalScale - 1) * 0.88)
+      baseY = isPortrait ? 3.55 : 3.15
+      targetY = isPortrait ? -1.45 : 0.72
     } else if (seatCount >= 4) {
-      baseZ = 8.45 + narrowBoost
-      baseY = 2.75
-      targetY = 0.68
+      baseZ = 8.45 * (0.95 + (horizontalScale - 1) * 0.85)
+      baseY = isPortrait ? 3.05 : 2.75
+      targetY = isPortrait ? -1.4 : 0.68
+    } else {
+      baseZ = 6.9 * (0.95 + (horizontalScale - 1) * 0.8)
+      baseY = isPortrait ? 2.65 : 2.35
+      targetY = isPortrait ? -1.25 : 0.65
     }
 
     const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1)
     const py = THREE.MathUtils.clamp(state.pointer.y, -1, 1)
 
-    desiredPos.set(px * 0.42, baseY + py * 0.16, baseZ)
+    desiredPos.set(px * 0.38, baseY + py * 0.14, baseZ)
     const alpha = 1 - Math.exp(-Math.min(delta, 0.1) * 5)
     camera.position.lerp(desiredPos, alpha)
-    lookTarget.set(px * 0.12, targetY, 0.15)
+    lookTarget.set(px * 0.1, targetY, 0.15)
     camera.lookAt(lookTarget)
   })
 
@@ -581,7 +599,7 @@ export function LobbyStage3D({
   const layout = computeSeatLayout(displayedSeats.length, heroCloseUp)
 
   return (
-    <div className="absolute inset-0 h-full w-full">
+    <div className="absolute inset-0 z-0 isolate h-full w-full overflow-hidden">
       <Canvas
         dpr={dpr}
         camera={{ position: [0, 2.5, 7.2], fov: 42, near: 0.2, far: 80 }}

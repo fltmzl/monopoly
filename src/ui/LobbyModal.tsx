@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   Crown,
   Dices,
@@ -175,6 +177,7 @@ export function LobbyModal() {
     getSavedReconnectInfo() || getHandedOffRoomInfo() ? 'online' : 'local',
   )
   const [section, setSection] = useState<LobbySection>('lobby')
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(true)
   const [showAuthPopover, setShowAuthPopover] = useState(false)
   const [playerCount, setPlayerCount] = useState<number>(4)
   const [setups, setSetups] = useState<PlayerSetupConfig[]>(DEFAULT_PLAYER_PRESETS)
@@ -471,61 +474,64 @@ export function LobbyModal() {
       />
 
       {/* TOP BAR (Fall Guys Profile + Segmented Tabs + Currency & Settings) */}
-      <header className="pointer-events-none relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 sm:px-5 sm:pt-4">
+      <header className="pointer-events-none relative z-30 flex flex-none flex-wrap items-center justify-between gap-1.5 px-2.5 pt-2 sm:gap-2 sm:px-5 sm:pt-4">
         {/* Top-Left: Profile Crown & Account Banner */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-300 to-amber-500 px-2.5 py-1.5 text-slate-950 shadow-[0_4px_0_rgba(146,64,14,0.85)]">
-            <Crown className="h-4 w-4 shrink-0" />
+        <div className="pointer-events-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-300 to-amber-500 px-2 py-1 text-slate-950 shadow-[0_3px_0_rgba(146,64,14,0.85)] sm:px-2.5 sm:py-1.5">
+            <Crown className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
             <div className="leading-none">
-              <div className="font-display text-xs font-black">
+              <div className="font-display text-[11px] font-black sm:text-xs">
                 {accountProfile ? `${accountProfile.totalWins} WIN` : 'POLYVILLE'}
               </div>
-              <div className="text-[9px] font-extrabold opacity-80">JELAJAH ASIA 3D</div>
+              <div className="hidden text-[9px] font-extrabold opacity-80 sm:block">JELAJAH ASIA 3D</div>
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => setShowAuthPopover((v) => !v)}
-            className="flex cursor-pointer items-center gap-2 rounded-2xl border-2 border-white/75 bg-sky-500/85 px-3 py-1.5 text-left shadow-[0_4px_0_rgba(12,74,110,0.8)] backdrop-blur-sm transition hover:brightness-110"
+            className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-2xl border-2 border-white/75 bg-sky-500/85 px-2 py-1 text-left shadow-[0_3px_0_rgba(12,74,110,0.8)] backdrop-blur-sm transition hover:brightness-110 sm:gap-2 sm:px-3 sm:py-1.5"
           >
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/25">
+            <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/25 sm:h-6 sm:w-6">
               {accountProfile ? (
-                <Lock className="h-3.5 w-3.5 text-white" />
+                <Lock className="h-3 w-3 text-white sm:h-3.5 sm:w-3.5" />
               ) : (
-                <User className="h-3.5 w-3.5 text-white" />
+                <User className="h-3 w-3 text-white sm:h-3.5 sm:w-3.5" />
               )}
             </div>
-            <div className="leading-tight">
-              <div className="max-w-[110px] truncate font-display text-xs font-extrabold text-white">
-                {accountProfile ? `@${accountProfile.username}` : 'Guest (Login)'}
+            <div className="min-w-0 leading-tight">
+              <div className="max-w-[78px] truncate font-display text-[11px] font-extrabold text-white sm:max-w-[115px] sm:text-xs">
+                {accountProfile ? `@${accountProfile.username}` : 'Login'}
               </div>
-              <div className="text-[9px] font-bold text-sky-100/90">
+              <div className="hidden text-[9px] font-bold text-sky-100/90 sm:block">
                 {accountProfile ? `${accountProfile.totalMatches} Match` : 'Klik simpan skor'}
               </div>
             </div>
           </button>
         </div>
 
-        {/* Top-Center: Fall Guys Pill Navigation */}
-        <nav className="pointer-events-auto order-3 flex w-full items-center justify-center gap-1 rounded-full border-2 border-slate-900/70 bg-slate-950/75 p-1 shadow-xl backdrop-blur-md lg:order-2 lg:w-auto">
+        {/* Top-Center: Fall Guys Pill Navigation (No multi-line wrapping on mobile!) */}
+        <nav className="pointer-events-auto order-3 flex w-full items-center gap-1 overflow-x-auto rounded-2xl border-2 border-slate-900/70 bg-slate-950/80 p-1 shadow-xl backdrop-blur-md lg:order-2 lg:w-auto lg:justify-center lg:rounded-full">
           {[
-            { id: 'lobby' as const, label: 'Lobi', icon: Home, activeBg: 'bg-pink-500 text-white' },
+            { id: 'lobby' as const, label: 'Lobi', shortLabel: 'Lobi', icon: Home, activeBg: 'bg-pink-500 text-white' },
             {
               id: 'kostum' as const,
               label: 'Kostum & Dadu',
+              shortLabel: 'Kostum',
               icon: Shirt,
               activeBg: 'bg-sky-400 text-slate-950',
             },
             {
               id: 'aturan' as const,
               label: 'Aturan',
+              shortLabel: 'Aturan',
               icon: SlidersHorizontal,
               activeBg: 'bg-amber-400 text-slate-950',
             },
             {
               id: 'sesi' as const,
               label: `Sesi (${savedSessions.length})`,
+              shortLabel: `Sesi(${savedSessions.length})`,
               icon: Save,
               activeBg: 'bg-emerald-400 text-slate-950',
             },
@@ -536,13 +542,17 @@ export function LobbyModal() {
               <button
                 key={nav.id}
                 type="button"
-                onClick={() => setSection(nav.id)}
-                className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-extrabold transition ${
+                onClick={() => {
+                  setSection(nav.id)
+                  setMobilePanelOpen(true)
+                }}
+                className={`flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs ${
                   isActive ? `${nav.activeBg} shadow` : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{nav.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">{nav.shortLabel}</span>
+                <span className="hidden sm:inline">{nav.label}</span>
               </button>
             )
           })}
@@ -550,25 +560,26 @@ export function LobbyModal() {
           <button
             type="button"
             onClick={() => setLeaderboardOpen(true)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-extrabold text-amber-300 transition hover:bg-white/10"
+            className="flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] font-extrabold whitespace-nowrap text-amber-300 transition hover:bg-white/10 sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs"
           >
-            <Trophy className="h-3.5 w-3.5" />
-            <span>Peringkat</span>
+            <Trophy className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">Rank</span>
+            <span className="hidden sm:inline">Peringkat</span>
           </button>
         </nav>
 
         {/* Top-Right: Dice Gacha Pill & Settings */}
-        <div className="pointer-events-auto order-2 flex items-center gap-2 lg:order-3">
+        <div className="pointer-events-auto order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-3">
           <button
             type="button"
             onClick={() => setDiceCollectionOpen(true)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-full border-2 border-white/60 bg-slate-950/80 px-3 py-1.5 text-xs font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300"
+            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
           >
-            <Dices className="h-4 w-4 text-amber-300" />
+            <Dices className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
             <span>{accountProfile ? `${accountProfile.unlockedDice.length}/11` : '11 Dadu'}</span>
             {(accountProfile?.availableGachaTickets ?? 0) > 0 && (
-              <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-black text-white">
-                {accountProfile!.availableGachaTickets} Gacha!
+              <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+                {accountProfile!.availableGachaTickets}!
               </span>
             )}
           </button>
@@ -577,16 +588,16 @@ export function LobbyModal() {
             type="button"
             title="Pengaturan Audio & Grafis"
             onClick={() => setSettingsModalOpen(true)}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-white/65 bg-slate-950/80 text-white shadow-lg transition hover:scale-105 hover:border-sky-300"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-white/65 bg-slate-950/80 text-white shadow-lg transition hover:scale-105 hover:border-sky-300 sm:h-9 sm:w-9"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
         </div>
       </header>
 
       {/* Optional Account Login Popover triggered from Top-Left Pill */}
       {showAuthPopover && (
-        <div className="pointer-events-auto absolute top-16 left-3 z-40 w-[92vw] max-w-sm rounded-3xl border-2 border-white/30 bg-slate-950/92 p-3 shadow-2xl backdrop-blur-md sm:left-5">
+        <div className="pointer-events-auto fixed inset-x-3 top-14 z-50 mx-auto max-h-[82dvh] w-auto max-w-sm overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/95 p-3 shadow-2xl backdrop-blur-md md:inset-x-auto md:top-16 md:left-5 md:mx-0 md:w-96">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-display text-xs font-extrabold tracking-wider text-amber-300 uppercase">
               Akun PolyVille
@@ -603,12 +614,39 @@ export function LobbyModal() {
         </div>
       )}
 
-      {/* MAIN INTERACTIVE OVERLAY AREA (Center stays open for clicking 3D Podium!) */}
-      <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col justify-between px-3 pt-2 pb-3 sm:px-5 sm:pb-5">
-        <div className="flex min-h-0 flex-1 flex-col items-stretch justify-between gap-3 md:flex-row md:items-start">
+      {/* MAIN INTERACTIVE OVERLAY AREA (Mobile: open 3D stage on top + sheet below; Desktop: left/right cards around open center!) */}
+      <div className="pointer-events-none relative z-20 flex min-h-0 flex-1 flex-col justify-end gap-2 px-2.5 pt-1 pb-2.5 sm:px-5 sm:pt-2 sm:pb-5 md:justify-between">
+        {/* Mobile Collapse/Expand Drawer Toggle Pill (lets phone users inspect full 3D stage cleanly) */}
+        {(section === 'lobby' || section === 'kostum') && (
+          <div className="pointer-events-auto flex justify-end md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobilePanelOpen((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/40 bg-slate-950/80 px-3 py-1 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm"
+            >
+              {mobilePanelOpen ? (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>Sembunyikan Panel</span>
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  <span>Atur Pemain &amp; Room</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-col items-stretch justify-end gap-2 md:flex-1 md:flex-row md:items-start md:justify-between md:gap-3">
           {/* LEFT STAGE COLUMN */}
           {section === 'lobby' && (
-            <aside className="pointer-events-auto flex max-h-[54dvh] w-full flex-col gap-2.5 overflow-y-auto pr-1 md:max-h-[calc(100dvh-10.5rem)] md:w-[340px]">
+            <aside
+              className={`pointer-events-auto w-full flex-col gap-2 overflow-y-auto md:flex md:max-h-[calc(100dvh-10.5rem)] md:w-[340px] md:gap-2.5 md:pr-1 ${
+                mobilePanelOpen ? 'flex max-h-[43dvh]' : 'hidden'
+              }`}
+            >
               {/* Mode Switcher Pill */}
               {!inWaitingRoom && (
                 <div className="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-white/25 bg-slate-950/75 p-1.5 shadow-xl backdrop-blur-md">
@@ -648,18 +686,18 @@ export function LobbyModal() {
               {/* LEFT PANEL A: LOCAL / VS BOT */}
               {!inWaitingRoom && tab === 'local' && (
                 <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/75 p-3.5 shadow-2xl backdrop-blur-md">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                     <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
                       Jumlah Pemain
                     </span>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="grid grid-cols-7 gap-1 sm:flex sm:flex-wrap">
                       {PLAYER_COUNTS.map((count) => (
                         <GamePillButton
                           key={count}
                           tone="amber"
                           active={playerCount === count}
                           onClick={() => handleLocalPlayerCount(count)}
-                          className="rounded-xl px-2 py-0.5 text-[11px]"
+                          className="justify-center rounded-xl px-1.5 py-1 text-[11px] sm:px-2 sm:py-0.5"
                         >
                           {count}P
                         </GamePillButton>
@@ -881,18 +919,18 @@ export function LobbyModal() {
                   {!accountProfile && <AuthAccountCard />}
 
                   <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                       <span className="font-display text-xs font-extrabold text-emerald-300 uppercase">
                         Buat Room Baru
                       </span>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="grid grid-cols-7 gap-1 sm:flex sm:flex-wrap">
                         {PLAYER_COUNTS.map((count) => (
                           <GamePillButton
                             key={count}
                             tone="emerald"
                             active={onlineMaxChoice === count}
                             onClick={() => setOnlineMaxChoice(count)}
-                            className="rounded-xl px-1.5 py-0.5 text-[11px]"
+                            className="justify-center rounded-xl px-1.5 py-1 text-[11px] sm:py-0.5"
                           >
                             {count}P
                           </GamePillButton>
@@ -1358,7 +1396,11 @@ export function LobbyModal() {
 
           {/* TAB: KOSTUM & DADU (Live Wardrobe Drawer alongside Hero Pedestal) */}
           {section === 'kostum' && (
-            <aside className="pointer-events-auto flex max-h-[62dvh] w-full flex-col gap-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/82 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[370px]">
+            <aside
+              className={`pointer-events-auto w-full flex-col gap-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/85 p-3.5 shadow-2xl backdrop-blur-md md:flex md:max-h-[calc(100dvh-10.5rem)] md:w-[370px] md:p-4 ${
+                mobilePanelOpen ? 'flex max-h-[45dvh]' : 'hidden'
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                 <div className="flex items-center gap-2">
                   <Palette className="h-5 w-5 text-pink-400" />
@@ -1409,7 +1451,7 @@ export function LobbyModal() {
                 <div className="mb-1.5 text-[11px] font-extrabold tracking-wider text-sky-300 uppercase">
                   Pilih Model Pion ({TOKEN_OPTIONS.length})
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-3">
                   {TOKEN_OPTIONS.map((opt) => {
                     const selected = activeEditToken === opt.value
                     return (
@@ -1494,7 +1536,7 @@ export function LobbyModal() {
 
           {/* TAB: ATURAN MATCH */}
           {section === 'aturan' && (
-            <aside className="pointer-events-auto max-h-[65dvh] w-full overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/88 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[430px]">
+            <aside className="pointer-events-auto max-h-[68dvh] w-full overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-4 md:max-h-[calc(100dvh-10.5rem)] md:w-[430px]">
               <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                 <span className="font-display text-base font-extrabold text-amber-300">
                   Aturan &amp; Config Match
@@ -1519,7 +1561,7 @@ export function LobbyModal() {
 
           {/* TAB: SESI TERSIMPAN */}
           {section === 'sesi' && (
-            <aside className="pointer-events-auto max-h-[65dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/88 p-4 shadow-2xl backdrop-blur-md md:max-h-[calc(100dvh-10.5rem)] md:w-[460px]">
+            <aside className="pointer-events-auto max-h-[68dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-4 md:max-h-[calc(100dvh-10.5rem)] md:w-[460px]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div>
                   <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-emerald-300">
@@ -1705,16 +1747,16 @@ export function LobbyModal() {
         </div>
 
         {/* BOTTOM DOCK (Fall Guys Left Info Strip + Big Iconic Bottom-Right PLAY / READY CTA!) */}
-        <footer className="pointer-events-none flex flex-wrap items-end justify-between gap-3 pt-2">
+        <footer className="pointer-events-none flex flex-none flex-wrap items-end justify-between gap-2 pt-1 md:pt-2">
           <div className="pointer-events-auto hidden items-center gap-2 rounded-full border border-white/25 bg-slate-950/70 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 backdrop-blur-md sm:flex">
             <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             <span>Klik karakter di panggung 3D untuk edit • Kembar = Bonus Lempar</span>
           </div>
 
-          <div className="pointer-events-auto ml-auto flex items-center gap-2.5">
+          <div className="pointer-events-auto ml-auto flex w-full items-center justify-end gap-2 md:w-auto">
             {inWaitingRoom ? (
               isPlayingReclaim ? (
-                <div className="rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-3 text-xs font-extrabold text-amber-200 shadow-2xl">
+                <div className="w-full rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200 shadow-2xl md:w-auto md:py-3">
                   Klik salah satu kursi terputus lalu pilih Ambil Kursi!
                 </div>
               ) : isHost ? (
@@ -1735,14 +1777,14 @@ export function LobbyModal() {
                       startOnlineGame()
                     }
                   }}
-                  className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-7 py-3.5 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_6px_0_#b45309,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-5 py-3 font-display text-base font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-3 md:px-7 md:py-3.5 md:text-lg"
                 >
-                  <Play className="h-6 w-6 fill-current" />
+                  <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
                   <span>{onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-6 py-3.5 font-display text-sm font-black text-white shadow-[0_6px_0_#075985]">
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-5 py-3 font-display text-xs font-black text-white shadow-[0_5px_0_#075985] md:w-auto md:px-6 md:py-3.5 md:text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin md:h-5 md:w-5" />
                   <span>
                     {onlineIsResumedRoom
                       ? 'MENUNGGU HOST LANJUT...'
@@ -1753,10 +1795,13 @@ export function LobbyModal() {
             ) : tab === 'online' ? (
               <button
                 type="button"
-                onClick={() => setSection(section === 'kostum' ? 'lobby' : 'kostum')}
-                className="flex cursor-pointer items-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-6 py-3.5 font-display text-base font-black tracking-wide text-white shadow-[0_6px_0_#0369a1,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1"
+                onClick={() => {
+                  setSection(section === 'kostum' ? 'lobby' : 'kostum')
+                  setMobilePanelOpen(true)
+                }}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-5 py-3 font-display text-sm font-black tracking-wide text-white shadow-[0_5px_0_#0369a1,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:w-auto md:gap-2.5 md:px-6 md:py-3.5 md:text-base"
               >
-                <Shirt className="h-5 w-5" />
+                <Shirt className="h-4 w-4 md:h-5 md:w-5" />
                 <span>{section === 'kostum' ? 'KEMBALI KE LOBI' : 'KOSTUM & DADU'}</span>
               </button>
             ) : (
@@ -1772,9 +1817,9 @@ export function LobbyModal() {
                     localConfig,
                   )
                 }
-                className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-8 py-3.5 font-display text-xl font-black tracking-wide text-slate-950 shadow-[0_6px_0_#b45309,0_14px_30px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1"
+                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:w-auto md:gap-3 md:px-8 md:py-3.5 md:text-xl"
               >
-                <Play className="h-6 w-6 fill-current" />
+                <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
                 <span>MAIN SEKARANG!</span>
               </button>
             )}
