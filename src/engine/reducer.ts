@@ -8,7 +8,8 @@ import {
   RAILROAD_RENT_LEVELS,
   UTILITY_DICE_MULTIPLIERS,
   formatRentMultiplier,
-  getRentPhaseFromTurn,
+  getBoardRoundFromPlayers,
+  getRentPhaseFromRound,
   getRentPhaseMultiplier,
   getTileById,
   isOwnableTile,
@@ -57,6 +58,7 @@ import type {
 const MAX_LOGS = 40
 export const AUCTION_MIN_STEP = 10
 export const MAX_COMPLEX_INVESTOR_SHARE = 40
+export const MAX_PLAYER_INVESTED_COMPLEXES = 2
 export const INVESTOR_ENTRY_PREMIUM_RATE = 0.25
 export const INVESTOR_CORPORATE_RENT_BONUS = 1.15
 
@@ -154,6 +156,20 @@ export function isTileProtectedByInvestor(
 ): boolean {
   const tile = getTileById(tileId)
   return Boolean(tile.group && getComplexInvestment(state, tile.group))
+}
+
+export function countPlayerInvestments(
+  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  playerId: string,
+): number {
+  let count = 0
+  for (const grp of Object.keys(state.complexInvestors ?? {}) as ColorGroup[]) {
+    const inv = getComplexInvestment(state, grp)
+    if (inv && inv.investorId === playerId) {
+      count += 1
+    }
+  }
+  return count
 }
 
 export function computeComplexValuation(
@@ -1345,8 +1361,11 @@ export function normalizeGameState(
       typeof raw.bonusRolls === 'number' && Number.isFinite(raw.bonusRolls)
         ? Math.max(0, Math.trunc(raw.bonusRolls))
         : 0,
-    rentPhase: getRentPhaseFromTurn(
-      typeof raw.turnNumber === 'number' && raw.turnNumber >= 1 ? raw.turnNumber : 1,
+    rentPhase: Math.max(
+      typeof raw.rentPhase === 'number' && Number.isFinite(raw.rentPhase) && raw.rentPhase >= 1
+        ? Math.trunc(raw.rentPhase)
+        : 1,
+      getRentPhaseFromRound(getBoardRoundFromPlayers(players), config.rentPhasePace),
     ),
     chanceOrder,
     communityChestOrder,
@@ -1391,7 +1410,7 @@ function finalizeTurnOrBankruptAdvance(
   let nextReverseRentCasterId = state.reverseRentCasterId ?? null
   let nextHiddenTraps = state.hiddenTraps ?? []
   let nextBonusRolls = state.bonusRolls ?? 0
-  let nextRentPhase = state.rentPhase ?? getRentPhaseFromTurn(currentTurnNumber)
+  const nextRentPhase = state.rentPhase ?? 1
   let nextPlayers = state.players
   if (currentAfter?.bankrupt && nextPhase !== 'game_over') {
     nextPlayerIndex = findNextActivePlayerIndex(state.players, currentPlayerIndex)
@@ -1444,17 +1463,6 @@ function finalizeTurnOrBankruptAdvance(
       turnNumber: nextTurnNumber,
     })
     logs = appendLog(logs, `Giliran ${nextPlayer.name} melempar dadu.`)
-
-    const escalatedPhase = getRentPhaseFromTurn(nextTurnNumber)
-    if (escalatedPhase > nextRentPhase) {
-      nextRentPhase = escalatedPhase
-      const multiplier = getRentPhaseMultiplier(escalatedPhase)
-      logs = appendLog(
-        logs,
-        `🔥 Memasuki FASE ${escalatedPhase} (Putaran #${nextTurnNumber})! Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(multiplier)}!`,
-      )
-      events.push({ type: 'RENT_PHASE_ADVANCED', phase: escalatedPhase, multiplier })
-    }
   }
 
   return {
@@ -1475,7 +1483,33 @@ function finalizeTurnOrBankruptAdvance(
   }
 }
 
+function syncRentPhaseFromBoardRound(result: ReducerResult): ReducerResult {
+  const { state, events } = result
+  if (state.phase === 'game_over') return result
+  const boardRound = getBoardRoundFromPlayers(state.players)
+  const prevPhase = state.rentPhase ?? 1
+  const targetPhase = getRentPhaseFromRound(boardRound, state.config.rentPhasePace)
+  if (targetPhase <= prevPhase) return result
+
+  const multiplier = getRentPhaseMultiplier(targetPhase)
+  return {
+    state: {
+      ...state,
+      rentPhase: targetPhase,
+      logs: appendLog(
+        state.logs,
+        `🔥 Putaran START #${boardRound} tercapai! Memasuki FASE ${targetPhase} — Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(multiplier)}!`,
+      ),
+    },
+    events: [...events, { type: 'RENT_PHASE_ADVANCED', phase: targetPhase, multiplier }],
+  }
+}
+
 export function gameReducer(state: GameState, action: GameAction): ReducerResult {
+  return syncRentPhaseFromBoardRound(reduceGameAction(state, action))
+}
+
+function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
   if (state.phase === 'game_over') {
     return { state, events: [] }
   }
@@ -3134,6 +3168,13 @@ function maybeTransitionToInvestmentOffer(
   if (existingInv && existingInv.investorId !== playerId) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
+  const isNewComplexEntry = !existingInv || existingInv.investorId !== playerId
+  if (
+    isNewComplexEntry &&
+    countPlayerInvestments(state, playerId) >= MAX_PLAYER_INVESTED_COMPLEXES
+  ) {
+    return { state: { ...state, phase: fallbackPhase }, events }
+  }
   const currentSharePercent = existingInv?.investorId === playerId ? existingInv.sharePercent : 0
   const maxAddPercent = MAX_COMPLEX_INVESTOR_SHARE - currentSharePercent
   if (maxAddPercent <= 0) {
@@ -3212,6 +3253,20 @@ function handleRespondInvestmentOffer(
 
   const existingInv = getComplexInvestment(state, offer.group)
   if (existingInv && existingInv.investorId !== currentPlayer.id) {
+    return {
+      state: {
+        ...state,
+        pendingInvestmentOffer: null,
+        phase: offer.nextPhaseAfter,
+      },
+      events: [],
+    }
+  }
+  const isNewComplexEntry = !existingInv || existingInv.investorId !== currentPlayer.id
+  if (
+    isNewComplexEntry &&
+    countPlayerInvestments(state, currentPlayer.id) >= MAX_PLAYER_INVESTED_COMPLEXES
+  ) {
     return {
       state: {
         ...state,
@@ -5298,17 +5353,53 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
   let nextPot = state.freeParkingPot
   let workingPlayers = state.players
 
+  let bankruptDividendLog: string | null = null
   if (creditor) {
-    workingPlayers = state.players.map((p) =>
-      p.id === creditor.id ? { ...p, cash: p.cash + paid } : p,
-    )
+    const debtTileId = debt.tileId ?? currentPlayer.position
+    const debtTile = debt.tileId !== null ? getTileById(debt.tileId) : null
+    const activeInv = debtTile?.group ? getComplexInvestment(state, debtTile.group) : null
+    const investorPlayer =
+      activeInv && activeInv.investorId !== creditor.id && activeInv.investorId !== currentPlayer.id
+        ? state.players.find((p) => p.id === activeInv.investorId && !p.bankrupt)
+        : undefined
+    const cashSplit =
+      activeInv && investorPlayer && paid > 0
+        ? splitAmountByShare(paid, activeInv.sharePercent)
+        : { ownerShare: paid, investorShare: 0 }
+
+    workingPlayers = state.players.map((p) => {
+      if (p.id === creditor.id) return { ...p, cash: p.cash + cashSplit.ownerShare }
+      if (investorPlayer && p.id === investorPlayer.id && cashSplit.investorShare > 0) {
+        return { ...p, cash: p.cash + cashSplit.investorShare }
+      }
+      return p
+    })
     events.push({
       type: 'RENT_PAID',
       fromPlayerId: currentPlayer.id,
       toPlayerId: creditor.id,
-      tileId: debt.tileId ?? currentPlayer.position,
-      amount: paid,
+      tileId: debtTileId,
+      amount: cashSplit.ownerShare,
     })
+    if (activeInv && investorPlayer && cashSplit.investorShare > 0 && debtTile?.group) {
+      events.push({
+        type: 'INVESTMENT_DIVIDEND_PAID',
+        investorId: investorPlayer.id,
+        ownerId: creditor.id,
+        payerId: currentPlayer.id,
+        group: debtTile.group,
+        tileId: debtTileId,
+        amount: cashSplit.investorShare,
+      })
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: currentPlayer.id },
+        { kind: 'player', playerId: investorPlayer.id },
+        cashSplit.investorShare,
+        `Bagi Hasil Sisa Kas Bangkrut (${COLOR_GROUP_LABELS[debtTile.group]})`,
+      )
+      bankruptDividendLog = `💼 Sisa kas bangkrut $${paid} dibagi: ${creditor.name} +$${cashSplit.ownerShare}, Investor ${investorPlayer.name} +$${cashSplit.investorShare} (aset properti tetap ke ${creditor.name}).`
+    }
   } else {
     if (state.config.freeParkingJackpot) {
       nextPot += paid
@@ -5366,6 +5457,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     state.logs,
     `${currentPlayer.name} menyatakan BANGKRUT (tidak sanggup melunasi ${debt.reasonLabel})!`,
   )
+  if (bankruptDividendLog) logs = appendLog(logs, bankruptDividendLog)
   for (const invLog of settled.investmentLogs) logs = appendLog(logs, invLog)
 
   const winner = checkWinner(settled.players)
@@ -7516,16 +7608,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
     logs = appendLog(logs, `🔁 Efek Sewa Terbalik ${nextPlayer.name} telah berakhir.`)
   }
 
-  const prevRentPhase = state.rentPhase ?? getRentPhaseFromTurn(state.turnNumber)
-  const nextRentPhase = Math.max(prevRentPhase, getRentPhaseFromTurn(nextTurnNumber))
-  if (nextRentPhase > prevRentPhase) {
-    const multiplier = getRentPhaseMultiplier(nextRentPhase)
-    logs = appendLog(
-      logs,
-      `🔥 Memasuki FASE ${nextRentPhase} (Putaran #${nextTurnNumber})! Tarif sewa seluruh properti sekarang dikali ${formatRentMultiplier(multiplier)}!`,
-    )
-    events.push({ type: 'RENT_PHASE_ADVANCED', phase: nextRentPhase, multiplier })
-  }
+  const nextRentPhase = state.rentPhase ?? 1
 
   const nextPlayers = state.players.map((p) => {
     if (p.id === nextPlayer.id) {

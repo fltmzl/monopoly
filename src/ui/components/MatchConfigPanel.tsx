@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, Dices, RotateCcw, Shuffle, SlidersHorizontal, Sparkles } from 'lucide-react'
-import { DEFAULT_GAME_CONFIG, type GameConfig } from '../../engine'
+import {
+  DEFAULT_GAME_CONFIG,
+  RENT_PHASE_PACE_LABELS,
+  type GameConfig,
+  type RentPhasePace,
+} from '../../engine'
 import { GamePillButton } from './GamePillButton'
 
 interface NumberRuleRowProps {
@@ -120,6 +125,8 @@ export function MatchConfigPanel({
   const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
   const isSkillsOn = Boolean(config.skillsEnabled)
   const isRandomSkills = isSkillsOn && config.skillDraftMode === 'random'
+  const rentPhasePace: RentPhasePace = config.rentPhasePace ?? 'medium'
+  const paceMeta = RENT_PHASE_PACE_LABELS[rentPhasePace]
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
@@ -201,6 +208,7 @@ export function MatchConfigPanel({
             {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
             {config.investorCardsEnabled !== false ? ' • Investor Kompleks' : ''}
+            {` • Fase ${paceMeta.name}`}
             {isSkillsOn ? (isRandomSkills ? ' • Skill Acak' : ' • Pilih Skill') : ' • Tanpa Skill'}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>
@@ -295,11 +303,48 @@ export function MatchConfigPanel({
 
           <ToggleRuleRow
             label="Kartu Investor Kompleks (1%–40%)"
-            description="Pemain yang berhenti di komplek lengkap lawan boleh menanam saham (+25% premi) untuk bagi hasil, gratis sewa, & +15% Korporat"
+            description="Maks 2 komplek per pemain; mampir di komplek lengkap lawan untuk bagi hasil, gratis sewa, & +15% Korporat"
             checked={config.investorCardsEnabled !== false}
             disabled={readOnly}
             onChange={(investorCardsEnabled) => onChange({ investorCardsEnabled })}
           />
+
+          <div className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-white">Kecepatan Fase Sewa</span>
+              <span className="text-[10px] font-bold text-amber-300">{paceMeta.schedule}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['fast', 'medium', 'eternal'] as RentPhasePace[]).map((paceKey) => {
+                const meta = RENT_PHASE_PACE_LABELS[paceKey]
+                const active = rentPhasePace === paceKey
+                return (
+                  <button
+                    key={paceKey}
+                    type="button"
+                    disabled={readOnly}
+                    title={meta.description}
+                    onClick={() => onChange({ rentPhasePace: paceKey })}
+                    className={`rounded-xl border-2 px-2 py-1.5 text-center transition ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                        : 'border-white/10 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+                  >
+                    <div className="text-[11px] font-extrabold">
+                      {meta.emoji} {meta.name}
+                    </div>
+                    <div className="mt-0.5 text-[9px] font-bold opacity-80">
+                      {meta.schedule.replace('Putaran ', '')}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-1.5 text-[10px] font-semibold text-slate-400">
+              {paceMeta.description} (1 putaran = semua pemain aktif melewati MULAI.)
+            </div>
+          </div>
 
           <ToggleRuleRow
             label="Skill Pemain (8 Pasif + 8 Aktif)"

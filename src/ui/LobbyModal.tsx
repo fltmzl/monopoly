@@ -37,6 +37,7 @@ import {
   DEFAULT_DICE_SKIN,
   DEFAULT_GAME_CONFIG,
   GACHA_DICE_SKINS,
+  RENT_PHASE_PACE_LABELS,
   getDiceSkinMeta,
   normalizeGameConfig,
   pickUnusedColor,
@@ -1371,6 +1372,13 @@ export function LobbyModal() {
                         : activeMatchConfig.skillDraftMode === 'random'
                           ? 'Random'
                           : 'Pilih Sendiri'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
+                    <span className="text-sky-100">Fase Sewa</span>
+                    <span className="text-amber-200">
+                      {RENT_PHASE_PACE_LABELS[activeMatchConfig.rentPhasePace ?? 'medium'].emoji}{' '}
+                      {RENT_PHASE_PACE_LABELS[activeMatchConfig.rentPhasePace ?? 'medium'].name}
                     </span>
                   </div>
                   <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">

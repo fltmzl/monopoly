@@ -313,6 +313,7 @@ export interface AmnestyOffer {
 }
 
 export type SkillDraftMode = 'pick' | 'random'
+export type RentPhasePace = 'fast' | 'medium' | 'eternal'
 
 export interface GameConfig {
   startingCash: number
@@ -327,6 +328,7 @@ export interface GameConfig {
   skillsEnabled?: boolean
   skillDraftMode?: SkillDraftMode
   investorCardsEnabled?: boolean
+  rentPhasePace?: RentPhasePace
 }
 
 export interface GameState {

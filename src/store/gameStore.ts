@@ -60,7 +60,8 @@ import {
   decideBotAction,
   formatRentMultiplier,
   gameReducer,
-  getRentPhaseFromTurn,
+  getBoardRoundFromPlayers,
+  getRentPhaseFromRound,
   getRentPhaseMultiplier,
   getTileById,
   normalizeDiceSkinId,
@@ -2995,15 +2996,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     }),
 
-  devSetTurnNumber: (turnNumber, bumpMinLap = false) =>
+  devSetTurnNumber: (roundNumber, bumpMinLap = false) =>
     set((s) => {
-      const nextTurn = Math.max(1, Math.round(turnNumber))
-      const prevPhase = s.game.rentPhase ?? getRentPhaseFromTurn(s.game.turnNumber)
-      const nextPhase = getRentPhaseFromTurn(nextTurn)
+      const pace = s.game.config.rentPhasePace ?? 'medium'
+      const currRound = getBoardRoundFromPlayers(s.game.players)
+      const targetRound = bumpMinLap ? currRound + 1 : Math.max(1, Math.round(roundNumber))
+      const targetMinLaps = Math.max(0, targetRound - 1)
+      const prevPhase = s.game.rentPhase ?? getRentPhaseFromRound(currRound, pace)
+      const nextPlayers = s.game.players.map((p) => {
+        if (p.bankrupt) return p
+        if (bumpMinLap) return { ...p, laps: p.laps + 1 }
+        return { ...p, laps: targetMinLaps }
+      })
+      const nextRound = getBoardRoundFromPlayers(nextPlayers)
+      const nextPhase = getRentPhaseFromRound(nextRound, pace)
       const nextMultiplier = getRentPhaseMultiplier(nextPhase)
-      const nextPlayers = bumpMinLap
-        ? s.game.players.map((p) => (p.bankrupt ? p : { ...p, laps: p.laps + 1 }))
-        : s.game.players
       const enteredHigherPhase = nextPhase > prevPhase
       if (enteredHigherPhase && !s.soundMuted) {
         soundFX.playDouble()
@@ -3021,15 +3028,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           : s.activeBanner,
         game: {
           ...s.game,
-          turnNumber: nextTurn,
           rentPhase: nextPhase,
           players: nextPlayers,
           logs: [
             enteredHigherPhase
-              ? `[DEV] Putaran #${nextTurn} → Memasuki FASE ${nextPhase} (Sewa ${formatRentMultiplier(nextMultiplier)})!`
-              : bumpMinLap
-                ? `[DEV] Simulasi Putaran #${nextTurn} (+1 lap seluruh pemain aktif).`
-                : `[DEV] Simulasi Putaran #${nextTurn} (Fase ${nextPhase} • ${formatRentMultiplier(nextMultiplier)}).`,
+              ? `[DEV] Putaran START #${nextRound} → Memasuki FASE ${nextPhase} (Sewa ${formatRentMultiplier(nextMultiplier)})!`
+              : `[DEV] Simulasi Putaran START #${nextRound} (Min Lap: ${Math.max(0, nextRound - 1)} • Fase ${nextPhase} • ${formatRentMultiplier(nextMultiplier)}).`,
             ...s.game.logs,
           ].slice(0, 40),
         },

@@ -15,10 +15,13 @@ import {
   decideBotAction,
   formatRentMultiplier,
   gameReducer,
+  getBoardRoundFromPlayers,
   getPickpocketCandidates,
   getPickpocketTargets,
+  getRentPhaseFromRound,
   getRentPhaseFromTurn,
   getRentPhaseMultiplier,
+  getRentPhaseStartRound,
   getRentPhaseStartTurn,
   getTileById,
   isTileBlockedFromTrade,
@@ -2362,20 +2365,31 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(accepted.state.owners[39]).toBe('p1')
   })
 
-  it('escalates rent multiplier (1 -> 1.2 -> 1.5 -> 1.7 -> 2) per doubling-turn rent phase (30 -> 90 -> 210 -> 450) across properties, railroads, and utilities', () => {
+  it('escalates rent multiplier (1 -> 1.2 -> 1.5 -> 1.7 -> 2) per START-lap round & RentPhasePace config (fast/medium/eternal)', () => {
+    // 3 pace schedules: fast (5/15/35/75), medium default (10/30/70/150), eternal (30/90/210/450)
     expect(RENT_PHASE_BASE_TURNS).toBe(30)
-    expect(getRentPhaseStartTurn(1)).toBe(1)
-    expect(getRentPhaseStartTurn(2)).toBe(30)
-    expect(getRentPhaseStartTurn(3)).toBe(90)
-    expect(getRentPhaseStartTurn(4)).toBe(210)
-    expect(getRentPhaseStartTurn(5)).toBe(450)
-    expect(getRentPhaseFromTurn(1)).toBe(1)
-    expect(getRentPhaseFromTurn(29)).toBe(1)
-    expect(getRentPhaseFromTurn(30)).toBe(2)
-    expect(getRentPhaseFromTurn(89)).toBe(2)
-    expect(getRentPhaseFromTurn(90)).toBe(3)
-    expect(getRentPhaseFromTurn(209)).toBe(3)
-    expect(getRentPhaseFromTurn(210)).toBe(4)
+    expect(getRentPhaseStartRound(1, 'fast')).toBe(1)
+    expect(getRentPhaseStartRound(2, 'fast')).toBe(5)
+    expect(getRentPhaseStartRound(3, 'fast')).toBe(15)
+    expect(getRentPhaseStartRound(4, 'fast')).toBe(35)
+    expect(getRentPhaseStartRound(5, 'fast')).toBe(75)
+
+    expect(getRentPhaseStartRound(1, 'medium')).toBe(1)
+    expect(getRentPhaseStartRound(2, 'medium')).toBe(10)
+    expect(getRentPhaseStartRound(3, 'medium')).toBe(30)
+    expect(getRentPhaseStartRound(4, 'medium')).toBe(70)
+    expect(getRentPhaseStartRound(5, 'medium')).toBe(150)
+
+    expect(getRentPhaseStartTurn(1, 'eternal')).toBe(1)
+    expect(getRentPhaseStartTurn(2, 'eternal')).toBe(30)
+    expect(getRentPhaseStartTurn(3, 'eternal')).toBe(90)
+    expect(getRentPhaseStartTurn(4, 'eternal')).toBe(210)
+    expect(getRentPhaseStartTurn(5, 'eternal')).toBe(450)
+    expect(getRentPhaseFromTurn(1, 'eternal')).toBe(1)
+    expect(getRentPhaseFromTurn(29, 'eternal')).toBe(1)
+    expect(getRentPhaseFromTurn(30, 'eternal')).toBe(2)
+    expect(getRentPhaseFromRound(9, 'medium')).toBe(1)
+    expect(getRentPhaseFromRound(10, 'medium')).toBe(2)
     expect(getRentPhaseMultiplier(1)).toBe(1)
     expect(getRentPhaseMultiplier(2)).toBe(1.2)
     expect(getRentPhaseMultiplier(3)).toBe(1.5)
@@ -2387,7 +2401,9 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(formatRentMultiplier(2)).toBe('2×')
 
     const initial = createInitialGameState(PLAYERS, { shuffleDecks: false, config: CLASSIC_CONFIG })
+    expect(initial.config.rentPhasePace).toBe('medium')
     expect(initial.rentPhase).toBe(1)
+    expect(getBoardRoundFromPlayers(initial.players)).toBe(1)
 
     const tile3 = getTileById(3)! // Brown complex
     const airport5 = getTileById(5)! // Railroad
@@ -2424,18 +2440,30 @@ describe('Monopoly Fase 1 Engine', () => {
       Math.floor(utilFase1 * 1.2),
     )
 
-    // Ending turn 29 -> turn 30 automatically advances to Fase 2 and emits RENT_PHASE_ADVANCED
-    const turn29Ready: GameState = {
-      ...initial,
-      turnNumber: 29,
-      phase: 'awaiting_end_turn',
-      rentPhase: 1,
-    }
-    const enteredFase2 = gameReducer(turn29Ready, {
-      type: 'END_TURN',
-      playerId: 'p1',
+    // Individual turns ending MUST NOT advance rentPhase while a player still hasn't crossed START!
+    const fastInitial = createInitialGameState(PLAYERS, {
+      shuffleDecks: false,
+      config: { ...CLASSIC_CONFIG, rentPhasePace: 'fast' }, // Fase 2 at boardRound #5 (min laps >= 4)
     })
-    expect(enteredFase2.state.turnNumber).toBe(30)
+    // p1 has laps=5, p2 still at laps=3 -> min laps is 3 -> boardRound #4 (still Fase 1 even if turnNumber is 45!)
+    const waitingSlowest: GameState = {
+      ...fastInitial,
+      turnNumber: 45,
+      currentPlayerIndex: 1,
+      rentPhase: 1,
+      players: fastInitial.players.map((p, idx) =>
+        idx === 0 ? { ...p, laps: 5 } : { ...p, position: 38, laps: 3 },
+      ),
+    }
+    expect(getBoardRoundFromPlayers(waitingSlowest.players)).toBe(4)
+
+    // When lagging player p2 crosses START (38 + 4 -> #2), p2 laps becomes 4 -> min laps = 4 -> boardRound #5 -> Fase 2!
+    const enteredFase2 = gameReducer(waitingSlowest, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(getBoardRoundFromPlayers(enteredFase2.state.players)).toBe(5)
     expect(enteredFase2.state.rentPhase).toBe(2)
     expect(
       enteredFase2.events.some(
@@ -2448,6 +2476,7 @@ describe('Monopoly Fase 1 Engine', () => {
       ...enteredFase2.state,
       owners: { 3: 'p1' },
       currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
       players: enteredFase2.state.players.map((p, idx) => (idx === 1 ? { ...p, position: 0 } : p)),
     }
     const afterRentRoll = gameReducer(setupRentLand, {
@@ -2457,7 +2486,7 @@ describe('Monopoly Fase 1 Engine', () => {
     })
     const expectedRentFase2 = Math.floor(basePropRent * 1.2)
     expect(afterRentRoll.state.players[0].cash).toBe(STARTING_CASH + expectedRentFase2)
-    expect(afterRentRoll.state.players[1].cash).toBe(STARTING_CASH - expectedRentFase2)
+    expect(afterRentRoll.state.players[1].cash).toBe(STARTING_CASH + GO_SALARY - expectedRentFase2)
   })
 
   it('nerfs deploy_trap skill into Jaring Taktis (net_snare): pulls ±1 landings (4 or 6 -> 5) without mid-path interception', () => {
@@ -2832,5 +2861,119 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(ownerBankruptToThird.state.owners[3]).toBe('p3')
     expect(ownerBankruptToThird.state.complexInvestors?.brown?.investorId).toBe('p2')
     expect(ownerBankruptToThird.state.complexInvestors?.brown?.sharePercent).toBe(30)
+  })
+
+  it('caps manual investor purchases at 2 complexes (allowing Top-Up & bankruptcy windfall) and splits 3rd-party bankrupt victim cash between owner & investor', () => {
+    const fourPlayers: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'OwnerA', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'InvestorB', isBot: false, color: '#3b82f6', token: 'rocket' },
+      { id: 'p3', name: 'VictimC', isBot: false, color: '#22c55e', token: 'car' },
+      { id: 'p4', name: 'OwnerD', isBot: false, color: '#facc15', token: 'hat' },
+    ]
+    const cfg = { ...CLASSIC_CONFIG, investorCardsEnabled: true }
+    const base = createInitialGameState(fourPlayers, { shuffleDecks: false, config: cfg })
+
+    // p2 ALREADY holds 2 invested complexes (brown 20% + pink 20%), while p4 owns complete lightBlue (#6, #8, #9)
+    const setup: GameState = {
+      ...base,
+      owners: {
+        1: 'p1',
+        3: 'p1',
+        11: 'p4',
+        13: 'p4',
+        14: 'p4',
+        6: 'p4',
+        8: 'p4',
+        9: 'p4',
+        5: 'p3',
+      },
+      complexInvestors: {
+        brown: { group: 'brown', investorId: 'p2', sharePercent: 40, totalInvested: 60, investedAtTurn: 2 },
+        pink: { group: 'pink', investorId: 'p2', sharePercent: 20, totalInvested: 110, investedAtTurn: 3 },
+      },
+      players: base.players.map((p) => {
+        if (p.id === 'p1') return { ...p, cash: 500 }
+        if (p.id === 'p2') return { ...p, cash: 1000, position: 0 }
+        if (p.id === 'p3') return { ...p, cash: 100, position: 3 }
+        return { ...p, cash: 1000, position: 0 }
+      }),
+    }
+
+    // 1) p2 already has 2 complexes -> landing on p4's uninvested lightBlue (#6) MUST NOT offer 3rd complex!
+    const tryThirdComplex = gameReducer(
+      { ...setup, currentPlayerIndex: 1, phase: 'awaiting_roll' },
+      { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [2, 4] },
+    )
+    expect(tryThirdComplex.state.players[1].position).toBe(6)
+    expect(tryThirdComplex.state.phase).toBe('awaiting_end_turn')
+    expect(tryThirdComplex.state.pendingInvestmentOffer).toBeNull()
+
+    // 2) p2 CAN still Top-Up existing 2nd complex (pink at #11) from 20% -> 40%!
+    const topUpExisting = gameReducer(
+      {
+        ...setup,
+        currentPlayerIndex: 1,
+        phase: 'awaiting_roll',
+        players: setup.players.map((p) => (p.id === 'p2' ? { ...p, position: 8 } : p)),
+      },
+      { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] }, // 8 + 3 = 11 (pink!)
+    )
+    expect(topUpExisting.state.phase).toBe('awaiting_investment_decision')
+    expect(topUpExisting.state.pendingInvestmentOffer?.group).toBe('pink')
+    expect(topUpExisting.state.pendingInvestmentOffer?.currentSharePercent).toBe(20)
+
+    // 3) Bug fix verification: Victim p3 has $100 cash & declares bankrupt on p1's invested brown complex (#3, Investor p2 40%)
+    // Remaining cash ($100) MUST split: +$60 to Owner p1, +$40 to Investor p2, while p3's property (#5) moves to creditor p1!
+    const victimBankrupt = gameReducer(
+      {
+        ...setup,
+        currentPlayerIndex: 2,
+        phase: 'awaiting_debt_settlement',
+        pendingDebt: {
+          playerId: 'p3',
+          amount: 9999,
+          creditorId: 'p1',
+          reasonLabel: 'Sewa Teluk Ha Long ke OwnerA',
+          tileId: 3,
+          taxTileId: null,
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'DECLARE_BANKRUPT', playerId: 'p3' },
+    )
+    expect(victimBankrupt.state.players[0].cash).toBe(560) // Owner p1: 500 + 60
+    expect(victimBankrupt.state.players[1].cash).toBe(1040) // Investor p2: 1000 + 40!
+    expect(victimBankrupt.state.owners[5]).toBe('p1') // Transferred property still moves to creditor p1
+    expect(
+      victimBankrupt.events.some(
+        (e) => e.type === 'INVESTMENT_DIVIDEND_PAID' && e.investorId === 'p2' && e.amount === 40,
+      ),
+    ).toBe(true)
+
+    // 4) Bankruptcy inheritance windfall (Opsi 1): even though p2 already has 2/2 complexes,
+    // bankrupting p4 (who held lightBlue share? Or bankrupting investor p3 who held lightBlue share) transfers 3rd share to p2!
+    const windfallSetup: GameState = {
+      ...setup,
+      owners: { ...setup.owners, 6: 'p4', 8: 'p4', 9: 'p4', 5: 'p2' },
+      complexInvestors: {
+        ...setup.complexInvestors,
+        lightBlue: { group: 'lightBlue', investorId: 'p3', sharePercent: 30, totalInvested: 120, investedAtTurn: 2 },
+      },
+      currentPlayerIndex: 2,
+      phase: 'awaiting_debt_settlement',
+      pendingDebt: {
+        playerId: 'p3',
+        amount: 9999,
+        creditorId: 'p2',
+        reasonLabel: 'Sewa Bandara Soetta',
+        tileId: 5,
+        taxTileId: null,
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    }
+    const windfall = gameReducer(windfallSetup, { type: 'DECLARE_BANKRUPT', playerId: 'p3' })
+    expect(windfall.state.complexInvestors?.lightBlue?.investorId).toBe('p2')
+    expect(windfall.state.complexInvestors?.brown?.investorId).toBe('p2')
+    expect(windfall.state.complexInvestors?.pink?.investorId).toBe('p2')
   })
 })

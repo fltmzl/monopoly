@@ -14,9 +14,11 @@ import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
   MAX_COMPLEX_INVESTOR_SHARE,
+  MAX_PLAYER_INVESTED_COMPLEXES,
   calculateTileRent,
   computeInvestorPurchaseCost,
   computeMaxAffordableInvestPercent,
+  countPlayerInvestments,
   getColorGroupTiles,
   splitAmountByShare,
 } from '../engine'
@@ -71,6 +73,8 @@ export function InvestorOfferModal() {
   const groupLabel = COLOR_GROUP_LABELS[offer.group]
   const countryCode = groupTiles.find((t) => t.countryCode)?.countryCode
   const isTopUp = offer.currentSharePercent > 0
+  const heldComplexCount = countPlayerInvestments(game, currentPlayer.id)
+  const slotAfterInvest = isTopUp ? heldComplexCount : heldComplexCount + 1
 
   const clampedDelta = Math.max(1, Math.min(offer.maxAddPercent, selectedPercent))
   const baseShareCost = Math.round(offer.valuation * (clampedDelta / 100))
@@ -195,6 +199,9 @@ export function InvestorOfferModal() {
               <div className="flex flex-wrap items-center gap-1.5">
                 <GameBadge tone="gold" className="text-[10px]">
                   {isTopUp ? '📈 TOP-UP SAHAM INVESTOR' : '💼 PELUANG INVESTOR KOMPLEKS'}
+                </GameBadge>
+                <GameBadge tone="sky" className="text-[10px]">
+                  Slot: {heldComplexCount}/{MAX_PLAYER_INVESTED_COMPLEXES} Kompleks
                 </GameBadge>
                 {countryCode && <CountryFlag code={countryCode} className="h-3.5 w-5 rounded-sm" />}
               </div>
@@ -389,11 +396,13 @@ export function InvestorOfferModal() {
             <li className="flex items-start gap-1.5">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
               <span>
-                <strong>Risiko Dilusi &amp; Gadai:</strong> Jika uang tunaimu kurang saat tagihan
-                patungan muncul, pemilik menalangi penuh &amp;{' '}
-                <strong>% sahammu otomatis turun (dilusi)</strong>. Petak yang sedang digadai tidak
-                memberi dividen ($0). Tidak ada fitur Buyback pemilik; bisa Top-Up hingga 40% saat
-                singgah lagi.
+                <strong>Batas Portofolio &amp; Dilusi:</strong> Maksimal beli di{' '}
+                <strong>{MAX_PLAYER_INVESTED_COMPLEXES} kompleks</strong> per pemain (slotmu setelah
+                ini: <strong>{slotAfterInvest}/{MAX_PLAYER_INVESTED_COMPLEXES}</strong>; Top-Up di
+                kompleks yg sudah dipegang tetap boleh hingga 40%, dan warisan saham lawan bangkrut
+                tetap bisa diterima). Jika kas kurang saat tagihan patungan muncul,{' '}
+                <strong>% sahammu otomatis turun (dilusi)</strong>. Petak digadai memberi $0 dividen;
+                tidak ada fitur Buyback pemilik.
               </span>
             </li>
           </ul>

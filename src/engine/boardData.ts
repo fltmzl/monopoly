@@ -1,4 +1,4 @@
-import type { ColorGroup, GameConfig, Tile } from './types'
+import type { ColorGroup, GameConfig, Player, RentPhasePace, Tile } from './types'
 
 export const BOARD_SIZE = 40
 export const MIN_PLAYERS = 2
@@ -9,21 +9,72 @@ export const JAIL_TILE_ID = 10
 export const JAIL_BAIL_COST = 50
 export const RAILROAD_RENT_LEVELS = [35, 75, 150, 300] as const
 export const UTILITY_DICE_MULTIPLIERS = [10, 20] as const
-export const RENT_PHASE_BASE_TURNS = 30
+export const RENT_PHASE_PACE_BASE_ROUNDS: Record<RentPhasePace, number> = {
+  fast: 5,
+  medium: 10,
+  eternal: 30,
+}
+export const RENT_PHASE_PACE_LABELS: Record<
+  RentPhasePace,
+  { name: string; emoji: string; schedule: string; description: string }
+> = {
+  fast: {
+    name: 'Kilat',
+    emoji: '⚡',
+    schedule: 'Putaran #5 → #15 → #35 → #75',
+    description: 'Tempo cepat: eskalasi sewa tiap jarak 5 putaran START (5 → 15 → 35 → 75).',
+  },
+  medium: {
+    name: 'Seimbang',
+    emoji: '⚖️',
+    schedule: 'Putaran #10 → #30 → #70 → #150',
+    description: 'Standar PolyVille: eskalasi sewa tiap jarak 10 putaran START (10 → 30 → 70 → 150).',
+  },
+  eternal: {
+    name: 'Dinasti Abadi',
+    emoji: '👑',
+    schedule: 'Putaran #30 → #90 → #210 → #450',
+    description: 'Marathon Sultan: eskalasi sewa jarak epik (30 → 90 → 210 → 450 putaran START).',
+  },
+}
+export const RENT_PHASE_BASE_TURNS = RENT_PHASE_PACE_BASE_ROUNDS.eternal
 
-export function getRentPhaseStartTurn(rentPhase = 1): number {
-  const safePhase = Number.isFinite(rentPhase) ? Math.max(1, Math.trunc(rentPhase)) : 1
-  if (safePhase <= 1) return 1
-  return RENT_PHASE_BASE_TURNS * (2 ** (safePhase - 1) - 1)
+export function getRentPhaseBaseRounds(pace: RentPhasePace = 'medium'): number {
+  return RENT_PHASE_PACE_BASE_ROUNDS[pace] ?? RENT_PHASE_PACE_BASE_ROUNDS.medium
 }
 
-export function getRentPhaseFromTurn(turnNumber = 1): number {
-  const safeTurn = Number.isFinite(turnNumber) ? Math.max(1, Math.trunc(turnNumber)) : 1
+export function getRentPhaseStartTurn(
+  rentPhase = 1,
+  pace: RentPhasePace = 'medium',
+): number {
+  const safePhase = Number.isFinite(rentPhase) ? Math.max(1, Math.trunc(rentPhase)) : 1
+  if (safePhase <= 1) return 1
+  return getRentPhaseBaseRounds(pace) * (2 ** (safePhase - 1) - 1)
+}
+
+export function getRentPhaseFromTurn(
+  roundNumber = 1,
+  pace: RentPhasePace = 'medium',
+): number {
+  const safeTurn = Number.isFinite(roundNumber) ? Math.max(1, Math.trunc(roundNumber)) : 1
   let phase = 1
-  while (safeTurn >= getRentPhaseStartTurn(phase + 1)) {
+  while (safeTurn >= getRentPhaseStartTurn(phase + 1, pace)) {
     phase += 1
   }
   return phase
+}
+
+export const getRentPhaseStartRound = getRentPhaseStartTurn
+export const getRentPhaseFromRound = getRentPhaseFromTurn
+
+export function getBoardRoundFromPlayers(
+  players: readonly Pick<Player, 'bankrupt' | 'laps'>[],
+): number {
+  const active = players.filter((p) => !p.bankrupt)
+  const pool = active.length > 0 ? active : players
+  if (pool.length === 0) return 1
+  const minLaps = Math.min(...pool.map((p) => Math.max(0, Math.trunc(p.laps ?? 0))))
+  return minLaps + 1
 }
 
 export function getRentPhaseMultiplier(rentPhase = 1): number {
@@ -75,6 +126,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   skillsEnabled: true,
   skillDraftMode: 'pick',
   investorCardsEnabled: true,
+  rentPhasePace: 'medium',
 }
 
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
@@ -122,6 +174,12 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       typeof partial?.investorCardsEnabled === 'boolean'
         ? partial.investorCardsEnabled
         : DEFAULT_GAME_CONFIG.investorCardsEnabled,
+    rentPhasePace:
+      partial?.rentPhasePace === 'fast' ||
+      partial?.rentPhasePace === 'medium' ||
+      partial?.rentPhasePace === 'eternal'
+        ? partial.rentPhasePace
+        : DEFAULT_GAME_CONFIG.rentPhasePace,
   }
 }
 

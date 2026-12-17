@@ -12,14 +12,16 @@ import {
   ACTIVE_SKILLS,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
+  MAX_PLAYER_INVESTED_COMPLEXES,
   PASSIVE_SKILLS,
   RAILROAD_RENT_LEVELS,
-  RENT_PHASE_BASE_TURNS,
+  RENT_PHASE_PACE_LABELS,
   UTILITY_DICE_MULTIPLIERS,
   formatRentMultiplier,
   getRentPhaseMultiplier,
-  getRentPhaseStartTurn,
+  getRentPhaseStartRound,
   type ColorGroup,
+  type RentPhasePace,
 } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameBadge, GameButton, GameModal, GamePanel, ModalSearchInput } from './components'
@@ -68,6 +70,7 @@ function ManualSection({
 export function ManualBookModal() {
   const open = useGameStore((s) => s.manualBookOpen)
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
+  const rentPhasePace = useGameStore((s) => s.game?.config?.rentPhasePace ?? 'medium')
 
   const [activeTab, setActiveTab] = useState<ManualTab>('dasar')
   const [query, setQuery] = useState('')
@@ -84,10 +87,10 @@ export function ManualBookModal() {
     () =>
       [1, 2, 3, 4, 5].map((phase) => ({
         phase,
-        turn: getRentPhaseStartTurn(phase),
+        turn: getRentPhaseStartRound(phase, rentPhasePace),
         mult: formatRentMultiplier(getRentPhaseMultiplier(phase)),
       })),
-    [],
+    [rentPhasePace],
   )
 
   if (!open) return null
@@ -311,9 +314,19 @@ export function ManualBookModal() {
                       <strong>1 set lengkap sekaligus</strong>.
                     </li>
                     <li>
-                      <strong>Eskalasi Fase Sewa:</strong> Setiap jarak putaran berlipat ganda (basis{' '}
-                      {RENT_PHASE_BASE_TURNS} putaran), seluruh tarif sewa naik agar game tidak
-                      berlarut-larut:
+                      <strong>Eskalasi Fase Sewa (Berdasarkan Putaran START):</strong> Permainan
+                      dimulai dari <strong>Putaran #1</strong> dan baru bertambah{' '}
+                      <strong>+1 putaran</strong> setelah{' '}
+                      <strong>semua pemain aktif selesai melewati petak MULAI (START)</strong>{' '}
+                      (mengikuti pemain paling tertinggal). Saat mencapai ambang batas kecepatan yang
+                      dipilih di Aturan Match (
+                      {(['fast', 'medium', 'eternal'] as RentPhasePace[])
+                        .map(
+                          (k) =>
+                            `${RENT_PHASE_PACE_LABELS[k].emoji} ${RENT_PHASE_PACE_LABELS[k].name}: ${RENT_PHASE_PACE_LABELS[k].schedule.replace('Putaran ', '')}`,
+                        )
+                        .join(' | ')}
+                      ), tarif sewa naik:
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {rentPhases.map((p) => (
                           <span
@@ -349,10 +362,13 @@ export function ManualBookModal() {
                   </div>
                   <ul className="list-disc space-y-1.5 pl-4">
                     <li>
-                      <strong>Syarat Kompleks:</strong> Hanya bisa di-invest saat kompleks warna sudah{' '}
+                      <strong>Syarat Kompleks &amp; Batas {MAX_PLAYER_INVESTED_COMPLEXES} Kompleks:</strong>{' '}
+                      Hanya bisa di-invest saat kompleks warna sudah{' '}
                       <strong>komplet &amp; dimiliki penuh 1 pemain</strong> (tetap boleh walau ada
-                      petak yang sedang digadai). Tidak ada batas berapa banyak kompleks yang boleh
-                      kamu invest, dan <strong>tidak ada fitur Buyback</strong> oleh pemilik.
+                      petak yang sedang digadai). Setiap pemain maksimal membeli saham di{' '}
+                      <strong>{MAX_PLAYER_INVESTED_COMPLEXES} kompleks</strong> (tetap boleh{' '}
+                      <strong>Top-Up</strong> hingga 40% di 2 kompleks tersebut, tidak ditawari beli
+                      kompleks ke-3). <strong>Tidak ada fitur Buyback</strong> oleh pemilik.
                     </li>
                     <li>
                       <strong>Wajib Mendarat Dulu:</strong> Kamu hanya mendapat penawaran investasi
@@ -428,15 +444,25 @@ export function ManualBookModal() {
                       menyatu jadi 100% penuh.
                     </li>
                     <li>
-                      <strong>Aturan Bangkrut:</strong>
+                      <strong>Aturan Bangkrut &amp; Warisan Saham:</strong>
                       <br />• Investor bangkrut ke <strong>pihak ketiga</strong> → saham otomatis{' '}
-                      <strong>pindah ke kreditur</strong>.
+                      <strong>pindah ke kreditur</strong>{' '}
+                      <em>
+                        (Catatan: jika kreditur sudah memegang batas beli 2 kompleks, saham hasil
+                        membangkrutkan lawan tetap sah diwarisi sebagai bonus, namun tetap tidak bisa
+                        membeli investasi kompleks baru lagi selama slot ≥ 2)
+                      </em>
+                      .
                       <br />• Investor bangkrut ke <strong>Pemilik kompleksnya sendiri</strong> atau{' '}
                       <strong>Bank</strong> → saham <strong>hangus</strong>.
                       <br />• Pemilik bangkrut ke <strong>Investornya</strong> → tanah disita dan saham{' '}
                       <strong>melebur jadi 100%</strong>.
                       <br />• Pemilik bangkrut ke <strong>pihak ketiga</strong> → tanah pindah ke
                       kreditur, saham investor <strong>tetap melekat</strong> (ke Bank → hangus).
+                      <br />• <strong>Korban ke-3 bangkrut di kompleks ber-investor:</strong> Sisa kas
+                      tunai korban dibagi sesuai <code>sharePercent%</code> antara Pemilik &amp;
+                      Investor; aset properti dan kartu simpanan korban tetap pindah ke Pemilik
+                      utama kompleks.
                     </li>
                   </ul>
                 </ManualSection>

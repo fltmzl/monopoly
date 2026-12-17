@@ -23,10 +23,11 @@ import {
   DICE_SKINS,
   JAIL_TILE_ID,
   formatRentMultiplier,
+  getBoardRoundFromPlayers,
   getDiceSkinMeta,
-  getRentPhaseFromTurn,
+  getRentPhaseFromRound,
   getRentPhaseMultiplier,
-  getRentPhaseStartTurn,
+  getRentPhaseStartRound,
 } from '../engine'
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
@@ -81,10 +82,12 @@ export function DevPanel() {
   const devSetDiceSkin = useGameStore((s) => s.devSetDiceSkin)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
 
-  const rentPhase = game.rentPhase ?? getRentPhaseFromTurn(game.turnNumber)
+  const rentPhasePace = game.config?.rentPhasePace ?? 'medium'
+  const boardRound = getBoardRoundFromPlayers(game.players)
+  const rentPhase = game.rentPhase ?? getRentPhaseFromRound(boardRound, rentPhasePace)
   const rentPhaseMultLabel = formatRentMultiplier(getRentPhaseMultiplier(rentPhase))
-  const nextPhaseAtTurn = getRentPhaseStartTurn(rentPhase + 1)
-  const turnsUntilNextPhase = Math.max(1, nextPhaseAtTurn - game.turnNumber)
+  const nextPhaseAtTurn = getRentPhaseStartRound(rentPhase + 1, rentPhasePace)
+  const turnsUntilNextPhase = Math.max(1, nextPhaseAtTurn - boardRound)
 
   const selectedBuildingTile = PROPERTY_TILES.find((t) => t.id === buildingTileId) ?? PROPERTY_TILES[0]
   const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
@@ -151,18 +154,18 @@ export function DevPanel() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1 font-extrabold text-amber-300 uppercase">
                     <Repeat className="h-3.5 w-3.5" />
-                    Simulasi Putaran
+                    Simulasi Putaran START
                   </span>
                   <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 font-display text-[11px] font-extrabold text-amber-200">
-                    #{game.turnNumber} • Lap {currentPlayer.laps}
+                    #{boardRound} (Lap {currentPlayer.laps})
                   </span>
                 </div>
 
                 <div className="grid grid-cols-5 gap-1">
                   {[
-                    { label: '+1', next: game.turnNumber + 1 },
-                    { label: '+5', next: game.turnNumber + 5 },
-                    { label: '+10', next: game.turnNumber + 10 },
+                    { label: '+1', next: boardRound + 1 },
+                    { label: '+5', next: boardRound + 5 },
+                    { label: '+10', next: boardRound + 10 },
                     { label: '#30', next: 30 },
                     { label: '#1', next: 1 },
                   ].map((preset) => (
@@ -192,7 +195,7 @@ export function DevPanel() {
                     size="sm"
                     onClick={() => {
                       const parsed = Number.parseInt(turnInput, 10)
-                      devSetTurnNumber(Number.isFinite(parsed) ? parsed : game.turnNumber)
+                      devSetTurnNumber(Number.isFinite(parsed) ? parsed : boardRound)
                     }}
                   >
                     Set Putaran
@@ -200,7 +203,7 @@ export function DevPanel() {
                   <button
                     type="button"
                     title="Tambah +1 lap (melewati MULAI) ke semua pion aktif"
-                    onClick={() => devSetTurnNumber(game.turnNumber, true)}
+                    onClick={() => devSetTurnNumber(boardRound, true)}
                     className="flex-1 cursor-pointer rounded-lg border border-emerald-400/35 bg-emerald-500/20 px-2 py-1 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
                   >
                     +1 Lap Semua
@@ -221,7 +224,7 @@ export function DevPanel() {
                   <div className="grid grid-cols-3 gap-1">
                     {[1, 2, 3, 4, 5].map((phaseNum) => {
                       const active = rentPhase === phaseNum
-                      const phaseStartTurn = getRentPhaseStartTurn(phaseNum)
+                      const phaseStartTurn = getRentPhaseStartRound(phaseNum, rentPhasePace)
                       return (
                         <button
                           key={phaseNum}
