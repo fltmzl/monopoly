@@ -16,23 +16,7 @@ import {
   toSavedSessionSummary,
 } from './saveStore'
 
-function const SERVER_BOOT_ID = Date.now().toString(36)
-
-function readDistBuildVersion(): { buildId?: string; builtAt?: string } | null {
-  try {
-    const versionFile = resolve(process.cwd(), 'dist', 'version.json')
-    if (!existsSync(versionFile)) return null
-    const parsed = JSON.parse(readFileSync(versionFile, 'utf8')) as {
-      buildId?: string
-      builtAt?: string
-    }
-    return parsed?.buildId ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-loadEnvFiles() {
+function loadEnvFiles() {
   for (const filename of ['.env.local', '.env']) {
     const filePath = resolve(process.cwd(), filename)
     if (!existsSync(filePath)) continue
