@@ -514,6 +514,18 @@ function pickBannerFromEvents(
     }
   }
 
+  const invSold = events.find((e) => e.type === 'INVESTMENT_SOLD')
+  if (invSold) {
+    const invP = state.players.find((p) => p.id === invSold.investorId)
+    const grpLabel = COLOR_GROUP_LABELS[invSold.group]
+    return {
+      title: `💵 SAHAM DIJUAL +$${invSold.refund.toLocaleString()}!`,
+      subtitle: `${invP?.name ?? 'Investor'} cairkan ${invSold.soldPercent}% saham ${grpLabel}${invSold.remainingPercent > 0 ? ` (sisa ${invSold.remainingPercent}%)` : ' (lepas penuh)'}`,
+      tone: 'green',
+      durationMs: 3200,
+    }
+  }
+
   const debtIncurred = events.find((e) => e.type === 'DEBT_INCURRED')
   if (debtIncurred) {
     const debtor = state.players.find((p) => p.id === debtIncurred.playerId)
@@ -893,6 +905,9 @@ function deriveEmotesFromEvents(events: GameEvent[], state: GameState): Record<s
         break
       case 'INVESTMENT_DILUTED':
         emotes[ev.investorId] = 'Saham terdilusi! 📉'
+        break
+      case 'INVESTMENT_SOLD':
+        emotes[ev.investorId] = `Cair +$${ev.refund}! 💵`
         break
       case 'TRAP_TRIGGERED':
         emotes[ev.victimId] = 'KENA RANJAU! 💥'

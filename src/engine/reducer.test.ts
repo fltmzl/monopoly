@@ -8,14 +8,20 @@ import {
   PLAYER_COLORS,
   RENT_PHASE_BASE_TURNS,
   STARTING_CASH,
+  calculateMaxLiquidationCash,
   calculateTileRent,
   canMortgageProperty,
   canSellHouse,
+  computeComplexValuation,
+  computeInvestorPartialRent,
+  computeInvestorPurchaseCost,
+  computeInvestorSellRefund,
   createInitialGameState,
   decideBotAction,
   formatRentMultiplier,
   gameReducer,
   getBoardRoundFromPlayers,
+  getInvestorPremiumRate,
   getPickpocketCandidates,
   getPickpocketTargets,
   getRentPhaseFromRound,
@@ -2666,7 +2672,8 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(p3Lands.state.players[1].cash).toBe(461 + 2)
     expect(p3Lands.state.players[2].cash).toBe(490)
 
-    // 3) Returning investor p2 lands on #3 -> FREE RENT ($0) & gets Top-Up offer up to 40%!
+    // 3) Returning investor p2 at 20% (< 40%) lands on #3 -> pays partial rent Cara 2: ($10 * 0.5) * 0.8 = $4 to p1,
+    // then gets Top-Up offer up to 40%! After reaching 40%, returning AGAIN gives FREE RENT ($0)!
     const p2ReturnState: GameState = {
       ...p3Lands.state,
       currentPlayerIndex: 1,
@@ -2681,7 +2688,8 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(p2LandsAgain.state.phase).toBe('awaiting_investment_decision')
     expect(p2LandsAgain.state.pendingInvestmentOffer?.currentSharePercent).toBe(20)
     expect(p2LandsAgain.state.pendingInvestmentOffer?.maxAddPercent).toBe(20)
-    expect(p2LandsAgain.state.players[1].cash).toBe(463) // $0 rent charged!
+    expect(p2LandsAgain.state.players[0].cash).toBe(547 + 4) // 551 (+$4 partial rent)
+    expect(p2LandsAgain.state.players[1].cash).toBe(463 - 4) // 459
 
     const topUpDone = gameReducer(p2LandsAgain.state, {
       type: 'RESPOND_INVESTMENT_OFFER',
@@ -2689,8 +2697,22 @@ describe('Monopoly Fase 1 Engine', () => {
       sharePercent: 20, // +20% -> 40% max
     })
     expect(topUpDone.state.complexInvestors?.brown?.sharePercent).toBe(40)
-    expect(topUpDone.state.players[0].cash).toBe(547 + 30) // 577
-    expect(topUpDone.state.players[1].cash).toBe(463 - 30) // 433
+    expect(topUpDone.state.players[0].cash).toBe(551 + 30) // 581
+    expect(topUpDone.state.players[1].cash).toBe(459 - 30) // 429
+
+    // Now at 40%, landing again charges $0 rent!
+    const p2At40Lands = gameReducer(
+      {
+        ...topUpDone.state,
+        currentPlayerIndex: 1,
+        phase: 'awaiting_roll',
+        players: topUpDone.state.players.map((p) => (p.id === 'p2' ? { ...p, position: 0 } : p)),
+      },
+      { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] },
+    )
+    expect(p2At40Lands.state.phase).toBe('awaiting_end_turn')
+    expect(p2At40Lands.state.players[0].cash).toBe(581)
+    expect(p2At40Lands.state.players[1].cash).toBe(429)
 
     // 4) Build House co-pay ($50 houseCost: p1 pays $30, p2 pays $20) + Sell House refund ($25: p1 +$15, p2 +$10)
     const ownerTurn: GameState = {
@@ -2700,13 +2722,13 @@ describe('Monopoly Fase 1 Engine', () => {
     }
     const built = gameReducer(ownerTurn, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 1 })
     expect(built.state.houses[1]).toBe(1)
-    expect(built.state.players[0].cash).toBe(577 - 30) // 547
-    expect(built.state.players[1].cash).toBe(433 - 20) // 413
+    expect(built.state.players[0].cash).toBe(581 - 30) // 551
+    expect(built.state.players[1].cash).toBe(429 - 20) // 409
 
     const sold = gameReducer(built.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 1 })
     expect(sold.state.houses[1]).toBeUndefined()
-    expect(sold.state.players[0].cash).toBe(547 + 15) // 562
-    expect(sold.state.players[1].cash).toBe(413 + 10) // 423
+    expect(sold.state.players[0].cash).toBe(551 + 15) // 566
+    expect(sold.state.players[1].cash).toBe(409 + 10) // 419
 
     // 5) Anti-Takeover & Anti-Swap protect brown tiles #1 and #3
     const takeoverTry = gameReducer(
@@ -2737,7 +2759,7 @@ describe('Monopoly Fase 1 Engine', () => {
       playerId: 'p1',
       tileId: 1,
     })
-    expect(builtWithDilution.state.players[0].cash).toBe(562 - 50) // Owner covered full $50
+    expect(builtWithDilution.state.players[0].cash).toBe(566 - 50) // Owner covered full $50
     expect(builtWithDilution.state.players[1].cash).toBe(5)
     expect(builtWithDilution.state.complexInvestors?.brown?.sharePercent).toBeLessThan(40)
 
@@ -2975,5 +2997,274 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(windfall.state.complexInvestors?.lightBlue?.investorId).toBe('p2')
     expect(windfall.state.complexInvestors?.brown?.investorId).toBe('p2')
     expect(windfall.state.complexInvestors?.pink?.investorId).toBe('p2')
+  })
+
+  it('applies +50% Full Hotel investor premium, Cara 2 (<40%) rent formula, and keeps demolish_house working', () => {
+    const threePlayers: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'Sultan', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'Investor', isBot: false, color: '#3b82f6', token: 'rocket' },
+      { id: 'p3', name: 'Saboteur', isBot: false, color: '#22c55e', token: 'car' },
+    ]
+    const base = createInitialGameState(threePlayers, {
+      shuffleDecks: false,
+      config: { ...CLASSIC_CONFIG, investorCardsEnabled: true },
+    })
+
+    // Cara 2 formula sanity checks
+    expect(computeInvestorPartialRent(1000, 20)).toBe(400)
+    expect(computeInvestorPartialRent(1000, 10)).toBe(450)
+    expect(computeInvestorPartialRent(1000, 39)).toBe(305)
+
+    // darkBlue (#37=$350, #39=$400, houseCost=$200): 4 houses vs Full Hotel (5 on both)
+    const partialHousesState: GameState = {
+      ...base,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 37: 5, 39: 4 },
+    }
+    expect(getInvestorPremiumRate(partialHousesState, 'darkBlue')).toBe(0.25)
+
+    const fullHotelState: GameState = {
+      ...base,
+      currentPlayerIndex: 1,
+      owners: { 37: 'p1', 39: 'p1' },
+      houses: { 37: 5, 39: 5 },
+      players: base.players.map((p) => ({ ...p, cash: 5000, position: 34 })),
+    }
+    expect(getInvestorPremiumRate(fullHotelState, 'darkBlue')).toBe(0.5)
+    const dbValuation = computeComplexValuation(fullHotelState, 'darkBlue')
+    expect(computeInvestorPurchaseCost(dbValuation, 40, 0.5)).toBe(
+      Math.round(dbValuation * 0.4 * 1.5),
+    )
+
+    // p2 rolls 3 from #34 -> lands on #37 -> pays hotel rent then sees Full Hotel offer with premiumRate = 0.5!
+    const land37 = gameReducer(fullHotelState, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(land37.state.phase).toBe('awaiting_investment_decision')
+    expect(land37.state.pendingInvestmentOffer?.group).toBe('darkBlue')
+    expect(land37.state.pendingInvestmentOffer?.premiumRate).toBe(0.5)
+
+    const p2CashBeforeBuy = land37.state.players[1].cash
+    const expected20Cost = computeInvestorPurchaseCost(dbValuation, 20, 0.5)
+    const buy20 = gameReducer(land37.state, {
+      type: 'RESPOND_INVESTMENT_OFFER',
+      playerId: 'p2',
+      sharePercent: 20,
+    })
+    expect(buy20.state.complexInvestors?.darkBlue?.sharePercent).toBe(20)
+    expect(buy20.state.players[1].cash).toBe(p2CashBeforeBuy - expected20Cost)
+
+    // demolish_house MUST still work on invested complexes!
+    const demolishRes = gameReducer(
+      {
+        ...buy20.state,
+        currentPlayerIndex: 2,
+        phase: 'awaiting_card_target',
+        pendingCardAction: {
+          kind: 'demolish_house',
+          playerId: 'p3',
+          cardTitle: 'Bongkar Rumah',
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'RESOLVE_CARD_TARGET', playerId: 'p3', targetTileId: 39 },
+    )
+    expect(demolishRes.state.houses[39]).toBe(4)
+  })
+
+  it('supports selling investor shares to Bank (partial & full 75%) and Bot debt liquidation', () => {
+    const players: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'Owner', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'InvestorBot', isBot: true, color: '#3b82f6', token: 'rocket' },
+    ]
+    const base = createInitialGameState(players, {
+      shuffleDecks: false,
+      config: { ...CLASSIC_CONFIG, investorCardsEnabled: true },
+    })
+
+    // Brown (#1=$60, #3=$60 -> valuation $120); p2 owns 40% share
+    const setup: GameState = {
+      ...base,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_end_turn',
+      owners: { 1: 'p1', 3: 'p1', 5: 'p2' },
+      complexInvestors: {
+        brown: { group: 'brown', investorId: 'p2', sharePercent: 40, totalInvested: 60, investedAtTurn: 1 },
+      },
+      players: base.players.map((p) => (p.id === 'p2' ? { ...p, cash: 100 } : { ...p, cash: 500 })),
+    }
+
+    // 1) Partial sell 15% -> refund = round(120 * 0.15 * 0.75) = $14; share becomes 25%
+    const partialSell = gameReducer(setup, {
+      type: 'SELL_INVESTMENT_SHARE',
+      playerId: 'p2',
+      group: 'brown',
+      sharePercent: 15,
+    })
+    expect(partialSell.state.complexInvestors?.brown?.sharePercent).toBe(25)
+    expect(partialSell.state.players[1].cash).toBe(100 + computeInvestorSellRefund(120, 15))
+    expect(
+      partialSell.events.some(
+        (e) => e.type === 'INVESTMENT_SOLD' && e.group === 'brown' && e.soldPercent === 15 && e.remainingPercent === 25,
+      ),
+    ).toBe(true)
+
+    // Since share dropped < 40%, landing again charges Cara 2 rent instead of $0!
+    const landAt25 = gameReducer(
+      {
+        ...partialSell.state,
+        currentPlayerIndex: 1,
+        phase: 'awaiting_roll',
+        players: partialSell.state.players.map((p) => (p.id === 'p2' ? { ...p, position: 0 } : p)),
+      },
+      { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] },
+    )
+    const rawRent3 = calculateTileRent(
+      getTileById(3),
+      partialSell.state.owners,
+      3,
+      {},
+      {},
+      {},
+      {},
+      undefined,
+      {},
+      1,
+      partialSell.state.complexInvestors,
+    )
+    const expectedPartialRent = computeInvestorPartialRent(rawRent3, 25)
+    expect(landAt25.state.players[1].cash).toBe(partialSell.state.players[1].cash - expectedPartialRent)
+
+    // 2) Full sell remaining 25% -> deletes investment & frees slot
+    const fullSell = gameReducer(partialSell.state, {
+      type: 'SELL_INVESTMENT_SHARE',
+      playerId: 'p2',
+      group: 'brown',
+      sharePercent: 25,
+    })
+    expect(fullSell.state.complexInvestors?.brown).toBeUndefined()
+    expect(fullSell.state.players[1].cash).toBe(
+      partialSell.state.players[1].cash + computeInvestorSellRefund(120, 25),
+    )
+
+    // 3) Debt liquidation calculation + Bot AI selling share during debt settlement
+    expect(calculateMaxLiquidationCash(setup, 'p2')).toBeGreaterThanOrEqual(
+      100 + computeInvestorSellRefund(120, 40) + 100, // #5 mortgage $100 + brown 40% refund $36
+    )
+
+    const debtState: GameState = {
+      ...setup,
+      owners: { 1: 'p1', 3: 'p1', 37: 'p2', 39: 'p2' },
+      phase: 'awaiting_debt_settlement',
+      pendingDebt: {
+        playerId: 'p2',
+        amount: 120,
+        creditorId: 'bank',
+        reasonLabel: 'Pajak Bea Cukai',
+        tileId: null,
+        taxTileId: 4,
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    }
+    const botAct = decideBotAction(debtState)
+    expect(botAct?.type).toBe('SELL_INVESTMENT_SHARE')
+    const afterBotSell = gameReducer(debtState, botAct!)
+    expect(afterBotSell.state.players[1].cash).toBeGreaterThanOrEqual(120)
+    // Bot only sold partial share (~23%) needed for $20 shortfall, keeping remaining stake intact!
+    expect(afterBotSell.state.complexInvestors?.brown?.sharePercent).toBeGreaterThan(0)
+    expect(afterBotSell.state.complexInvestors?.brown?.sharePercent).toBeLessThan(40)
+  })
+
+  it('supports trading full investor shares (merge to owner, transfer to 3rd party, enforce 2-complex limit)', () => {
+    const players: PlayerSetupConfig[] = [
+      { id: 'p1', name: 'OwnerA', isBot: false, color: '#ef4444', token: 'crown' },
+      { id: 'p2', name: 'InvestorB', isBot: false, color: '#3b82f6', token: 'rocket' },
+      { id: 'p3', name: 'ThirdC', isBot: false, color: '#22c55e', token: 'car' },
+      { id: 'p4', name: 'OwnerD', isBot: false, color: '#facc15', token: 'hat' },
+    ]
+    const base = createInitialGameState(players, {
+      shuffleDecks: false,
+      config: { ...CLASSIC_CONFIG, investorCardsEnabled: true },
+    })
+
+    const setup: GameState = {
+      ...base,
+      currentPlayerIndex: 1, // p2 turn
+      phase: 'awaiting_end_turn',
+      owners: {
+        1: 'p1',
+        3: 'p1',
+        11: 'p4',
+        13: 'p4',
+        14: 'p4',
+        6: 'p4',
+        8: 'p4',
+        9: 'p4',
+        16: 'p1',
+        18: 'p1',
+        19: 'p1',
+      },
+      complexInvestors: {
+        brown: { group: 'brown', investorId: 'p2', sharePercent: 30, totalInvested: 45, investedAtTurn: 1 },
+        pink: { group: 'pink', investorId: 'p2', sharePercent: 25, totalInvested: 120, investedAtTurn: 1 },
+        lightBlue: { group: 'lightBlue', investorId: 'p3', sharePercent: 20, totalInvested: 80, investedAtTurn: 1 },
+        orange: { group: 'orange', investorId: 'p3', sharePercent: 20, totalInvested: 100, investedAtTurn: 1 },
+      },
+      players: base.players.map((p) => ({ ...p, cash: 1000 })),
+    }
+
+    // 1) p2 offers brown share to p1 (owner of #1 & #3) -> merges into p1 100% ownership (brown investment deleted)!
+    const mergeProposal = gameReducer(setup, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p2',
+      toPlayerId: 'p1',
+      offerCash: 0,
+      offerTileIds: [],
+      offerJailCards: 0,
+      offerInvestorGroups: ['brown'],
+      requestCash: 40,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(mergeProposal.state.pendingTrade?.offerInvestorGroups).toEqual(['brown'])
+    const mergeAccepted = gameReducer(mergeProposal.state, { type: 'ACCEPT_TRADE', playerId: 'p1' })
+    expect(mergeAccepted.state.complexInvestors?.brown).toBeUndefined()
+    expect(mergeAccepted.state.players[0].cash).toBe(960)
+    expect(mergeAccepted.state.players[1].cash).toBe(1040)
+
+    // 2) Reject trading pink share to p3 when p3 already holds 2 invested complexes (lightBlue + orange)
+    const overCapTrade = gameReducer(mergeAccepted.state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p2',
+      toPlayerId: 'p3',
+      offerCash: 0,
+      offerTileIds: [],
+      offerJailCards: 0,
+      offerInvestorGroups: ['pink'],
+      requestCash: 80,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(overCapTrade.state.pendingTrade).toBeNull()
+
+    // 3) Valid 3rd-party trade: p2 trades pink share to p1 (who holds 0 investor slots) -> p1 becomes investor!
+    const validThirdParty = gameReducer(mergeAccepted.state, {
+      type: 'PROPOSE_TRADE',
+      playerId: 'p2',
+      toPlayerId: 'p1',
+      offerCash: 0,
+      offerTileIds: [],
+      offerJailCards: 0,
+      offerInvestorGroups: ['pink'],
+      requestCash: 80,
+      requestTileIds: [],
+      requestJailCards: 0,
+    })
+    expect(validThirdParty.state.pendingTrade).not.toBeNull()
+    const validAccepted = gameReducer(validThirdParty.state, { type: 'ACCEPT_TRADE', playerId: 'p1' })
+    expect(validAccepted.state.complexInvestors?.pink?.investorId).toBe('p1')
+    expect(validAccepted.state.complexInvestors?.pink?.sharePercent).toBe(25)
   })
 })

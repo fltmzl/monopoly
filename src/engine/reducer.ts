@@ -60,6 +60,8 @@ export const AUCTION_MIN_STEP = 10
 export const MAX_COMPLEX_INVESTOR_SHARE = 40
 export const MAX_PLAYER_INVESTED_COMPLEXES = 2
 export const INVESTOR_ENTRY_PREMIUM_RATE = 0.25
+export const INVESTOR_HOTEL_PREMIUM_RATE = 0.5
+export const INVESTOR_SELL_LIQUIDATION_RATE = 0.75
 export const INVESTOR_CORPORATE_RENT_BONUS = 1.15
 
 let tradeCounter = 1
@@ -183,20 +185,113 @@ export function computeComplexValuation(
   }, 0)
 }
 
-export function computeInvestorPurchaseCost(valuation: number, deltaPercent: number): number {
+export function isComplexFullHotel(
+  state: Pick<GameState, 'houses'>,
+  group?: ColorGroup | null,
+): boolean {
+  if (!group) return false
+  const tiles = getColorGroupTiles(group)
+  return tiles.length > 0 && tiles.every((t) => (state.houses[t.id] ?? 0) >= 5)
+}
+
+export function getInvestorPremiumRate(
+  state: Pick<GameState, 'houses'>,
+  group?: ColorGroup | null,
+): number {
+  return isComplexFullHotel(state, group)
+    ? INVESTOR_HOTEL_PREMIUM_RATE
+    : INVESTOR_ENTRY_PREMIUM_RATE
+}
+
+export function computeInvestorPurchaseCost(
+  valuation: number,
+  deltaPercent: number,
+  premiumRate = INVESTOR_ENTRY_PREMIUM_RATE,
+): number {
   const pct = Math.max(0, Math.floor(deltaPercent))
   if (pct <= 0 || valuation <= 0) return 0
-  return Math.max(1, Math.round(valuation * (pct / 100) * (1 + INVESTOR_ENTRY_PREMIUM_RATE)))
+  return Math.max(1, Math.round(valuation * (pct / 100) * (1 + premiumRate)))
+}
+
+export function computeInvestorSellRefund(valuation: number, sellPercent: number): number {
+  const pct = Math.max(0, Math.floor(sellPercent))
+  if (pct <= 0 || valuation <= 0) return 0
+  return Math.max(1, Math.round(valuation * (pct / 100) * INVESTOR_SELL_LIQUIDATION_RATE))
+}
+
+export function computeInvestorPartialRent(rawRent: number, sharePercent: number): number {
+  const cleanRent = Math.max(0, Math.floor(rawRent))
+  if (cleanRent <= 0) return 0
+  const pct = Math.max(0, Math.floor(sharePercent))
+  if (pct >= MAX_COMPLEX_INVESTOR_SHARE) return 0
+  // Cara 2: (Sewa x 50%) - saham%
+  const halfRent = cleanRent * 0.5
+  return Math.max(1, Math.floor(halfRent * (1 - pct / 100)))
+}
+
+export function canSellInvestmentShare(
+  state: Pick<GameState, 'phase' | 'complexInvestors' | 'owners' | 'houses'>,
+  playerId: string,
+  group: ColorGroup,
+  sellPercent: number,
+): {
+  ok: boolean
+  reason?: string
+  investment?: ComplexInvestment
+  valuation: number
+  refund: number
+  remainingPercent: number
+} {
+  const inv = getComplexInvestment(state, group)
+  const valuation = computeComplexValuation(state, group)
+  if (!canManageLiquidAssetsPhase(state.phase)) {
+    return {
+      ok: false,
+      reason: 'Tidak dapat menjual saham pada fase ini.',
+      valuation,
+      refund: 0,
+      remainingPercent: inv?.sharePercent ?? 0,
+    }
+  }
+  if (!inv || inv.investorId !== playerId || inv.sharePercent <= 0) {
+    return {
+      ok: false,
+      reason: 'Kamu bukan investor di komplek ini.',
+      valuation,
+      refund: 0,
+      remainingPercent: 0,
+    }
+  }
+  const cleanSell = Math.floor(sellPercent)
+  if (!Number.isFinite(cleanSell) || cleanSell < 1 || cleanSell > inv.sharePercent) {
+    return {
+      ok: false,
+      reason: `Persentase jual harus antara 1% dan ${inv.sharePercent}%.`,
+      investment: inv,
+      valuation,
+      refund: 0,
+      remainingPercent: inv.sharePercent,
+    }
+  }
+  const refund = computeInvestorSellRefund(valuation, cleanSell)
+  return {
+    ok: true,
+    investment: inv,
+    valuation,
+    refund,
+    remainingPercent: inv.sharePercent - cleanSell,
+  }
 }
 
 export function computeMaxAffordableInvestPercent(
   cash: number,
   valuation: number,
   maxAddPercent: number,
+  premiumRate = INVESTOR_ENTRY_PREMIUM_RATE,
 ): number {
   const cap = Math.min(MAX_COMPLEX_INVESTOR_SHARE, Math.max(0, Math.floor(maxAddPercent)))
   for (let p = cap; p >= 1; p -= 1) {
-    if (computeInvestorPurchaseCost(valuation, p) <= cash) {
+    if (computeInvestorPurchaseCost(valuation, p, premiumRate) <= cash) {
       return p
     }
   }
@@ -667,6 +762,13 @@ export function calculateMaxLiquidationCash(state: GameState, playerId: string):
     }
     if (!state.mortgaged[tid]) {
       total += tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2)
+    }
+  }
+  for (const grp of Object.keys(state.complexInvestors ?? {}) as ColorGroup[]) {
+    const inv = getComplexInvestment(state, grp)
+    if (inv && inv.investorId === playerId && inv.sharePercent > 0) {
+      const valuation = computeComplexValuation(state, grp)
+      total += computeInvestorSellRefund(valuation, inv.sharePercent)
     }
   }
   return total
@@ -1226,7 +1328,16 @@ export function normalizeGameState(
   const pendingDebt = raw.pendingDebt ?? null
   const rawPendingAmnesty = raw.pendingAmnesty ?? null
   const pendingRent = raw.pendingRent ?? null
-  const pendingInvestmentOffer = raw.pendingInvestmentOffer ?? null
+  const pendingInvestmentOffer = raw.pendingInvestmentOffer
+    ? {
+        ...raw.pendingInvestmentOffer,
+        premiumRate:
+          typeof raw.pendingInvestmentOffer.premiumRate === 'number' &&
+          Number.isFinite(raw.pendingInvestmentOffer.premiumRate)
+            ? raw.pendingInvestmentOffer.premiumRate
+            : INVESTOR_ENTRY_PREMIUM_RATE,
+      }
+    : null
   const pendingCardAction = raw.pendingCardAction ?? null
   const pendingDrawnCard = raw.pendingDrawnCard ?? null
 
@@ -1614,6 +1725,8 @@ function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
       return handlePayNormalRent(state, currentPlayer)
     case 'RESPOND_INVESTMENT_OFFER':
       return handleRespondInvestmentOffer(state, currentPlayer, action.sharePercent)
+    case 'SELL_INVESTMENT_SHARE':
+      return handleSellInvestmentShare(state, currentPlayer, action.group, action.sharePercent)
     case 'RESOLVE_CARD_TARGET':
       return handleResolveCardTarget(state, currentPlayer, action)
     case 'SKIP_CARD_ACTION':
@@ -3181,7 +3294,8 @@ function maybeTransitionToInvestmentOffer(
     return { state: { ...state, phase: fallbackPhase }, events }
   }
   const valuation = computeComplexValuation(state, tile.group)
-  const minCost = computeInvestorPurchaseCost(valuation, 1)
+  const premiumRate = getInvestorPremiumRate(state, tile.group)
+  const minCost = computeInvestorPurchaseCost(valuation, 1, premiumRate)
   if (player.cash < minCost) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
@@ -3196,6 +3310,7 @@ function maybeTransitionToInvestmentOffer(
     currentSharePercent,
     maxAddPercent,
     valuation,
+    premiumRate,
     nextPhaseAfter,
   }
   return {
@@ -3292,7 +3407,8 @@ function handleRespondInvestmentOffer(
   }
 
   const valuation = computeComplexValuation(state, offer.group)
-  const cost = computeInvestorPurchaseCost(valuation, deltaPercent)
+  const premiumRate = getInvestorPremiumRate(state, offer.group)
+  const cost = computeInvestorPurchaseCost(valuation, deltaPercent, premiumRate)
   if (cost <= 0 || currentPlayer.cash < cost) {
     return { state, events: [] }
   }
@@ -3336,9 +3452,10 @@ function handleRespondInvestmentOffer(
     isTopUp ? `Top-Up Saham ${label}` : `Investasi ${label}`,
   )
 
+  const premiLabel = Math.round(premiumRate * 100)
   const logMsg = isTopUp
-    ? `📈 TOP-UP INVESTOR! ${currentPlayer.name} menambah +${deltaPercent}% (total ${totalPercent}%) saham di ${label} senilai $${cost} dibayar langsung ke ${owner.name}!`
-    : `💼 INVESTOR MASUK! ${currentPlayer.name} membeli ${totalPercent}% saham di ${label} senilai $${cost} (termasuk premi +25%) langsung ke kas ${owner.name}!`
+    ? `📈 TOP-UP INVESTOR! ${currentPlayer.name} menambah +${deltaPercent}% (total ${totalPercent}%) saham di ${label} senilai $${cost} (premi +${premiLabel}%) dibayar langsung ke ${owner.name}!`
+    : `💼 INVESTOR MASUK! ${currentPlayer.name} membeli ${totalPercent}% saham di ${label} senilai $${cost} (premi +${premiLabel}%) langsung ke kas ${owner.name}!`
 
   return {
     state: {
@@ -3348,6 +3465,75 @@ function handleRespondInvestmentOffer(
       pendingInvestmentOffer: null,
       phase: offer.nextPhaseAfter,
       logs: appendLog(state.logs, logMsg),
+    },
+    events,
+  }
+}
+
+function handleSellInvestmentShare(
+  state: GameState,
+  currentPlayer: Player,
+  group: ColorGroup,
+  rawSharePercent: number,
+): ReducerResult {
+  const check = canSellInvestmentShare(state, currentPlayer.id, group, rawSharePercent)
+  if (!check.ok || !check.investment) return { state, events: [] }
+
+  const soldPercent = Math.floor(rawSharePercent)
+  const remainingPercent = check.remainingPercent
+  const refund = check.refund
+  const label = COLOR_GROUP_LABELS[group]
+  const ownerId = getComplexSingleOwner(state.owners, group)
+  const owner = ownerId ? state.players.find((p) => p.id === ownerId) : undefined
+
+  const players = state.players.map((p) =>
+    p.id === currentPlayer.id ? { ...p, cash: p.cash + refund } : p,
+  )
+  const nextComplexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {
+    ...(state.complexInvestors ?? {}),
+  }
+  if (remainingPercent <= 0) {
+    delete nextComplexInvestors[group]
+  } else {
+    nextComplexInvestors[group] = {
+      ...check.investment,
+      sharePercent: remainingPercent,
+      totalInvested: Math.round(
+        check.investment.totalInvested * (remainingPercent / check.investment.sharePercent),
+      ),
+    }
+  }
+
+  const events: GameEvent[] = [
+    {
+      type: 'INVESTMENT_SOLD',
+      investorId: currentPlayer.id,
+      ownerId,
+      group,
+      soldPercent,
+      remainingPercent,
+      refund,
+    },
+  ]
+  pushCashFlow(
+    events,
+    { kind: 'bank' },
+    { kind: 'player', playerId: currentPlayer.id },
+    refund,
+    `Jual Saham ${label} (${soldPercent}%)`,
+  )
+
+  const msg =
+    remainingPercent <= 0
+      ? `💵 JUAL SAHAM PENUH! ${currentPlayer.name} melepas ${soldPercent}% saham ${label} ke Bank (+$${refund}) — ${owner?.name ?? 'Pemilik'} kembali pegang 100%!`
+      : `💵 JUAL SAHAM SEBAGIAN! ${currentPlayer.name} mencairkan ${soldPercent}% saham ${label} ke Bank (+$${refund}), sisa ${remainingPercent}%.`
+
+  return {
+    state: {
+      ...state,
+      players,
+      complexInvestors: nextComplexInvestors,
+      logs: appendLog(state.logs, msg),
     },
     events,
   }
@@ -3376,10 +3562,19 @@ function resolveTradeComplexInvestors(
   state: GameState,
   nextOwners: Record<number, string>,
   events: GameEvent[],
+  tradeInvestorTransfers?: {
+    fromPlayerId: string
+    toPlayerId: string
+    offerInvestorGroups: ColorGroup[]
+    requestInvestorGroups: ColorGroup[]
+  },
 ): { complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>>; logs: string[] } {
   const prevInv = state.complexInvestors ?? {}
   const nextInv: Partial<Record<ColorGroup, ComplexInvestment>> = {}
   const logs: string[] = []
+  const offerGrpSet = new Set(tradeInvestorTransfers?.offerInvestorGroups ?? [])
+  const requestGrpSet = new Set(tradeInvestorTransfers?.requestInvestorGroups ?? [])
+
   for (const [grpStr, inv] of Object.entries(prevInv)) {
     const grp = grpStr as ColorGroup
     if (!inv || inv.sharePercent <= 0) continue
@@ -3395,8 +3590,21 @@ function resolveTradeComplexInvestors(
       })
       continue
     }
-    if (newOwnerId === inv.investorId) {
-      const label = COLOR_GROUP_LABELS[grp]
+
+    let nextInvestorId = inv.investorId
+    const wasTraded = offerGrpSet.has(grp) || requestGrpSet.has(grp)
+    if (tradeInvestorTransfers && offerGrpSet.has(grp) && inv.investorId === tradeInvestorTransfers.fromPlayerId) {
+      nextInvestorId = tradeInvestorTransfers.toPlayerId
+    } else if (
+      tradeInvestorTransfers &&
+      requestGrpSet.has(grp) &&
+      inv.investorId === tradeInvestorTransfers.toPlayerId
+    ) {
+      nextInvestorId = tradeInvestorTransfers.fromPlayerId
+    }
+
+    const label = COLOR_GROUP_LABELS[grp]
+    if (newOwnerId === nextInvestorId) {
       const ownerName = state.players.find((p) => p.id === newOwnerId)?.name ?? 'Pemilik'
       events.push({
         type: 'INVESTMENT_FORFEITED',
@@ -3411,6 +3619,23 @@ function resolveTradeComplexInvestors(
       )
       continue
     }
+
+    if (wasTraded && nextInvestorId !== inv.investorId) {
+      const newInvName = state.players.find((p) => p.id === nextInvestorId)?.name ?? 'Pemain'
+      events.push({
+        type: 'INVESTMENT_TRANSFERRED',
+        fromInvestorId: inv.investorId,
+        toInvestorId: nextInvestorId,
+        group: grp,
+        sharePercent: inv.sharePercent,
+      })
+      logs.push(
+        `📜 Saham investor ${inv.sharePercent}% di ${label} berpindah lewat Trade ke ${newInvName}!`,
+      )
+      nextInv[grp] = { ...inv, investorId: nextInvestorId }
+      continue
+    }
+
     nextInv[grp] = inv
   }
   return { complexInvestors: nextInv, logs }
@@ -3655,7 +3880,14 @@ function resolveTileLanding(
 
     const owner = state.players.find((p) => p.id === ownerId)
     const activeInv = landedTile.group ? getComplexInvestment(state, landedTile.group) : null
-    if (owner && !owner.bankrupt && activeInv && activeInv.investorId === playerId && !state.reverseRentCasterId) {
+    const isReturningInvestor = Boolean(
+      owner &&
+        !owner.bankrupt &&
+        activeInv &&
+        activeInv.investorId === playerId &&
+        !state.reverseRentCasterId,
+    )
+    if (isReturningInvestor && activeInv && activeInv.sharePercent >= MAX_COMPLEX_INVESTOR_SHARE) {
       const label = landedTile.group ? COLOR_GROUP_LABELS[landedTile.group] : landedTile.shortName
       const message = `💼 Investor Bebas Sewa! ${player.name} (${activeInv.sharePercent}% saham ${label}) singgah gratis ($0) di ${landedTile.name}!`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
@@ -3813,8 +4045,18 @@ function resolveTileLanding(
         )
       }
 
+      const investorBaseRent =
+        isReturningInvestor && activeInv && activeInv.sharePercent < MAX_COMPLEX_INVESTOR_SHARE
+          ? computeInvestorPartialRent(rawRent, activeInv.sharePercent)
+          : rawRent
       const rent =
-        player.passiveSkill === 'thick_shield' ? Math.max(1, Math.floor(rawRent * 0.75)) : rawRent
+        player.passiveSkill === 'thick_shield'
+          ? Math.max(1, Math.floor(investorBaseRent * 0.75))
+          : investorBaseRent
+      const partialInvHint =
+        isReturningInvestor && activeInv && activeInv.sharePercent < MAX_COMPLEX_INVESTOR_SHARE
+          ? ` (Diskon Investor ${activeInv.sharePercent}%: ($${rawRent} × 50%) - ${activeInv.sharePercent}% → $${investorBaseRent}; butuh 40% untuk Gratis $0)`
+          : ''
 
       const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
         fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
@@ -3836,15 +4078,22 @@ function resolveTileLanding(
             pendingRent,
             logs: appendLog(
               state.logs,
-              `${player.name} singgah di ${landedTile.name} (sewa $${rent} ke ${owner.name}) — punya Kartu Angel!`,
+              `${player.name} singgah di ${landedTile.name} (sewa $${rent}${partialInvHint} ke ${owner.name}) — punya Kartu Angel!`,
             ),
           },
           events,
         }
       }
 
+      const stateForPay = partialInvHint
+        ? {
+            ...state,
+            logs: appendLog(state.logs, `💼 ${player.name} kena sewa Investor <40%${partialInvHint}.`),
+          }
+        : state
+
       return applyRentPaymentOrDebt(
-        state,
+        stateForPay,
         player,
         owner,
         landedTile.id,
@@ -4765,9 +5014,11 @@ function buildValidatedTradeOffer(
     offerCash: number
     offerTileIds: number[]
     offerJailCards: number
+    offerInvestorGroups?: ColorGroup[]
     requestCash: number
     requestTileIds: number[]
     requestJailCards: number
+    requestInvestorGroups?: ColorGroup[]
   },
 ): TradeOffer | null {
   if (fromPlayer.bankrupt || toPlayer.bankrupt || toPlayer.id === fromPlayer.id) {
@@ -4786,10 +5037,12 @@ function buildValidatedTradeOffer(
 
   const offerTileIds = Array.from(new Set(terms.offerTileIds))
   const requestTileIds = Array.from(new Set(terms.requestTileIds))
+  const offerInvestorGroups = Array.from(new Set(terms.offerInvestorGroups ?? []))
+  const requestInvestorGroups = Array.from(new Set(terms.requestInvestorGroups ?? []))
 
   if (
-    offerCash + offerTileIds.length + offerJailCards === 0 &&
-    requestCash + requestTileIds.length + requestJailCards === 0
+    offerCash + offerTileIds.length + offerJailCards + offerInvestorGroups.length === 0 &&
+    requestCash + requestTileIds.length + requestJailCards + requestInvestorGroups.length === 0
   ) {
     return null
   }
@@ -4808,6 +5061,40 @@ function buildValidatedTradeOffer(
     return null
   }
 
+  const validOfferInv = offerInvestorGroups.every(
+    (grp) => getComplexInvestment(state, grp)?.investorId === fromPlayer.id,
+  )
+  const validRequestInv = requestInvestorGroups.every(
+    (grp) => getComplexInvestment(state, grp)?.investorId === toPlayer.id,
+  )
+  if (!validOfferInv || !validRequestInv) return null
+
+  if (offerInvestorGroups.length > 0 || requestInvestorGroups.length > 0) {
+    const simOwners = { ...state.owners }
+    for (const tid of offerTileIds) simOwners[tid] = toPlayer.id
+    for (const tid of requestTileIds) simOwners[tid] = fromPlayer.id
+    const simRes = resolveTradeComplexInvestors(state, simOwners, [], {
+      fromPlayerId: fromPlayer.id,
+      toPlayerId: toPlayer.id,
+      offerInvestorGroups,
+      requestInvestorGroups,
+    })
+    const countSim = (pid: string) =>
+      Object.values(simRes.complexInvestors).filter((inv) => inv && inv.investorId === pid).length
+    const toReceivesNonMerged = offerInvestorGroups.some(
+      (grp) => simRes.complexInvestors[grp]?.investorId === toPlayer.id,
+    )
+    const fromReceivesNonMerged = requestInvestorGroups.some(
+      (grp) => simRes.complexInvestors[grp]?.investorId === fromPlayer.id,
+    )
+    if (
+      (toReceivesNonMerged && countSim(toPlayer.id) > MAX_PLAYER_INVESTED_COMPLEXES) ||
+      (fromReceivesNonMerged && countSim(fromPlayer.id) > MAX_PLAYER_INVESTED_COMPLEXES)
+    ) {
+      return null
+    }
+  }
+
   return {
     id: `trade-${tradeCounter++}`,
     fromPlayerId: fromPlayer.id,
@@ -4815,9 +5102,11 @@ function buildValidatedTradeOffer(
     offerCash,
     offerTileIds,
     offerJailCards,
+    ...(offerInvestorGroups.length > 0 ? { offerInvestorGroups } : {}),
     requestCash,
     requestTileIds,
     requestJailCards,
+    ...(requestInvestorGroups.length > 0 ? { requestInvestorGroups } : {}),
   }
 }
 
@@ -4914,7 +5203,12 @@ function handleAcceptTrade(state: GameState, playerId: string): ReducerResult {
   for (const tid of trade.requestTileIds) owners[tid] = fromPlayer.id
 
   const events: GameEvent[] = [{ type: 'TRADE_COMPLETED', trade }]
-  const tradeInv = resolveTradeComplexInvestors(state, owners, events)
+  const tradeInv = resolveTradeComplexInvestors(state, owners, events, {
+    fromPlayerId: fromPlayer.id,
+    toPlayerId: toPlayer.id,
+    offerInvestorGroups: trade.offerInvestorGroups ?? [],
+    requestInvestorGroups: trade.requestInvestorGroups ?? [],
+  })
   let logs = appendLog(
     state.logs,
     `Trade berhasil disepakati antara ${fromPlayer.name} & ${toPlayer.name}!`,

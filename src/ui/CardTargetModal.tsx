@@ -21,8 +21,10 @@ import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
+  MAX_COMPLEX_INVESTOR_SHARE,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
+  getComplexInvestment,
   getPickpocketAmount,
   getPickpocketCandidates,
   getTileById,
@@ -360,6 +362,27 @@ export function CardTargetModal() {
                 ${rentPlayer.cash.toLocaleString()}
               </span>
             </div>
+            {(() => {
+              const rentInv = tile.group ? getComplexInvestment(game, tile.group) : null
+              if (!rentInv) return null
+              if (rentInv.investorId === rentPlayer.id && rentInv.sharePercent < MAX_COMPLEX_INVESTOR_SHARE) {
+                return (
+                  <div className="mt-2.5 rounded-xl border border-amber-300/35 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-100">
+                    <strong>💼 Diskon Saham Investor ({rentInv.sharePercent}%):</strong>{' '}
+                    Saham di bawah {MAX_COMPLEX_INVESTOR_SHARE}% tetap bayar rumus{' '}
+                    <code className="font-extrabold text-amber-200">
+                      (Sewa × 50%) - {rentInv.sharePercent}%
+                    </code>{' '}
+                    (100% ke Pemilik). Capai 40% saham untuk Gratis $0!
+                  </div>
+                )
+              }
+              return (
+                <div className="mt-2 text-[10px] font-bold text-amber-200/85">
+                  💼 Kompleks ber-investor ({rentInv.sharePercent}% saham • +15% Korporat aktif).
+                </div>
+              )
+            })()}
           </div>
 
           <div className="space-y-2">

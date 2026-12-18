@@ -21,8 +21,14 @@ import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
   COMMUNITY_CHEST_CARDS,
+  MAX_COMPLEX_INVESTOR_SHARE,
+  MAX_PLAYER_INVESTED_COMPLEXES,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
+  canSellInvestmentShare,
+  computeComplexValuation,
+  computeInvestorPartialRent,
+  computeInvestorSellRefund,
   formatRentMultiplier,
   getActiveSkill,
   getComplexInvestment,
@@ -32,8 +38,8 @@ import {
   getTileById,
   matchesTileSearchQuery,
 } from '../engine'
-import type { ColorGroup, HeldDeckCard, HiddenTrapKind, Tile } from '../engine'
-import { canViewPlayerHiddenTraps, useGameStore } from '../store/gameStore'
+import type { ColorGroup, ComplexInvestment, GameState, HeldDeckCard, HiddenTrapKind, Player, Tile } from '../engine'
+import { canViewPlayerHiddenTraps, isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import {
   CountryFlag,
   DeedCard,
@@ -62,9 +68,154 @@ function resolveHeldCardTitles(held: HeldDeckCard[] | undefined): string[] {
     .filter((t): t is string => Boolean(t))
 }
 
+function WalletInvestmentCard({
+  grp,
+  inv,
+  groupOwner,
+  player,
+  game,
+  canManageNow,
+  onSell,
+}: {
+  grp: ColorGroup
+  inv: ComplexInvestment
+  groupOwner: Player | undefined
+  player: Player
+  game: GameState
+  canManageNow: boolean
+  onSell: (sellPercent: number) => void
+}) {
+  const [sellPct, setSellPct] = useState(inv.sharePercent)
+
+  const valuation = computeComplexValuation(game, grp)
+  const fullRefund = computeInvestorSellRefund(valuation, inv.sharePercent)
+  const clampedSell = Math.max(1, Math.min(inv.sharePercent, sellPct))
+  const sellCheck = canSellInvestmentShare(game, player.id, grp, clampedSell)
+  const remainingAfterSell = inv.sharePercent - clampedSell
+  const isFullFreeRent = inv.sharePercent >= MAX_COMPLEX_INVESTOR_SHARE
+  const samplePay1000 = computeInvestorPartialRent(1000, inv.sharePercent)
+  const willLoseFreeRent = isFullFreeRent && remainingAfterSell > 0 && remainingAfterSell < MAX_COMPLEX_INVESTOR_SHARE
+
+  return (
+    <div className="rounded-xl border border-amber-400/45 bg-amber-950/40 p-2.5 sm:col-span-2">
+      <div className="flex items-start gap-2.5">
+        <div
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/30 text-white"
+          style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
+        >
+          <Briefcase className="h-4 w-4 drop-shadow" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5 font-display text-xs font-extrabold text-amber-200">
+            <span>
+              Saham Investor {inv.sharePercent}% • {COLOR_GROUP_LABELS[grp]}
+            </span>
+            {isFullFreeRent ? (
+              <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] text-emerald-200">
+                ✅ Gratis Sewa $0 (40%)
+              </span>
+            ) : (
+              <span
+                className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] text-amber-200"
+                title={`Belum 40%: bayar (Sewa × 50%) - ${inv.sharePercent}%`}
+              >
+                ⚠️ Diskon (Sewa×50%)-{inv.sharePercent}% (Butuh 40% utk $0)
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
+            Pemilik: <strong style={{ color: groupOwner?.color ?? '#fff' }}>{groupOwner?.name ?? '-'}</strong> • Valuasi: ${valuation.toLocaleString()} • Modal masuk: ${inv.totalInvested.toLocaleString()} • Cair Penuh Bank (75%): <strong className="text-emerald-300">${fullRefund.toLocaleString()}</strong>
+          </p>
+          <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
+            {isFullFreeRent
+              ? `Terima ${inv.sharePercent}% dividen sewa (+15% Korporat) & jual rumah; bebas sewa $0 tiap singgah. Kebal Ambil Alih/Tukar Paksa (tetap mempan Bongkar Rumah).`
+              : `Terima ${inv.sharePercent}% dividen sewa (+15% Korporat). Saat singgah sendiri bayar rumus (Sewa×50%)-${inv.sharePercent}% (cth $1.000 → $${samplePay1000}) sampai Top-Up 40%.`}
+          </p>
+        </div>
+      </div>
+
+      {canManageNow && (
+        <div className="mt-2.5 space-y-2 rounded-xl border border-white/10 bg-slate-950/65 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold">
+            <span className="text-sky-200">
+              Jual Saham ke Bank (75% Valuasi = <code>${valuation.toLocaleString()} × {clampedSell}% × 0.75</code>)
+            </span>
+            <span className="font-extrabold text-emerald-300">
+              Cair +${sellCheck.refund.toLocaleString()} (Sisa {remainingAfterSell}%)
+            </span>
+          </div>
+
+          <input
+            type="range"
+            min={1}
+            max={inv.sharePercent}
+            step={1}
+            value={clampedSell}
+            onChange={(e) => setSellPct(Number(e.target.value))}
+            className="w-full cursor-pointer accent-emerald-400"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap gap-1">
+              {[5, 10, 20]
+                .filter((p) => p < inv.sharePercent)
+                .map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setSellPct(pct)}
+                    className={`cursor-pointer rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                      clampedSell === pct
+                        ? 'border-emerald-300 bg-emerald-400 text-slate-950'
+                        : 'border-white/15 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    -{pct}%
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => setSellPct(inv.sharePercent)}
+                className={`cursor-pointer rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                  clampedSell === inv.sharePercent
+                    ? 'border-amber-300 bg-amber-400 text-slate-950'
+                    : 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                }`}
+              >
+                Jual Semua ({inv.sharePercent}%)
+              </button>
+            </div>
+
+            <GameButton
+              variant="green"
+              size="sm"
+              disabled={!sellCheck.ok}
+              title={sellCheck.reason}
+              onClick={() => onSell(clampedSell)}
+            >
+              Jual {clampedSell}% (+${sellCheck.refund.toLocaleString()})
+            </GameButton>
+          </div>
+
+          <div className="text-[10px] font-semibold text-slate-400">
+            {remainingAfterSell === 0
+              ? `• Menjual semua melepaskan kepemilikan investor (Pemilik kembali 100%, +1 slot ${MAX_PLAYER_INVESTED_COMPLEXES} kompleks terbuka). Untuk jual ke pemain lain dengan harga nego, gunakan Trade (wajib full).`
+              : willLoseFreeRent
+                ? '⚠️ Menjual sebagian ke bawah 40% akan menonaktifkan Gratis Sewa $0 sampai di-Top-Up ke 40% lagi.'
+                : `• Sisa ${remainingAfterSell}% tetap menghasilkan dividen sewa & ikut patungan sesuai porsi baru.`}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const game = useGameStore((s) => s.game)
+  const dispatchAction = useGameStore((s) => s.dispatchAction)
+  const isAnimating = useGameStore((s) => s.isAnimating)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
   const players = useGameStore((s) => s.game.players)
@@ -89,6 +240,15 @@ export function PropertyWalletModal() {
   const player = players.find((p) => p.id === walletPlayerId) ?? null
   const isActiveTurnPlayer = Boolean(
     player && players[currentPlayerIndex]?.id === player.id && phase !== 'game_over',
+  )
+  const canManageInvestorShares = Boolean(
+    !isAnimating &&
+      player &&
+      isActiveTurnPlayer &&
+      isPlayerControlledLocally(playMode, localPlayerId, player) &&
+      (phase === 'awaiting_roll' ||
+        phase === 'awaiting_end_turn' ||
+        phase === 'awaiting_debt_settlement'),
   )
   const ownedTiles = player
     ? BOARD_TILES.filter((t) => owners[t.id] === player.id)
@@ -459,30 +619,23 @@ export function PropertyWalletModal() {
                           const ownerId = getComplexSingleOwner(owners, grp)
                           const groupOwner = players.find((p) => p.id === ownerId)
                           return (
-                            <div
+                            <WalletInvestmentCard
                               key={`inv-held-${grp}`}
-                              className="flex items-start gap-2.5 rounded-xl border border-amber-400/45 bg-amber-950/40 p-2.5 sm:col-span-2"
-                            >
-                              <div
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/30 text-white"
-                                style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
-                              >
-                                <Briefcase className="h-4 w-4 drop-shadow" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5 font-display text-xs font-extrabold text-amber-200">
-                                  <span>
-                                    Saham Investor {inv.sharePercent}% • {COLOR_GROUP_LABELS[grp]}
-                                  </span>
-                                  <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] text-emerald-200">
-                                    Gratis Sewa $0
-                                  </span>
-                                </div>
-                                <p className="text-[10px] leading-snug text-slate-300">
-                                  Pemilik: <strong style={{ color: groupOwner?.color ?? '#fff' }}>{groupOwner?.name ?? '-'}</strong> • Modal masuk: ${inv.totalInvested.toLocaleString()} • Terima {inv.sharePercent}% dividen sewa (+15% Korporat) &amp; hasil jual rumah; ikut patungan {inv.sharePercent}% bangun/renovasi.
-                                </p>
-                              </div>
-                            </div>
+                              grp={grp}
+                              inv={inv}
+                              groupOwner={groupOwner}
+                              player={player}
+                              game={game}
+                              canManageNow={canManageInvestorShares}
+                              onSell={(sellPercent) =>
+                                void dispatchAction({
+                                  type: 'SELL_INVESTMENT_SHARE',
+                                  playerId: player.id,
+                                  group: grp,
+                                  sharePercent: sellPercent,
+                                })
+                              }
+                            />
                           )
                         })}
                     </div>

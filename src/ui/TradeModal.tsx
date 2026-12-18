@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
+import { ArrowLeftRight, Briefcase, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  COLOR_GROUP_LABELS,
+  MAX_PLAYER_INVESTED_COMPLEXES,
+  computeComplexValuation,
+  computeInvestorSellRefund,
   getColorGroupTiles,
   getComplexInvestment,
+  getComplexSingleOwner,
   getTileById,
   isTileBlockedFromTrade,
   matchesTileSearchQuery,
@@ -20,16 +25,20 @@ function TradeAssetList({
   cash,
   jailCards,
   tileIds,
+  investorGroups = [],
+  complexInvestors,
   cashSign,
   emptyText = 'Tidak ada aset',
 }: {
   cash: number
   jailCards: number
   tileIds: number[]
+  investorGroups?: ColorGroup[]
+  complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
   cashSign: '+' | '-'
   emptyText?: string
 }) {
-  const hasAny = cash > 0 || jailCards > 0 || tileIds.length > 0
+  const hasAny = cash > 0 || jailCards > 0 || tileIds.length > 0 || investorGroups.length > 0
   if (!hasAny) {
     return <div className="text-[11px] font-semibold text-slate-400 italic">{emptyText}</div>
   }
@@ -59,6 +68,21 @@ function TradeAssetList({
               style={{ backgroundColor: dotColor }}
             />
             <span className="truncate">{tile.name}</span>
+          </div>
+        )
+      })}
+      {investorGroups.map((grp) => {
+        const inv = complexInvestors?.[grp]
+        return (
+          <div key={`inv-${grp}`} className="flex items-center gap-1.5 font-bold text-amber-200">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-sm border border-amber-200/70"
+              style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
+            />
+            <Briefcase className="h-3 w-3 shrink-0 text-amber-300" />
+            <span className="truncate">
+              Saham {COLOR_GROUP_LABELS[grp] ?? grp} ({inv?.sharePercent ?? '?'}% Full)
+            </span>
           </div>
         )
       })}
@@ -146,6 +170,7 @@ function TradeAssetColumn({
   title,
   titleColor,
   player,
+  recipientId,
   tiles,
   cash,
   onCashChange,
@@ -153,6 +178,10 @@ function TradeAssetColumn({
   onJailCardsChange,
   selectedTileIds,
   onToggleTile,
+  investorGroups = [],
+  selectedInvestorGroups = [],
+  onToggleInvestorGroup,
+  owners,
   mortgaged,
   houses,
   complexInvestors,
@@ -162,6 +191,7 @@ function TradeAssetColumn({
   title: string
   titleColor?: string
   player: Player
+  recipientId?: string
   tiles: Tile[]
   cash: number
   onCashChange: (val: number) => void
@@ -169,6 +199,10 @@ function TradeAssetColumn({
   onJailCardsChange: (val: number) => void
   selectedTileIds: number[]
   onToggleTile: (tileId: number) => void
+  investorGroups?: ColorGroup[]
+  selectedInvestorGroups?: ColorGroup[]
+  onToggleInvestorGroup?: (grp: ColorGroup) => void
+  owners: Record<number, string>
   mortgaged: Record<number, boolean>
   houses: Record<number, number>
   complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
@@ -282,6 +316,59 @@ function TradeAssetColumn({
           })
         )}
       </div>
+
+      {investorGroups.length > 0 && onToggleInvestorGroup && (
+        <div className="space-y-1.5 rounded-xl border border-amber-400/30 bg-amber-950/20 p-2">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold text-amber-300 uppercase">
+            <span className="flex items-center gap-1">
+              <Briefcase className="h-3 w-3" />
+              Kartu Saham Investor
+            </span>
+            <span className="text-[9px] font-bold text-amber-200/80 normal-case">
+              Wajib transfer full
+            </span>
+          </div>
+          {investorGroups.map((grp) => {
+            const inv = complexInvestors?.[grp]
+            if (!inv) return null
+            const checked = selectedInvestorGroups.includes(grp)
+            const valuation = computeComplexValuation({ houses }, grp)
+            const bankRef = computeInvestorSellRefund(valuation, inv.sharePercent)
+            const complexOwnerId = getComplexSingleOwner(owners, grp)
+            const mergesToOwner = Boolean(recipientId && complexOwnerId === recipientId)
+            return (
+              <button
+                key={`share-${grp}`}
+                type="button"
+                onClick={() => onToggleInvestorGroup(grp)}
+                className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition ${
+                  checked
+                    ? isOffer
+                      ? 'border-emerald-300 bg-emerald-500/25 text-white'
+                      : 'border-sky-300 bg-sky-500/25 text-white'
+                    : 'border-amber-300/25 bg-slate-900/75 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/40"
+                    style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
+                  />
+                  <span className="truncate">
+                    Saham {COLOR_GROUP_LABELS[grp] ?? grp} ({inv.sharePercent}%)
+                  </span>
+                </span>
+                <span className="ml-2 shrink-0 text-[10px] font-extrabold text-amber-200">
+                  {mergesToOwner ? 'Melebur 100%' : `Bank ≈ $${bankRef.toLocaleString()}`}
+                </span>
+              </button>
+            )
+          })}
+          <p className="text-[10px] leading-snug text-amber-100/75">
+            Trade saham wajib penuh 100% porsi. Jika ditukar ke pemilik kompleks, saham otomatis melebur kembali ke 100% pemilik; ke pihak ketiga, penerima maks {MAX_PLAYER_INVESTED_COMPLEXES} slot saham.
+          </p>
+        </div>
+      )}
     </div>
   )
 }
@@ -324,6 +411,17 @@ export function TradeModal() {
   const [requestTileIds, setRequestTileIds] = useState<number[]>([])
   const [offerJailCards, setOfferJailCards] = useState(0)
   const [requestJailCards, setRequestJailCards] = useState(0)
+  const [offerInvestorGroups, setOfferInvestorGroups] = useState<ColorGroup[]>([])
+  const [requestInvestorGroups, setRequestInvestorGroups] = useState<ColorGroup[]>([])
+
+  const getPlayerInvestorGroups = (playerId: string): ColorGroup[] =>
+    Object.entries(game.complexInvestors ?? {})
+      .filter(([, inv]) => inv && inv.investorId === playerId && inv.sharePercent > 0)
+      .map(([grp]) => grp as ColorGroup)
+
+  const toggleGroup = (list: ColorGroup[], setList: (v: ColorGroup[]) => void, grp: ColorGroup) => {
+    setList(list.includes(grp) ? list.filter((g) => g !== grp) : [...list, grp])
+  }
 
   const effectivePartnerId =
     partnerOptions.some((p) => p.id === partnerId) ? partnerId : (partnerOptions[0]?.id ?? '')
@@ -351,6 +449,8 @@ export function TradeModal() {
       setRequestTileIds([])
       setOfferJailCards(0)
       setRequestJailCards(0)
+      setOfferInvestorGroups([])
+      setRequestInvestorGroups([])
     }
   }, [tradeModalOpen])
 
@@ -385,9 +485,11 @@ export function TradeModal() {
       setOfferCash(pendingTrade.requestCash)
       setOfferTileIds(pendingTrade.requestTileIds)
       setOfferJailCards(pendingTrade.requestJailCards)
+      setOfferInvestorGroups(pendingTrade.requestInvestorGroups ?? [])
       setRequestCash(pendingTrade.offerCash)
       setRequestTileIds(pendingTrade.offerTileIds)
       setRequestJailCards(pendingTrade.offerJailCards)
+      setRequestInvestorGroups(pendingTrade.offerInvestorGroups ?? [])
       setIncomingMinimized(false)
       setCounterMode(true)
     }
@@ -395,9 +497,11 @@ export function TradeModal() {
     if (counterMode && fromPlayer && toPlayer) {
       const recipientTiles = BOARD_TILES.filter((t) => game.owners[t.id] === toPlayer.id)
       const proposerTiles = BOARD_TILES.filter((t) => game.owners[t.id] === fromPlayer.id)
+      const recipientInvGroups = getPlayerInvestorGroups(toPlayer.id)
+      const proposerInvGroups = getPlayerInvestorGroups(fromPlayer.id)
       const hasCounterTerms =
-        offerCash + offerTileIds.length + offerJailCards > 0 ||
-        requestCash + requestTileIds.length + requestJailCards > 0
+        offerCash + offerTileIds.length + offerJailCards + offerInvestorGroups.length > 0 ||
+        requestCash + requestTileIds.length + requestJailCards + requestInvestorGroups.length > 0
 
       return (
         <GameModal open maxWidthClass="max-w-2xl" zIndexClass="z-50">
@@ -429,6 +533,7 @@ export function TradeModal() {
               <TradeAssetColumn
                 title={`Penawaranmu (${toPlayer.name})`}
                 player={toPlayer}
+                recipientId={fromPlayer.id}
                 tiles={recipientTiles}
                 cash={offerCash}
                 onCashChange={setOfferCash}
@@ -436,6 +541,12 @@ export function TradeModal() {
                 onJailCardsChange={setOfferJailCards}
                 selectedTileIds={offerTileIds}
                 onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
+                investorGroups={recipientInvGroups}
+                selectedInvestorGroups={offerInvestorGroups}
+                onToggleInvestorGroup={(grp) =>
+                  toggleGroup(offerInvestorGroups, setOfferInvestorGroups, grp)
+                }
+                owners={game.owners}
                 mortgaged={game.mortgaged}
                 houses={game.houses}
                 complexInvestors={game.complexInvestors}
@@ -446,6 +557,7 @@ export function TradeModal() {
                 title={`Diminta dari ${fromPlayer.name}`}
                 titleColor={fromPlayer.color}
                 player={fromPlayer}
+                recipientId={toPlayer.id}
                 tiles={proposerTiles}
                 cash={requestCash}
                 onCashChange={setRequestCash}
@@ -453,6 +565,12 @@ export function TradeModal() {
                 onJailCardsChange={setRequestJailCards}
                 selectedTileIds={requestTileIds}
                 onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
+                investorGroups={proposerInvGroups}
+                selectedInvestorGroups={requestInvestorGroups}
+                onToggleInvestorGroup={(grp) =>
+                  toggleGroup(requestInvestorGroups, setRequestInvestorGroups, grp)
+                }
+                owners={game.owners}
                 mortgaged={game.mortgaged}
                 houses={game.houses}
                 complexInvestors={game.complexInvestors}
@@ -476,9 +594,11 @@ export function TradeModal() {
                     offerCash,
                     offerTileIds,
                     offerJailCards,
+                    offerInvestorGroups,
                     requestCash,
                     requestTileIds,
                     requestJailCards,
+                    requestInvestorGroups,
                   })
                   setCounterMode(false)
                 }}
@@ -526,6 +646,8 @@ export function TradeModal() {
                   cash={pendingTrade.offerCash}
                   jailCards={pendingTrade.offerJailCards}
                   tileIds={pendingTrade.offerTileIds}
+                  investorGroups={pendingTrade.offerInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="+"
                 />
               </div>
@@ -537,6 +659,8 @@ export function TradeModal() {
                   cash={pendingTrade.requestCash}
                   jailCards={pendingTrade.requestJailCards}
                   tileIds={pendingTrade.requestTileIds}
+                  investorGroups={pendingTrade.requestInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="-"
                 />
               </div>
@@ -607,6 +731,8 @@ export function TradeModal() {
                   cash={pendingTrade.offerCash}
                   jailCards={pendingTrade.offerJailCards}
                   tileIds={pendingTrade.offerTileIds}
+                  investorGroups={pendingTrade.offerInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="+"
                 />
               </div>
@@ -617,6 +743,8 @@ export function TradeModal() {
                   cash={pendingTrade.requestCash}
                   jailCards={pendingTrade.requestJailCards}
                   tileIds={pendingTrade.requestTileIds}
+                  investorGroups={pendingTrade.requestInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="-"
                 />
               </div>
@@ -690,6 +818,8 @@ export function TradeModal() {
                   cash={pendingTrade.offerCash}
                   jailCards={pendingTrade.offerJailCards}
                   tileIds={pendingTrade.offerTileIds}
+                  investorGroups={pendingTrade.offerInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="+"
                 />
               </div>
@@ -701,6 +831,8 @@ export function TradeModal() {
                   cash={pendingTrade.requestCash}
                   jailCards={pendingTrade.requestJailCards}
                   tileIds={pendingTrade.requestTileIds}
+                  investorGroups={pendingTrade.requestInvestorGroups}
+                  complexInvestors={game.complexInvestors}
                   cashSign="+"
                 />
               </div>
@@ -750,10 +882,12 @@ export function TradeModal() {
   const partnerTiles = partner
     ? BOARD_TILES.filter((t) => game.owners[t.id] === partner.id)
     : []
+  const myInvGroups = currentPlayer ? getPlayerInvestorGroups(currentPlayer.id) : []
+  const partnerInvGroups = partner ? getPlayerInvestorGroups(partner.id) : []
 
   const hasOfferOrRequest =
-    offerCash + offerTileIds.length + offerJailCards > 0 ||
-    requestCash + requestTileIds.length + requestJailCards > 0
+    offerCash + offerTileIds.length + offerJailCards + offerInvestorGroups.length > 0 ||
+    requestCash + requestTileIds.length + requestJailCards + requestInvestorGroups.length > 0
 
   return (
     <>
@@ -814,6 +948,7 @@ export function TradeModal() {
                     setRequestTileIds([])
                     setRequestCash(0)
                     setRequestJailCards(0)
+                    setRequestInvestorGroups([])
                   }}
                   className={`flex cursor-pointer items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 font-display text-xs font-bold transition ${
                     selected
@@ -837,6 +972,7 @@ export function TradeModal() {
             <TradeAssetColumn
               title={`Penawaranmu (${currentPlayer.name})`}
               player={currentPlayer}
+              recipientId={partner.id}
               tiles={myTiles}
               cash={offerCash}
               onCashChange={setOfferCash}
@@ -844,6 +980,12 @@ export function TradeModal() {
               onJailCardsChange={setOfferJailCards}
               selectedTileIds={offerTileIds}
               onToggleTile={(tid) => toggleTile(offerTileIds, setOfferTileIds, tid)}
+              investorGroups={myInvGroups}
+              selectedInvestorGroups={offerInvestorGroups}
+              onToggleInvestorGroup={(grp) =>
+                toggleGroup(offerInvestorGroups, setOfferInvestorGroups, grp)
+              }
+              owners={game.owners}
               mortgaged={game.mortgaged}
               houses={game.houses}
               complexInvestors={game.complexInvestors}
@@ -854,6 +996,7 @@ export function TradeModal() {
               title={`Diminta dari ${partner.name}`}
               titleColor={partner.color}
               player={partner}
+              recipientId={currentPlayer.id}
               tiles={partnerTiles}
               cash={requestCash}
               onCashChange={setRequestCash}
@@ -861,6 +1004,12 @@ export function TradeModal() {
               onJailCardsChange={setRequestJailCards}
               selectedTileIds={requestTileIds}
               onToggleTile={(tid) => toggleTile(requestTileIds, setRequestTileIds, tid)}
+              investorGroups={partnerInvGroups}
+              selectedInvestorGroups={requestInvestorGroups}
+              onToggleInvestorGroup={(grp) =>
+                toggleGroup(requestInvestorGroups, setRequestInvestorGroups, grp)
+              }
+              owners={game.owners}
               mortgaged={game.mortgaged}
               houses={game.houses}
               complexInvestors={game.complexInvestors}
@@ -885,9 +1034,11 @@ export function TradeModal() {
                   offerCash,
                   offerTileIds,
                   offerJailCards,
+                  offerInvestorGroups,
                   requestCash,
                   requestTileIds,
                   requestJailCards,
+                  requestInvestorGroups,
                 })
                 setTradeModalOpen(false)
               }}

@@ -4,6 +4,7 @@ import { ArrowRight, Maximize2, Minimize2, ShieldAlert, Wallet } from 'lucide-re
 import {
   BOARD_TILES,
   COLOR_GROUP_HEX,
+  MAX_COMPLEX_INVESTOR_SHARE,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   formatRentMultiplier,
@@ -383,7 +384,11 @@ export function TileInspector() {
                     Pemilik: {hoveredOwner.name}
                     {hoveredInvestor && hoveredInvestorPlayer && (
                       <span className="ml-1.5 text-amber-700">
-                        • 💼 Investor {hoveredInvestorPlayer.name} ({hoveredInvestor.sharePercent}%)
+                        • 💼 Investor {hoveredInvestorPlayer.name} ({hoveredInvestor.sharePercent}%{' '}
+                        {hoveredInvestor.sharePercent >= MAX_COMPLEX_INVESTOR_SHARE
+                          ? 'Gratis $0'
+                          : 'Diskon 50%-Saham'}
+                        )
                       </span>
                     )}
                   </div>
@@ -485,9 +490,17 @@ export function TileInspector() {
                       </span>
                     ) : null}
                     {tileInvestor && tileInvestorPlayer && (
-                      <span className="mt-1 block text-[11px] font-extrabold text-amber-300">
-                        💼 Investor: {tileInvestorPlayer.name} ({tileInvestor.sharePercent}%) • +15%
-                        Korporat &amp; Kebal Takeover
+                      <span className="mt-1 block space-y-0.5 text-[11px] font-extrabold text-amber-300">
+                        <span className="block">
+                          💼 Investor: {tileInvestorPlayer.name} ({tileInvestor.sharePercent}%) • +15%
+                          Korporat • Kebal Takeover/Swap (Bongkar Rumah tetap mempan)
+                        </span>
+                        <span className="block text-[10px] font-semibold text-amber-100/85">
+                          Sewa investor:{' '}
+                          {tileInvestor.sharePercent >= MAX_COMPLEX_INVESTOR_SHARE
+                            ? 'Gratis $0 (mentok 40%)'
+                            : `Rumus (Sewa × 50%) - ${tileInvestor.sharePercent}% (butuh 40% untuk Gratis)`}
+                        </span>
                       </span>
                     )}
                   </span>

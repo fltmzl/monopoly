@@ -223,6 +223,7 @@ export interface PendingInvestmentOffer {
   currentSharePercent: number
   maxAddPercent: number
   valuation: number
+  premiumRate: number
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
 }
 
@@ -296,9 +297,11 @@ export interface TradeOffer {
   offerCash: number
   offerTileIds: number[]
   offerJailCards: number
+  offerInvestorGroups?: ColorGroup[]
   requestCash: number
   requestTileIds: number[]
   requestJailCards: number
+  requestInvestorGroups?: ColorGroup[]
 }
 
 export interface AmnestyOffer {
@@ -446,9 +449,11 @@ export type GameAction =
       offerCash: number
       offerTileIds: number[]
       offerJailCards: number
+      offerInvestorGroups?: ColorGroup[]
       requestCash: number
       requestTileIds: number[]
       requestJailCards: number
+      requestInvestorGroups?: ColorGroup[]
     }
   | {
       type: 'COUNTER_TRADE'
@@ -456,9 +461,11 @@ export type GameAction =
       offerCash: number
       offerTileIds: number[]
       offerJailCards: number
+      offerInvestorGroups?: ColorGroup[]
       requestCash: number
       requestTileIds: number[]
       requestJailCards: number
+      requestInvestorGroups?: ColorGroup[]
     }
   | {
       type: 'ACCEPT_TRADE'
@@ -516,6 +523,12 @@ export type GameAction =
   | {
       type: 'RESPOND_INVESTMENT_OFFER'
       playerId: string
+      sharePercent: number
+    }
+  | {
+      type: 'SELL_INVESTMENT_SHARE'
+      playerId: string
+      group: ColorGroup
       sharePercent: number
     }
   | {
@@ -930,6 +943,15 @@ export type GameEvent =
       group: ColorGroup
       sharePercent: number
       reason: string
+    }
+  | {
+      type: 'INVESTMENT_SOLD'
+      investorId: string
+      ownerId: string | null
+      group: ColorGroup
+      soldPercent: number
+      remainingPercent: number
+      refund: number
     }
 
 export interface ReducerResult {

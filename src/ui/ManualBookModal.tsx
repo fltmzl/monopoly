@@ -347,8 +347,10 @@ export function ManualBookModal() {
           {/* TAB 3: KARTU INVESTOR */}
           {showInvestor && (
             <>
-              {matchesSearch('investor saham mendarat top up premi 25% gratis sewa korporat 15% anti takeover tukar paksa') && (
-                <ManualSection title="1. Cara Kerja, Urutan Mendarat & Keuntungan Investor" accent="amber">
+              {matchesSearch(
+                'investor saham mendarat top up premi 25% 50% hotel gratis sewa 40% rumus cara 2 diskon korporat 15% anti takeover tukar paksa bongkar rumah demolish',
+              ) && (
+                <ManualSection title="1. Cara Kerja, Premi (+25% / +50%) & Aturan Sewa Investor" accent="amber">
                   <div className="mb-2 flex flex-wrap items-center gap-1.5">
                     <GameBadge tone="gold">
                       <Briefcase className="h-3 w-3" /> 1%–40% Saham • Maks 1 Investor/Kompleks
@@ -368,59 +370,64 @@ export function ManualBookModal() {
                       petak yang sedang digadai). Setiap pemain maksimal membeli saham di{' '}
                       <strong>{MAX_PLAYER_INVESTED_COMPLEXES} kompleks</strong> (tetap boleh{' '}
                       <strong>Top-Up</strong> hingga 40% di 2 kompleks tersebut, tidak ditawari beli
-                      kompleks ke-3). <strong>Tidak ada fitur Buyback</strong> oleh pemilik.
+                      kompleks ke-3). <strong>Tidak ada fitur Buyback</strong> paksa oleh pemilik.
                     </li>
                     <li>
-                      <strong>Wajib Mendarat Dulu:</strong> Kamu hanya mendapat penawaran investasi
-                      saat <strong>berhenti di salah satu petak</strong> kompleks milik lawan
-                      tersebut.
+                      <strong>Wajib Mendarat Dulu &amp; Urutan Pembayaran:</strong> Penawaran
+                      investasi hanya muncul saat kamu <strong>berhenti di salah satu petak</strong>{' '}
+                      kompleks lawan tersebut. Kamu wajib selesaikan sewa dulu (bayar sewa / Kartu
+                      Angel / Kebal Sewa / bayar utang), baru muncul{' '}
+                      <strong>Popup Penawaran Investasi (1%–40%)</strong> jika kompleks belum punya
+                      investor lain.
                     </li>
                     <li>
-                      <strong>Urutan Saat Mendarat:</strong> Selesaikan kewajiban sewa dulu (bayar
-                      sewa / Kartu Angel / Kebal Sewa / bayar utang). Baru setelah itu, bila kompleks
-                      masih kosong investor dan kasmu cukup min. 1%, muncul{' '}
-                      <strong>Popup Penawaran Investasi (1%–40%)</strong>.
+                      <strong>Aturan Sewa Saat Investor Singgah (Wajib 40% Untuk Gratis!):</strong>
+                      <br />• <strong>Saham = 40% (Mentok):</strong> Barulah kamu mendapat{' '}
+                      <strong>Gratis Sewa ($0)</strong> saat berhenti di kompleks tersebut!
+                      <br />• <strong>Saham 1%–39% (Belum Maks):</strong> Tidak gratis—kamu tetap
+                      membayar sewa terdiskon dengan rumus{' '}
+                      <code>(Sewa × 50%) - saham%</code> (100% masuk Pemilik, lalu muncul tawaran{' '}
+                      <strong>Top-Up</strong> hingga 40%).
                     </li>
                     <li>
-                      <strong>Gratis Sewa &amp; Top-Up Saham:</strong> Jika kamu sudah menjadi Investor
-                      di kompleks itu dan mendarat lagi di sana, kamu{' '}
-                      <strong>Gratis Sewa ($0)</strong>! Bila porsimu masih di bawah 40%, muncul
-                      penawaran <strong>Top-Up</strong> hingga total 40%.
-                    </li>
-                    <li>
-                      <strong>Harga &amp; Premi +25%:</strong> Baik masuk awal maupun Top-Up dihitung
-                      dari{' '}
-                      <code>
-                        round((TotalTanah + TotalBangunan) × %Beli × 1.25)
-                      </code>
-                      . Premi +25% menjadi risiko bila menyicil saat kompleks sudah ramai bangunan.
+                      <strong>Premi Masuk &amp; Top-Up (+25% Normal / +50% Full Hotel):</strong>
+                      <br />• Kondisi normal: harga ={' '}
+                      <code>round((TotalTanah + TotalBangunan) × %Beli × 1.25)</code>.
+                      <br />• Kondisi <strong>Full Hotel</strong> (semua kota di kompleks berlevel
+                      Hotel): premi naik jadi <strong>+50%</strong> → harga ={' '}
+                      <code>round((TotalTanah + TotalBangunan) × %Beli × 1.50)</code>!
+                      <br />
                       Seluruh uang pembelian saham{' '}
-                      <strong>langsung masuk ke kas Pemilik Kompleks</strong>!
+                      <strong>langsung masuk ke kas Pemilik Kompleks</strong>.
                     </li>
                     <li>
-                      <strong>Bonus Korporat &amp; Imunitas:</strong> Kompleks ber-investor mendapat{' '}
-                      <strong>Bonus Sewa +15%</strong> (bisa <em>stack</em> dengan pasif Juragan
-                      Properti) dan seluruh kotanya <strong>kebal Ambil Alih Paksa</strong> maupun{' '}
-                      <strong>Tukar Paksa</strong>.
+                      <strong>Bonus Korporat &amp; Imunitas Sabotase:</strong> Kompleks ber-investor
+                      mendapat <strong>Bonus Sewa +15%</strong> (bisa <em>stack</em> dengan pasif
+                      Juragan Properti) dan kebal <strong>Ambil Alih Paksa</strong> maupun{' '}
+                      <strong>Tukar Paksa</strong>. Namun kartu{' '}
+                      <strong>Bongkar Rumah (demolish_house)</strong>, <strong>Paksa Gadai</strong>,
+                      dan <strong>Embargo</strong> tetap mempan!
                     </li>
                   </ul>
                 </ManualSection>
               )}
 
-              {matchesSearch('bagi hasil jual rumah patungan bangun renovasi sewa terbalik dilusi gadai trade bangkrut') && (
-                <ManualSection title="2. Patungan Biaya, Dilusi, Gadai, Trade & Bangkrut" accent="emerald">
+              {matchesSearch(
+                'bagi hasil jual saham bank 75% parsial penuh patungan bangun renovasi sewa terbalik dilusi gadai trade bangkrut',
+              ) && (
+                <ManualSection title="2. Patungan, Dilusi, Jual Saham (Bank vs Trade) & Bangkrut" accent="emerald">
                   <ul className="list-disc space-y-1.5 pl-4">
                     <li>
-                      <strong>Bagi Hasil Sewa &amp; Jual Rumah:</strong> Setiap sewa dari lawan maupun
-                      hasil <strong>Jual Rumah (50%)</strong> dibagi langsung sesuai porsi{' '}
+                      <strong>Bagi Hasil Sewa &amp; Jual Rumah:</strong> Sewa dari lawan maupun hasil{' '}
+                      <strong>Jual Rumah (50%)</strong> dibagi langsung sesuai porsi{' '}
                       <code>sharePercent%</code> untuk Investor dan sisanya untuk Pemilik.
                     </li>
                     <li>
                       <strong>Patungan Pengeluaran Kompleks:</strong> Investor wajib ikut menanggung{' '}
                       <code>sharePercent%</code> dari:
                       <br />• Biaya bersih bangun <strong>Rumah &amp; Hotel</strong> (setelah diskon
-                      Kontraktor Kilat / Voucher Diskon). *(Upgrade Gratis $0 tetap menjaga % saham
-                      utuh!)*
+                      Kontraktor Kilat / Voucher Diskon). <em>(Upgrade Gratis $0 tetap menjaga %
+                      saham utuh!)</em>
                       <br />• Kartu biaya bangunan (<strong>Renovasi Properti Serentak</strong>).
                       <br />• Tagihan kartu <strong>Sewa Terbalik</strong> saat aktif di kompleks
                       tersebut.
@@ -428,9 +435,26 @@ export function ManualBookModal() {
                     <li>
                       <strong>Dilusi Otomatis Saat Uang Investor Kurang:</strong> Jika kas Investor
                       tidak cukup saat tagihan patungan muncul, Pemilik{' '}
-                      <strong>tidak pernah terhambat</strong>—Pemilik menalangi biaya penuh dan{' '}
-                      <strong>persentase saham Investor otomatis turun proporsional</strong> (gugur
-                      bila menyentuh 0%).
+                      <strong>tidak pernah terhambat</strong>—Pemilik menalangi penuh dan persentase
+                      saham Investor menyusut proporsional (gugur bila 0%).
+                    </li>
+                    <li>
+                      <strong>Jual Saham ke Bank (Bebas Parsial/Penuh • Nilai 75%):</strong> Melalui
+                      Dompet Properti atau saat melunasi utang, kamu bisa menjual sebagian (misal 1%–39%)
+                      atau seluruh sahammu ke Bank dengan nilai cair{' '}
+                      <code>round(Valuasi Kompleks × %Jual × 75%)</code> (tanpa pengembalian premi).
+                      Jika penjualan parsial membuat saham turun ke &lt; 40%, hak Gratis $0 langsung
+                      gugur; jika habis terjual (0%), slot investor kamu terbuka lagi.
+                    </li>
+                    <li>
+                      <strong>Trade Saham Investor &amp; Kompleks Ber-Investor:</strong>
+                      <br />• Kompleks ber-investor harus di-trade sebagai{' '}
+                      <strong>1 kompleks penuh sekaligus</strong>.
+                      <br />• Kartu saham investor bisa masuk Trade, namun{' '}
+                      <strong>wajib ditransfer full 100% porsi</strong> (tidak bisa dicicil karena
+                      maks 1 investor/kompleks). Jika ditukar ke Pemilik kompleksnya, saham melebur
+                      jadi kepemilikan 100% penuh; jika ke pihak ketiga, penerima wajib masih muat
+                      maks 2 slot saham.
                     </li>
                     <li>
                       <strong>Gadai &amp; Tebus:</strong> Uang pinjaman gadai dan biaya tebus (+10%)
@@ -438,17 +462,11 @@ export function ManualBookModal() {
                       menghasilkan $0 dividen.
                     </li>
                     <li>
-                      <strong>Trade Kompleks Ber-Investor:</strong> Harus ditukar sebagai{' '}
-                      <strong>1 kompleks penuh sekaligus</strong>. Bila berpindah ke pihak ketiga,
-                      investor tetap menempel; bila berpindah ke sang Investor sendiri, kepemilikan
-                      menyatu jadi 100% penuh.
-                    </li>
-                    <li>
                       <strong>Aturan Bangkrut &amp; Warisan Saham:</strong>
                       <br />• Investor bangkrut ke <strong>pihak ketiga</strong> → saham otomatis{' '}
                       <strong>pindah ke kreditur</strong>{' '}
                       <em>
-                        (Catatan: jika kreditur sudah memegang batas beli 2 kompleks, saham hasil
+                        (jika kreditur sudah memegang batas beli 2 kompleks, saham hasil
                         membangkrutkan lawan tetap sah diwarisi sebagai bonus, namun tetap tidak bisa
                         membeli investasi kompleks baru lagi selama slot ≥ 2)
                       </em>
@@ -465,6 +483,55 @@ export function ManualBookModal() {
                       utama kompleks.
                     </li>
                   </ul>
+                </ManualSection>
+              )}
+
+              {matchesSearch(
+                'ringkasan rumus harga sewa investor jual saham 75% 50% 25% 40% contoh jepang singapura',
+              ) && (
+                <ManualSection title="3. Ringkasan Rumus Resmi Kartu Investor" accent="sky">
+                  <div className="grid gap-2 text-[11px] sm:grid-cols-2">
+                    <div className="rounded-xl border border-amber-300/30 bg-amber-950/25 p-2.5">
+                      <div className="font-extrabold text-amber-300">
+                        Beli / Top-Up Saham
+                      </div>
+                      <p className="mt-1 text-slate-200">
+                        • Normal: <code>Valuasi × %Beli × 1.25</code> (+25%)
+                        <br />• Full Hotel: <code>Valuasi × %Beli × 1.50</code> (+50%)
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-300/30 bg-emerald-950/25 p-2.5">
+                      <div className="font-extrabold text-emerald-300">
+                        Sewa Investor Singgah
+                      </div>
+                      <p className="mt-1 text-slate-200">
+                        • Saham = 40%: <strong>Gratis ($0)</strong>
+                        <br />• Saham 1%–39%: <code>(Sewa × 50%) - saham%</code>
+                        <br />
+                        <span className="text-[10px] text-emerald-200/80">
+                          Contoh: Sewa $1.000 &amp; saham 20% → ($500) - 20% = <strong>$400</strong>
+                        </span>
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-sky-300/30 bg-sky-950/25 p-2.5">
+                      <div className="font-extrabold text-sky-300">
+                        Jual Saham ke Bank vs Trade
+                      </div>
+                      <p className="mt-1 text-slate-200">
+                        • Ke Bank (parsial/penuh): <code>Valuasi × %Jual × 75%</code>
+                        <br />• Via Trade: wajib full 100% saham (melebur jika ke Pemilik)
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-rose-300/30 bg-rose-950/25 p-2.5">
+                      <div className="font-extrabold text-rose-300">
+                        Sabotase &amp; Proteksi
+                      </div>
+                      <p className="mt-1 text-slate-200">
+                        • Kebal: <strong>Ambil Alih Paksa</strong> &amp; <strong>Tukar Paksa</strong>
+                        <br />• Tetap Mempan: <strong>Bongkar Rumah</strong>, Gadai, Embargo
+                      </p>
+                    </div>
+                  </div>
                 </ManualSection>
               )}
             </>

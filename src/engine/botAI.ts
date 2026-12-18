@@ -7,11 +7,16 @@ import {
   canFreeUpgradeTile,
   canMortgageProperty,
   canSellHouse,
+  canSellInvestmentShare,
   canUnmortgageProperty,
+  computeComplexValuation,
   computeInvestorPurchaseCost,
+  computeInvestorSellRefund,
   computeMaxAffordableInvestPercent,
+  getComplexInvestment,
   getEffectiveJailBailCost,
   getEffectivePropertyBuyPrice,
+  getInvestorPremiumRate,
   getPickpocketTargets,
   isTileProtectedByInvestor,
   ownsFullColorGroup,
@@ -69,6 +74,15 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
     receivedValue += estimateTileStrategicValue(state, tid, botId) + buildingValue
   }
 
+  for (const grp of trade.offerInvestorGroups ?? []) {
+    const inv = getComplexInvestment(state, grp)
+    if (inv) {
+      const val = computeComplexValuation(state, grp)
+      const refund = computeInvestorSellRefund(val, inv.sharePercent)
+      receivedValue += Math.round(refund * 1.2)
+    }
+  }
+
   let givenValue = trade.requestCash + trade.requestJailCards * 50
   for (const tid of trade.requestTileIds) {
     let val = estimateTileStrategicValue(state, tid, botId)
@@ -89,6 +103,18 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
       }
     }
     givenValue += val + buildingValue
+  }
+  for (const grp of trade.requestInvestorGroups ?? []) {
+    const inv = getComplexInvestment(state, grp)
+    if (inv) {
+      const val = computeComplexValuation(state, grp)
+      const costEst = computeInvestorPurchaseCost(
+        val,
+        inv.sharePercent,
+        getInvestorPremiumRate(state, grp),
+      )
+      givenValue += costEst
+    }
   }
 
   return receivedValue >= givenValue * 0.95 && receivedValue > 0
@@ -358,13 +384,19 @@ export function decideBotAction(state: GameState): GameAction | null {
       spendableBudget,
       offer.valuation,
       offer.maxAddPercent,
+      offer.premiumRate,
     )
     if (maxAffordable <= 0) {
       return { type: 'RESPOND_INVESTMENT_OFFER', playerId: currentPlayer.id, sharePercent: 0 }
     }
-    const preferredCap = offer.currentSharePercent > 0 ? Math.min(20, offer.maxAddPercent) : 30
+    const preferredCap =
+      maxAffordable >= offer.maxAddPercent
+        ? offer.maxAddPercent
+        : offer.currentSharePercent > 0
+          ? Math.min(20, offer.maxAddPercent)
+          : 30
     const chosenPercent = Math.min(preferredCap, maxAffordable)
-    const entryCost = computeInvestorPurchaseCost(offer.valuation, chosenPercent)
+    const entryCost = computeInvestorPurchaseCost(offer.valuation, chosenPercent, offer.premiumRate)
     if (chosenPercent >= 5 || currentPlayer.cash - entryCost >= 220) {
       return {
         type: 'RESPOND_INVESTMENT_OFFER',
@@ -811,6 +843,30 @@ export function decideBotAction(state: GameState): GameAction | null {
           const check = canSellHouse(state, currentPlayer.id, tile.id)
           if (check.ok) {
             return { type: 'SELL_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
+          }
+        }
+      }
+
+      // Next sell investor shares partially/fully to cover debt shortfall before mortgaging complete monopolies
+      const shortfall = Math.max(1, state.pendingDebt.amount - currentPlayer.cash)
+      for (const grp of Object.keys(state.complexInvestors ?? {}) as ColorGroup[]) {
+        const inv = getComplexInvestment(state, grp)
+        if (!inv || inv.investorId !== currentPlayer.id || inv.sharePercent <= 0) continue
+        const valuation = computeComplexValuation(state, grp)
+        let sellPct = inv.sharePercent
+        for (let p = 1; p <= inv.sharePercent; p += 1) {
+          if (computeInvestorSellRefund(valuation, p) >= shortfall) {
+            sellPct = p
+            break
+          }
+        }
+        const check = canSellInvestmentShare(state, currentPlayer.id, grp, sellPct)
+        if (check.ok) {
+          return {
+            type: 'SELL_INVESTMENT_SHARE',
+            playerId: currentPlayer.id,
+            group: grp,
+            sharePercent: sellPct,
           }
         }
       }

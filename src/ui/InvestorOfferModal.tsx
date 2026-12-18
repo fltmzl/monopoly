@@ -16,10 +16,12 @@ import {
   MAX_COMPLEX_INVESTOR_SHARE,
   MAX_PLAYER_INVESTED_COMPLEXES,
   calculateTileRent,
+  computeInvestorPartialRent,
   computeInvestorPurchaseCost,
   computeMaxAffordableInvestPercent,
   countPlayerInvestments,
   getColorGroupTiles,
+  isComplexFullHotel,
   splitAmountByShare,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
@@ -48,22 +50,30 @@ export function InvestorOfferModal() {
       isPlayerControlledLocally(playMode, localPlayerId, currentPlayer),
   )
 
+  const premiumRate = offer?.premiumRate ?? 0.25
   const maxAffordable =
     offer && currentPlayer
-      ? computeMaxAffordableInvestPercent(currentPlayer.cash, offer.valuation, offer.maxAddPercent)
+      ? computeMaxAffordableInvestPercent(
+          currentPlayer.cash,
+          offer.valuation,
+          offer.maxAddPercent,
+          premiumRate,
+        )
       : 0
 
   useEffect(() => {
     setMinimized(false)
     if (offer && currentPlayer) {
+      const rate = offer.premiumRate ?? 0.25
       const cap = computeMaxAffordableInvestPercent(
         currentPlayer.cash,
         offer.valuation,
         offer.maxAddPercent,
+        rate,
       )
       setSelectedPercent(Math.max(1, Math.min(cap, offer.currentSharePercent > 0 ? 15 : 20)))
     }
-  }, [offer?.tileId, offer?.group, offer?.currentSharePercent, offer?.maxAddPercent, show])
+  }, [offer?.tileId, offer?.group, offer?.currentSharePercent, offer?.maxAddPercent, offer?.premiumRate, show])
 
   if (!show || !offer || !currentPlayer) return null
 
@@ -76,13 +86,16 @@ export function InvestorOfferModal() {
   const heldComplexCount = countPlayerInvestments(game, currentPlayer.id)
   const slotAfterInvest = isTopUp ? heldComplexCount : heldComplexCount + 1
 
+  const isFullHotel = isComplexFullHotel(game, offer.group)
+  const premiPctLabel = Math.round(premiumRate * 100)
   const clampedDelta = Math.max(1, Math.min(offer.maxAddPercent, selectedPercent))
   const baseShareCost = Math.round(offer.valuation * (clampedDelta / 100))
-  const totalCost = computeInvestorPurchaseCost(offer.valuation, clampedDelta)
+  const totalCost = computeInvestorPurchaseCost(offer.valuation, clampedDelta, premiumRate)
   const premiumCost = Math.max(0, totalCost - baseShareCost)
   const canAfford = clampedDelta <= maxAffordable && currentPlayer.cash >= totalCost
   const remainingCash = currentPlayer.cash - totalCost
   const projectedTotalPercent = offer.currentSharePercent + clampedDelta
+  const samplePartialRentOn1000 = computeInvestorPartialRent(1000, projectedTotalPercent)
 
   const simulatedComplexInvestors = {
     ...(game.complexInvestors ?? {}),
@@ -112,6 +125,10 @@ export function InvestorOfferModal() {
       ),
     )
     .filter((r) => r > 0)
+  const minSampleRent = sampleRents.length > 0 ? Math.min(...sampleRents) : 0
+  const maxSampleRent = sampleRents.length > 0 ? Math.max(...sampleRents) : 0
+  const minSelfPay = computeInvestorPartialRent(minSampleRent, projectedTotalPercent)
+  const maxSelfPay = computeInvestorPartialRent(maxSampleRent, projectedTotalPercent)
 
   const minDiv = sampleRents.length
     ? splitAmountByShare(Math.min(...sampleRents), projectedTotalPercent).investorShare
@@ -203,6 +220,11 @@ export function InvestorOfferModal() {
                 <GameBadge tone="sky" className="text-[10px]">
                   Slot: {heldComplexCount}/{MAX_PLAYER_INVESTED_COMPLEXES} Kompleks
                 </GameBadge>
+                {isFullHotel && (
+                  <GameBadge tone="rose" className="text-[10px]">
+                    🏨 Full Hotel (+{premiPctLabel}% Premi)
+                  </GameBadge>
+                )}
                 {countryCode && <CountryFlag code={countryCode} className="h-3.5 w-5 rounded-sm" />}
               </div>
               <h2 className="mt-0.5 truncate font-display text-base font-extrabold text-white sm:text-lg">
@@ -288,7 +310,7 @@ export function InvestorOfferModal() {
 
           <div className="flex flex-wrap gap-1.5">
             {PRESET_PERCENTS.filter((p) => p <= offer.maxAddPercent).map((pct) => {
-              const pCost = computeInvestorPurchaseCost(offer.valuation, pct)
+              const pCost = computeInvestorPurchaseCost(offer.valuation, pct, premiumRate)
               const affordable = currentPlayer.cash >= pCost
               const active = clampedDelta === pct
               return (
@@ -332,8 +354,13 @@ export function InvestorOfferModal() {
             <span className="font-bold text-white">${baseShareCost.toLocaleString()}</span>
           </div>
           <div className="flex items-center justify-between text-amber-200">
-            <span>Premi Masuk Wajib (+25%) → langsung ke {owner?.name ?? 'Pemilik'}</span>
+            <span>
+              Premi Masuk Wajib (+{premiPctLabel}%{isFullHotel ? ' Full Hotel' : ''}) → ke {owner?.name ?? 'Pemilik'}
+            </span>
             <span className="font-bold">+${premiumCost.toLocaleString()}</span>
+          </div>
+          <div className="rounded-lg bg-slate-900/75 px-2 py-1 text-[10px] font-semibold text-slate-300">
+            Rumus Harga: <code>${offer.valuation.toLocaleString()} × {clampedDelta}% × {(1 + premiumRate).toFixed(2)} = ${totalCost.toLocaleString()}</code>
           </div>
           <div className="flex items-center justify-between border-t border-white/10 pt-1.5 font-display text-sm font-extrabold">
             <span className="text-white">Total Harga Masuk</span>
@@ -360,6 +387,38 @@ export function InvestorOfferModal() {
               </span>
             </div>
           )}
+          {projectedTotalPercent >= MAX_COMPLEX_INVESTOR_SHARE ? (
+            <div className="mt-1 flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-200">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              <span>
+                Target 40% Tercapai! Mendarat lagi di kompleks ini 100% GRATIS SEWA ($0).
+              </span>
+            </div>
+          ) : (
+            <div className="mt-1 rounded-xl border border-amber-400/40 bg-amber-950/45 px-2.5 py-1.5 text-[10.5px] leading-snug font-bold text-amber-100">
+              <div>
+                ⚠️ Saham akhir <strong>{projectedTotalPercent}% (&lt; 40%)</strong>: Gratis Sewa $0{' '}
+                <strong>hanya aktif di 40%</strong>!
+              </div>
+              <div className="mt-0.5 text-amber-200/90">
+                Rumus bayar saat singgah lagi: <code>(Sewa × 50%) - {projectedTotalPercent}%</code>
+                {sampleRents.length > 0 ? (
+                  <>
+                    {' '}
+                    → estimasi bayar{' '}
+                    <strong>
+                      {minSelfPay === maxSelfPay
+                        ? `$${minSelfPay.toLocaleString()}`
+                        : `$${minSelfPay.toLocaleString()}–$${maxSelfPay.toLocaleString()}`}
+                    </strong>{' '}
+                    (dari sewa {minSampleRent === maxSampleRent ? `$${minSampleRent}` : `$${minSampleRent}–$${maxSampleRent}`})
+                  </>
+                ) : (
+                  <> (cth sewa $1.000 → bayar ${samplePartialRentOn1000})</>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Detailed Helpful Rules Box (helps player understand complex investor rules) */}
@@ -372,25 +431,26 @@ export function InvestorOfferModal() {
             <li className="flex items-start gap-1.5">
               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" />
               <span>
-                <strong>Gratis Sewa ($0):</strong> Setiap kali kamu mendarat di kompleks ini pada
-                putaran berikutnya, kamu bebas sewa 100%.
+                <strong>Syarat Gratis Sewa ($0 vs Diskon):</strong> Gratis sewa penuh{' '}
+                <strong>hanya aktif di 40%</strong>. Bila masih 1%–39%, tetap bayar memakai rumus{' '}
+                <code>(Sewa × 50%) - saham%</code> (cth sewa $1.000 dgn 20% = $400) lalu dapat opsi Top-Up.
               </span>
             </li>
             <li className="flex items-start gap-1.5">
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
               <span>
-                <strong>Bonus Korporat +15% &amp; Anti-Sabotase:</strong> Sewa kompleks naik +15%
-                (bisa stack skill) dan seluruh kotanya{' '}
-                <strong>kebal Ambil Alih Paksa &amp; Tukar Paksa</strong>.
+                <strong>Korporat +15% &amp; Proteksi:</strong> Sewa kompleks naik +15% (bisa stack),
+                kebal <strong>Ambil Alih &amp; Tukar Paksa</strong>, tapi{' '}
+                <strong>Bongkar Rumah, Paksa Gadai &amp; Embargo tetap mempan</strong>. Premi masuk
+                +25% (<strong>+50% jika sudah Full Hotel</strong>).
               </span>
             </li>
             <li className="flex items-start gap-1.5">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" />
               <span>
-                <strong>Bagi Hasil &amp; Patungan ({projectedTotalPercent}%):</strong> Kamu terima{' '}
-                {projectedTotalPercent}% dari sewa lawan &amp; hasil jual rumah pemilik, tetapi
-                juga wajib ikut patungan {projectedTotalPercent}% saat pemilik bangun rumah/hotel,
-                kena kartu Renovasi, atau Sewa Terbalik.
+                <strong>Bagi Hasil, Patungan &amp; Jual Saham:</strong> Kamu terima {projectedTotalPercent}% sewa lawan &amp; jual rumah, dan wajib patungan {projectedTotalPercent}% bangun/renovasi/sewa terbalik. Bisa{' '}
+                <strong>jual sebagian/semua ke Bank (75% valuasi)</strong> di Dompet Kartu atau{' '}
+                <strong>Trade wajib full</strong> ke pemain lain.
               </span>
             </li>
             <li className="flex items-start gap-1.5">
