@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Room } from '@colyseus/sdk'
 import { soundFX } from '../audio/soundEffects'
+import { refreshIfOutdatedBuild } from '../versionCheck'
 import {
   clearHandedOffRoomInfo,
   clearSavedReconnectInfo,
@@ -2205,6 +2206,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     createAndJoinOnlineRoom: async (options) => {
+      if (await refreshIfOutdatedBuild()) return
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
@@ -2245,6 +2247,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     joinOnlineRoomByCode: async (roomCode, options) => {
+      if (await refreshIfOutdatedBuild()) return
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
@@ -2284,6 +2287,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     attemptReconnectOnline: async (tokenOrInfo) => {
+      if (await refreshIfOutdatedBuild()) return
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
@@ -2586,6 +2590,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     createResumedOnlineRoom: async (saveId, profile) => {
+      if (await refreshIfOutdatedBuild()) return
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false

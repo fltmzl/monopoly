@@ -16,7 +16,23 @@ import {
   toSavedSessionSummary,
 } from './saveStore'
 
-function loadEnvFiles() {
+function const SERVER_BOOT_ID = Date.now().toString(36)
+
+function readDistBuildVersion(): { buildId?: string; builtAt?: string } | null {
+  try {
+    const versionFile = resolve(process.cwd(), 'dist', 'version.json')
+    if (!existsSync(versionFile)) return null
+    const parsed = JSON.parse(readFileSync(versionFile, 'utf8')) as {
+      buildId?: string
+      builtAt?: string
+    }
+    return parsed?.buildId ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+loadEnvFiles() {
   for (const filename of ['.env.local', '.env']) {
     const filePath = resolve(process.cwd(), filename)
     if (!existsSync(filePath)) continue
@@ -83,6 +99,22 @@ function readJsonBody(req: IncomingMessage, maxBytes = 2 * 1024 * 1024): Promise
   })
 }
 
+const SERVER_BOOT_ID = Date.now().toString(36)
+
+function readDistBuildVersion(): { buildId?: string; builtAt?: string } | null {
+  try {
+    const versionFile = resolve(process.cwd(), 'dist', 'version.json')
+    if (!existsSync(versionFile)) return null
+    const parsed = JSON.parse(readFileSync(versionFile, 'utf8')) as {
+      buildId?: string
+      builtAt?: string
+    }
+    return parsed?.buildId ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 loadEnvFiles()
 const PORT = parsePort(
   process.env.SERVER_PORT || process.env.PORT || process.env.VITE_SERVER_PORT,
@@ -107,8 +139,20 @@ const gameServer = new Server({
     })
 
     app.get('/health', (_req: unknown, res: { json: (body: unknown) => void }) => {
-      res.json({ ok: true, service: 'polyville-colyseus' })
+      res.json({ ok: true, service: 'polyville-colyseus', serverBootId: SERVER_BOOT_ID })
     })
+    app.get(
+      '/version',
+      (_req: unknown, res: { setHeader: (k: string, v: string) => void; json: (body: unknown) => void }) => {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+        const distInfo = readDistBuildVersion()
+        res.json({
+          buildId: distInfo?.buildId ?? null,
+          builtAt: distInfo?.builtAt ?? null,
+          serverBootId: SERVER_BOOT_ID,
+        })
+      },
+    )
     app.get('/', (_req: unknown, res: { send: (body: string) => void }) => {
       res.send('Polyville 3D Colyseus Multiplayer Server')
     })

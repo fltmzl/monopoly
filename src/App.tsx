@@ -1,8 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { soundFX } from './audio/soundEffects'
 import { MonopolyScene } from './scene/MonopolyScene'
 import { getSavedReconnectInfo } from './multiplayer/client'
 import { isPlayerControlledLocally, runBotTurnStep, useGameStore } from './store/gameStore'
+import {
+  checkRemoteBuildVersion,
+  stripVersionQueryParam,
+  triggerVersionReload,
+} from './versionCheck'
 import { ActionDeck, TopControls } from './ui/ActionDeck'
 import { AmnestyModal } from './ui/AmnestyModal'
 import { AuctionModal } from './ui/AuctionModal'
@@ -47,6 +53,8 @@ export function App() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const lastTurnAlertKeyRef = useRef<string | null>(null)
+  const lastVersionCheckAtRef = useRef<number>(0)
+  const [pendingUpdateBuildId, setPendingUpdateBuildId] = useState<string | null>(null)
 
   const currentPlayer = players[currentPlayerIndex]
   const auctionBidder = auction ? players[auction.currentBidderIndex] : null
@@ -169,6 +177,7 @@ export function App() {
 
   // Auto-restore persistent account session + QR handoff / room reconnect on startup
   useEffect(() => {
+    stripVersionQueryParam()
     const state = useGameStore.getState()
     void state.restoreAccountSession()
     if (state.onlineRoomId || state.onlineConnecting || state.playMode === 'online') return
@@ -192,6 +201,59 @@ export function App() {
     if (!saved) return
     void state.attemptReconnectOnline(saved)
   }, [])
+
+  // Auto-check server/build version on launch, tab focus, return to lobby, and periodically
+  useEffect(() => {
+    let active = true
+
+    const runVersionCheck = async (force = false) => {
+      const now = Date.now()
+      if (!force && now - lastVersionCheckAtRef.current < 5_000) return
+      lastVersionCheckAtRef.current = now
+
+      const result = await checkRemoteBuildVersion()
+      if (!active) return
+      if (result.status !== 'outdated') {
+        if (result.status === 'match') {
+          setPendingUpdateBuildId(null)
+        }
+        return
+      }
+
+      const currentScreen = useGameStore.getState().screen
+      if (currentScreen !== 'playing') {
+        const reloaded = triggerVersionReload(result.remoteBuildId)
+        if (!reloaded) {
+          setPendingUpdateBuildId(result.remoteBuildId)
+        }
+      } else {
+        setPendingUpdateBuildId(result.remoteBuildId)
+      }
+    }
+
+    void runVersionCheck(true)
+
+    const onFocus = () => {
+      void runVersionCheck(false)
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runVersionCheck(false)
+      }
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    const interval = window.setInterval(() => {
+      void runVersionCheck(false)
+    }, 45_000)
+
+    return () => {
+      active = false
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.clearInterval(interval)
+    }
+  }, [screen])
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#102036]">
@@ -277,6 +339,21 @@ export function App() {
       <ManualBookModal />
       <HandoffQRModal />
       <DeviceHandedOffOverlay />
+
+      {pendingUpdateBuildId && (
+        <div className="pointer-events-auto fixed bottom-4 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-amber-300/80 bg-slate-950/95 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xl backdrop-blur-sm">
+          <span className="h-2.5 w-2.5 animate-ping rounded-full bg-emerald-400" />
+          <span className="text-amber-200">Versi game terbaru tersedia!</span>
+          <button
+            type="button"
+            onClick={() => triggerVersionReload(pendingUpdateBuildId, { force: true })}
+            className="flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 px-3 py-1 text-[11px] font-extrabold text-slate-950 shadow hover:brightness-110"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Perbarui
+          </button>
+        </div>
+      )}
     </main>
   )
 }
