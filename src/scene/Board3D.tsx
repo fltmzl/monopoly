@@ -10,7 +10,7 @@ import {
   getRentPhaseMultiplier,
   isOwnableTile,
 } from '../engine'
-import type { AsianCountryCode, HiddenTrapKind, Tile } from '../engine'
+import type { AsianCountryCode, HiddenTrapKind, Tile, TokenShape } from '../engine'
 import {
   canViewPlayerHiddenTraps,
   useGameStore,
@@ -25,6 +25,7 @@ import {
   getFlagTexture,
   getLabelPillTexture,
   getOakFrameTexture,
+  getOwnerFlagTexture,
   getTileHighlightTexture,
   getVignetteOverlayTexture,
   getWorldMapTexture,
@@ -1254,9 +1255,165 @@ function HiddenTrapBeacon3D({
   )
 }
 
+function OwnerWavingFlag3D({
+  position,
+  ownerColor,
+  ownerToken,
+  isMortgaged,
+  isMonopolyComplete,
+  seed,
+}: {
+  position: [number, number, number]
+  ownerColor: string
+  ownerToken: TokenShape
+  isMortgaged: boolean
+  isMonopolyComplete: boolean
+  seed: number
+}) {
+  const FLAG_W = 0.44
+  const FLAG_H = 0.25
+  const POLE_H = 0.68
+  const flagY = isMortgaged ? 0.34 : 0.52
+
+  const flagTex = useMemo(
+    () => getOwnerFlagTexture(ownerToken, ownerColor, isMortgaged),
+    [ownerToken, ownerColor, isMortgaged],
+  )
+
+  const { geometry, basePositions } = useMemo(() => {
+    const geom = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 8, 3)
+    // Anchor left edge at x = 0 and extend flag inward (-X) over its own tile
+    geom.translate(-FLAG_W / 2, 0, 0)
+    const posAttr = geom.attributes.position as THREE.BufferAttribute
+    // Slight pennant swallowtail notch at the fluttering tip (u -> 1)
+    for (let i = 0; i < posAttr.count; i += 1) {
+      const x = posAttr.getX(i)
+      const y = posAttr.getY(i)
+      const u = Math.min(1, Math.max(0, -x / FLAG_W))
+      const centerFactor = 1 - Math.min(1, Math.abs(y) / (FLAG_H * 0.5))
+      if (u > 0.85) {
+        const notch = ((u - 0.85) / 0.15) * centerFactor * 0.065
+        posAttr.setX(i, x + notch)
+      }
+    }
+    geom.computeVertexNormals()
+    return {
+      geometry: geom,
+      basePositions: new Float32Array(posAttr.array as Float32Array),
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose()
+    }
+  }, [geometry])
+
+  const gemRef = useRef<THREE.Mesh>(null)
+  const flagMeshRef = useRef<THREE.Mesh>(null)
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime
+    const windSpeed = isMortgaged ? 2.6 : isMonopolyComplete ? 7.4 : 6.0
+    const ampScale = isMortgaged ? 0.34 : isMonopolyComplete ? 1.18 : 1.0
+
+    const posAttr = geometry.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < posAttr.count; i += 1) {
+      const bx = basePositions[i * 3]
+      const by = basePositions[i * 3 + 1]
+      const u = Math.min(1, Math.max(0, -bx / FLAG_W))
+      if (u <= 0.001) {
+        posAttr.setXYZ(i, bx, by, 0)
+        continue
+      }
+      const wave1 = Math.sin(u * 6.4 - t * windSpeed + seed) * 0.088 * ampScale * Math.pow(u, 1.08)
+      const wave2 =
+        Math.sin(u * 11.8 - t * (windSpeed * 1.62) + seed * 1.37) * 0.024 * ampScale * u
+      const yBillow =
+        Math.sin(u * 4.3 - t * (windSpeed * 0.85) + seed * 0.8) * 0.03 * ampScale * u +
+        (isMortgaged ? -0.065 * u : 0.018 * u)
+      const xPull = Math.abs(wave1) * 0.14 * u
+      posAttr.setXYZ(i, bx + xPull, by + yBillow, wave1 + wave2)
+    }
+    posAttr.needsUpdate = true
+    geometry.computeVertexNormals()
+
+    if (gemRef.current) {
+      gemRef.current.rotation.y = t * 2.8
+      gemRef.current.position.y = POLE_H + 0.11 + Math.sin(t * 4 + seed) * 0.02
+    }
+  })
+
+  return (
+    <group position={position}>
+      {/* Pole plinth */}
+      <mesh position={[0, 0.018, 0]} castShadow>
+        <cylinderGeometry args={[0.048, 0.056, 0.036, 10]} />
+        <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+      </mesh>
+      {/* Taller tapered metallic flagpole */}
+      <mesh position={[0, POLE_H / 2, 0]} castShadow>
+        <cylinderGeometry args={[0.02, 0.03, POLE_H, 10]} />
+        <meshStandardMaterial color="#f8fafc" metalness={0.65} roughness={0.22} />
+      </mesh>
+      {/* Golden finial ball on pole top */}
+      <mesh position={[0, POLE_H + 0.022, 0]} castShadow>
+        <sphereGeometry args={[0.044, 10, 8]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.35}
+          metalness={0.75}
+          roughness={0.2}
+        />
+      </mesh>
+      {/* Hoist rings */}
+      {[flagY + FLAG_H * 0.38, flagY - FLAG_H * 0.38].map((ry, idx) => (
+        <mesh key={idx} position={[0, ry, 0]}>
+          <cylinderGeometry args={[0.032, 0.032, 0.02, 8]} />
+          <meshStandardMaterial color="#fbbf24" metalness={0.7} roughness={0.25} />
+        </mesh>
+      ))}
+      {/* Large animated waving cloth banner */}
+      <mesh
+        ref={flagMeshRef}
+        geometry={geometry}
+        position={[0, flagY, 0]}
+        rotation={[0, -0.18, 0]}
+        castShadow
+      >
+        <meshStandardMaterial
+          map={flagTex}
+          color="#ffffff"
+          emissive="#ffffff"
+          emissiveMap={flagTex}
+          emissiveIntensity={isMortgaged ? 0.08 : 0.28}
+          roughness={0.38}
+          metalness={0.05}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      {/* Monopoly crown gem atop flagpole */}
+      {isMonopolyComplete && !isMortgaged && (
+        <mesh ref={gemRef} position={[0, POLE_H + 0.11, 0]} castShadow>
+          <octahedronGeometry args={[0.082, 0]} />
+          <meshStandardMaterial
+            color="#fde047"
+            emissive="#facc15"
+            emissiveIntensity={0.75}
+            metalness={0.45}
+            roughness={0.18}
+          />
+        </mesh>
+      )}
+    </group>
+  )
+}
+
 interface TileMeshProps {
   tile: Tile
   ownerColor?: string
+  ownerToken?: TokenShape
   houseLevel?: number
   isMortgaged?: boolean
   isMonopolyComplete?: boolean
@@ -1276,6 +1433,7 @@ interface TileMeshProps {
 const TileMesh = memo(function TileMesh({
   tile,
   ownerColor,
+  ownerToken = 'crown',
   houseLevel = 0,
   isMortgaged = false,
   isMonopolyComplete = false,
@@ -1331,7 +1489,6 @@ const TileMesh = memo(function TileMesh({
     if (isInPathTrail) return getTileHighlightTexture('#22d3ee', 0.22)
     if (isDangerZone) return getTileHighlightTexture('#fb7185', 0.22)
     if (isCurrentLanding) return getTileHighlightTexture('#38bdf8', 0.12)
-    if (isMonopolyComplete) return getTileHighlightTexture('#facc15', 0.06)
     return null
   }, [
     activeRentImpact,
@@ -1340,7 +1497,6 @@ const TileMesh = memo(function TileMesh({
     isInPathTrail,
     isDangerZone,
     isCurrentLanding,
-    isMonopolyComplete,
   ])
 
   useFrame((state, delta) => {
@@ -1560,7 +1716,7 @@ const TileMesh = memo(function TileMesh({
           />
         )}
 
-        {/* Owner territory marker & flagpole */}
+        {/* Owner territory marker & taller waving flagpole */}
         {ownerColor && (
           <group position={[0, 0.056, -d / 2 + 0.06]}>
             <mesh>
@@ -1571,18 +1727,14 @@ const TileMesh = memo(function TileMesh({
                 emissiveIntensity={isMortgaged ? 0.1 : 0.35}
               />
             </mesh>
-            <mesh position={[w * 0.36, 0.16, 0.12]} castShadow>
-              <cylinderGeometry args={[0.025, 0.025, 0.32, 8]} />
-              <meshStandardMaterial color="#f8fafc" metalness={0.5} roughness={0.25} />
-            </mesh>
-            <mesh position={[w * 0.36 + 0.09, isMortgaged ? 0.18 : 0.27, 0.12]} castShadow>
-              <boxGeometry args={[0.18, 0.12, 0.03]} />
-              <meshStandardMaterial
-                color={isMortgaged ? '#64748b' : ownerColor}
-                emissive={isMortgaged ? '#1e293b' : ownerColor}
-                emissiveIntensity={isMortgaged ? 0.1 : 0.3}
-              />
-            </mesh>
+            <OwnerWavingFlag3D
+              position={[w * 0.38, 0, 0.09]}
+              ownerColor={ownerColor}
+              ownerToken={ownerToken}
+              isMortgaged={isMortgaged}
+              isMonopolyComplete={isMonopolyComplete}
+              seed={tile.id * 0.93}
+            />
             {isMortgaged && (
               <group position={[0, 0.02, 0.2]}>
                 <mesh>
@@ -1603,18 +1755,6 @@ const TileMesh = memo(function TileMesh({
                   GADAI
                 </Text>
               </group>
-            )}
-            {isMonopolyComplete && !isMortgaged && (
-              <mesh position={[w * 0.36, 0.38, 0.12]} castShadow>
-                <octahedronGeometry args={[0.07, 0]} />
-                <meshStandardMaterial
-                  color="#fde047"
-                  emissive="#facc15"
-                  emissiveIntensity={0.7}
-                  metalness={0.4}
-                  roughness={0.2}
-                />
-              </mesh>
             )}
           </group>
         )}
@@ -1729,8 +1869,10 @@ export const Board3D = memo(function Board3D() {
   const oakTexV = useMemo(() => getOakFrameTexture(true), [])
 
   const playerColorById: Record<string, string> = {}
+  const playerTokenById: Record<string, TokenShape> = {}
   for (const p of players) {
     playerColorById[p.id] = p.color
+    playerTokenById[p.id] = p.token
   }
 
   const monopolyTileIds = useMemo(() => {
@@ -1880,6 +2022,7 @@ export const Board3D = memo(function Board3D() {
             key={tile.id}
             tile={tile}
             ownerColor={ownerId ? playerColorById[ownerId] : undefined}
+            ownerToken={ownerId ? playerTokenById[ownerId] : undefined}
             houseLevel={houses[tile.id] ?? 0}
             isMortgaged={Boolean(mortgaged[tile.id])}
             isMonopolyComplete={monopolyTileIds.has(tile.id)}

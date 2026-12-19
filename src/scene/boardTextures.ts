@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { AsianCountryCode } from '../engine'
+import type { AsianCountryCode, TokenShape } from '../engine'
 
 let cachedWorldMap: THREE.CanvasTexture | null = null
 let cachedVignette: THREE.CanvasTexture | null = null
@@ -14,6 +14,7 @@ const cachedDecks: Record<string, THREE.CanvasTexture> = {}
 const cachedFrames: Record<string, THREE.CanvasTexture> = {}
 const cachedFacades: Record<string, THREE.CanvasTexture> = {}
 const cachedDollarBills: Record<number, THREE.CanvasTexture> = {}
+const cachedOwnerFlags: Record<string, THREE.CanvasTexture> = {}
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas')
@@ -814,5 +815,223 @@ export function getDollarBillTexture(denom: 20 | 50 | 100 | 500): THREE.CanvasTe
 
   const tex = finalizeTexture(canvas)
   cachedDollarBills[denom] = tex
+  return tex
+}
+
+function drawFlagBase(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  ownerColor: string,
+  isMortgaged: boolean,
+) {
+  ctx.clearRect(0, 0, w, h)
+
+  const baseColor = isMortgaged ? '#475569' : ownerColor
+  const grad = ctx.createLinearGradient(0, 0, w, h)
+  grad.addColorStop(0, baseColor)
+  grad.addColorStop(1, isMortgaged ? '#334155' : baseColor)
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
+
+  // Subtle fabric shading overlay
+  const gloss = ctx.createLinearGradient(0, 0, 0, h)
+  gloss.addColorStop(0, 'rgba(255,255,255,0.2)')
+  gloss.addColorStop(0.5, 'rgba(255,255,255,0.02)')
+  gloss.addColorStop(1, 'rgba(0,0,0,0.24)')
+  ctx.fillStyle = gloss
+  ctx.fillRect(0, 0, w, h)
+
+  // Hoist stripe near pole edge (right side of canvas u = 1)
+  ctx.fillStyle = 'rgba(255,255,255,0.26)'
+  ctx.fillRect(w - 12, 0, 12, h)
+
+  // Rounded square avatar medallion matching HUD TokenIcon style (without yellow borders)
+  const badgeSize = 90
+  const bx = 140 - badgeSize / 2
+  const by = 72 - badgeSize / 2
+  const r = 20
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(bx + r, by)
+  ctx.lineTo(bx + badgeSize - r, by)
+  ctx.quadraticCurveTo(bx + badgeSize, by, bx + badgeSize, by + r)
+  ctx.lineTo(bx + badgeSize, by + badgeSize - r)
+  ctx.quadraticCurveTo(bx + badgeSize, by + badgeSize, bx + badgeSize - r, by + badgeSize)
+  ctx.lineTo(bx + r, by + badgeSize)
+  ctx.quadraticCurveTo(bx, by + badgeSize, bx, by + badgeSize - r)
+  ctx.lineTo(bx, by + r)
+  ctx.quadraticCurveTo(bx, by, bx + r, by)
+  ctx.closePath()
+  ctx.fillStyle = isMortgaged ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.14)'
+  ctx.fill()
+  ctx.lineWidth = 4.5
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)'
+  ctx.stroke()
+  ctx.restore()
+}
+
+function strokeSvgPaths(ctx: CanvasRenderingContext2D, paths: string[]) {
+  for (const d of paths) {
+    ctx.stroke(new Path2D(d))
+  }
+}
+
+function drawCircle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  filled = false,
+) {
+  ctx.beginPath()
+  ctx.arc(cx, cy, r, 0, Math.PI * 2)
+  if (filled) ctx.fill()
+  else ctx.stroke()
+}
+
+function drawTokenIconVector(
+  ctx: CanvasRenderingContext2D,
+  shape: TokenShape,
+  centerX: number,
+  centerY: number,
+  size: number,
+) {
+  const scale = size / 24
+  ctx.save()
+  ctx.translate(centerX - size / 2, centerY - size / 2)
+  ctx.scale(scale, scale)
+  ctx.strokeStyle = '#ffffff'
+  ctx.fillStyle = '#ffffff'
+  ctx.lineWidth = 2.2
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'
+  ctx.shadowBlur = 3
+  ctx.shadowOffsetY = 1.5
+
+  switch (shape) {
+    case 'crown':
+      strokeSvgPaths(ctx, [
+        'M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z',
+        'M5 21h14',
+      ])
+      break
+    case 'rocket':
+      strokeSvgPaths(ctx, [
+        'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5',
+        'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09',
+        'M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z',
+        'M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05',
+      ])
+      break
+    case 'car':
+      strokeSvgPaths(ctx, [
+        'M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2',
+        'M9 17h6',
+      ])
+      drawCircle(ctx, 7, 17, 2)
+      drawCircle(ctx, 17, 17, 2)
+      break
+    case 'hat':
+      strokeSvgPaths(ctx, [
+        'M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z',
+        'M20 2v4',
+        'M22 4h-4',
+      ])
+      drawCircle(ctx, 4, 20, 2)
+      break
+    case 'ship':
+      strokeSvgPaths(ctx, [
+        'M12 2v2',
+        'M12 9.189V13',
+        'M19 12V6a2 2 0 00-2-2H7a2 2 0 00-2 2v6',
+        'M19.38 19A11.6 11.6 0 0021 13l-8.188-3.639a2 2 0 00-1.624 0L3 13.001a11.6 11.6 0 002.81 7.76',
+        'M2 20c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1',
+      ])
+      break
+    case 'plane':
+      strokeSvgPaths(ctx, [
+        'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2',
+      ])
+      break
+    case 'gem':
+      strokeSvgPaths(ctx, [
+        'M10.5 3 8 9l4 13 4-13-2.5-6',
+        'M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z',
+        'M2 9h20',
+      ])
+      break
+    case 'cat':
+      strokeSvgPaths(ctx, [
+        'M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7s4.72.23 6.5 2.23A9 9 0 0 1 12 5',
+        'M8 14v.5',
+        'M16 14v.5',
+        'M11.25 16.25h1.5L12 17z',
+      ])
+      break
+    case 'turban':
+      strokeSvgPaths(ctx, [
+        'M5 11a7 7 0 0 1 14 0',
+        'M4.5 11c2.5 1.8 12.5 1.8 15 0',
+        'M5.8 8.2c3 2.1 9 2.2 12.4 0',
+        'M7.5 5.8c2.4 1.3 6.6 1.3 9 0',
+        'M6.2 12l-1.5 7.5 3-1.2',
+        'M7.5 12.5v2a4.5 4.5 0 0 0 9 0v-2',
+      ])
+      break
+    case 'mouse':
+      drawCircle(ctx, 7, 7.5, 3.5)
+      drawCircle(ctx, 17, 7.5, 3.5)
+      strokeSvgPaths(ctx, [
+        'M6.5 11.5c0 4.2 2.4 7.5 5.5 7.5s5.5-3.3 5.5-7.5a5.5 5.5 0 0 0-11 0Z',
+        'M4 14.5h3M17 14.5h3M4.5 16.5l2.5-.5M19.5 16.5l-2.5-.5',
+      ])
+      drawCircle(ctx, 12, 15.5, 1, true)
+      break
+    case 'pig':
+      strokeSvgPaths(ctx, [
+        'M5.5 9.5L4 5.5l4 1.8',
+        'M18.5 9.5L20 5.5l-4 1.8',
+      ])
+      drawCircle(ctx, 12, 13, 7)
+      ctx.beginPath()
+      ctx.ellipse(12, 14.5, 3.5, 2.4, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      drawCircle(ctx, 10.7, 14.5, 0.65, true)
+      drawCircle(ctx, 13.3, 14.5, 0.65, true)
+      drawCircle(ctx, 9.2, 10.8, 0.75, true)
+      drawCircle(ctx, 14.8, 10.8, 0.75, true)
+      break
+    case 'caping':
+      strokeSvgPaths(ctx, [
+        'M2.5 11.5L12 4.5l9.5 7z',
+        'M7.5 11.5v2.5a4.5 4.5 0 0 0 9 0v-2.5',
+        'M9.5 18l-2 2.5M14.5 18l2 2.5',
+      ])
+      break
+  }
+
+  ctx.restore()
+}
+
+export function getOwnerFlagTexture(
+  tokenShape: TokenShape,
+  ownerColor: string,
+  isMortgaged: boolean,
+): THREE.CanvasTexture {
+  const key = `${tokenShape}:${ownerColor}:${isMortgaged ? 1 : 0}`
+  const existing = cachedOwnerFlags[key]
+  if (existing) return existing
+
+  const W = 256
+  const H = 144
+  const [canvas, ctx] = createCanvas(W, H)
+  drawFlagBase(ctx, W, H, ownerColor, isMortgaged)
+  drawTokenIconVector(ctx, tokenShape, 140, 72, 60)
+
+  const tex = finalizeTexture(canvas)
+  cachedOwnerFlags[key] = tex
   return tex
 }
