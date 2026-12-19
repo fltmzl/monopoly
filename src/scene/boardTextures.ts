@@ -824,6 +824,7 @@ function drawFlagBase(
   h: number,
   ownerColor: string,
   isMortgaged: boolean,
+  isMonopolyComplete: boolean,
 ) {
   ctx.clearRect(0, 0, w, h)
 
@@ -836,14 +837,22 @@ function drawFlagBase(
 
   // Subtle fabric shading overlay
   const gloss = ctx.createLinearGradient(0, 0, 0, h)
-  gloss.addColorStop(0, 'rgba(255,255,255,0.2)')
+  gloss.addColorStop(0, 'rgba(255,255,255,0.22)')
   gloss.addColorStop(0.5, 'rgba(255,255,255,0.02)')
   gloss.addColorStop(1, 'rgba(0,0,0,0.24)')
   ctx.fillStyle = gloss
   ctx.fillRect(0, 0, w, h)
 
+  // Complete monopoly gets crisp white championship top/bottom stripes (no yellow borders)
+  if (isMonopolyComplete && !isMortgaged) {
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'
+    ctx.fillRect(0, 0, w, 9)
+    ctx.fillRect(0, h - 9, w, 9)
+  }
+
   // Hoist stripe near pole edge (right side of canvas u = 1)
-  ctx.fillStyle = 'rgba(255,255,255,0.26)'
+  ctx.fillStyle =
+    isMonopolyComplete && !isMortgaged ? 'rgba(255,255,255,0.48)' : 'rgba(255,255,255,0.26)'
   ctx.fillRect(w - 12, 0, 12, h)
 
   // Rounded square avatar medallion matching HUD TokenIcon style (without yellow borders)
@@ -1020,15 +1029,16 @@ export function getOwnerFlagTexture(
   tokenShape: TokenShape,
   ownerColor: string,
   isMortgaged: boolean,
+  isMonopolyComplete = false,
 ): THREE.CanvasTexture {
-  const key = `${tokenShape}:${ownerColor}:${isMortgaged ? 1 : 0}`
+  const key = `${tokenShape}:${ownerColor}:${isMortgaged ? 1 : 0}:${isMonopolyComplete ? 1 : 0}`
   const existing = cachedOwnerFlags[key]
   if (existing) return existing
 
   const W = 256
   const H = 144
   const [canvas, ctx] = createCanvas(W, H)
-  drawFlagBase(ctx, W, H, ownerColor, isMortgaged)
+  drawFlagBase(ctx, W, H, ownerColor, isMortgaged, isMonopolyComplete)
   drawTokenIconVector(ctx, tokenShape, 140, 72, 60)
 
   const tex = finalizeTexture(canvas)

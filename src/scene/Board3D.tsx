@@ -1276,8 +1276,8 @@ function OwnerWavingFlag3D({
   const flagY = isMortgaged ? 0.34 : 0.52
 
   const flagTex = useMemo(
-    () => getOwnerFlagTexture(ownerToken, ownerColor, isMortgaged),
-    [ownerToken, ownerColor, isMortgaged],
+    () => getOwnerFlagTexture(ownerToken, ownerColor, isMortgaged, isMonopolyComplete),
+    [ownerToken, ownerColor, isMortgaged, isMonopolyComplete],
   )
 
   const { geometry, basePositions } = useMemo(() => {
@@ -1309,7 +1309,6 @@ function OwnerWavingFlag3D({
     }
   }, [geometry])
 
-  const gemRef = useRef<THREE.Mesh>(null)
   const flagMeshRef = useRef<THREE.Mesh>(null)
 
   useFrame((state) => {
@@ -1337,41 +1336,55 @@ function OwnerWavingFlag3D({
     }
     posAttr.needsUpdate = true
     geometry.computeVertexNormals()
-
-    if (gemRef.current) {
-      gemRef.current.rotation.y = t * 2.8
-      gemRef.current.position.y = POLE_H + 0.11 + Math.sin(t * 4 + seed) * 0.02
-    }
   })
 
   return (
     <group position={position}>
-      {/* Pole plinth */}
+      {/* Pole plinth (glows subtly in owner color when Monopoly is complete) */}
       <mesh position={[0, 0.018, 0]} castShadow>
-        <cylinderGeometry args={[0.048, 0.056, 0.036, 10]} />
-        <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+        <cylinderGeometry args={[0.052, 0.062, 0.038, 12]} />
+        <meshStandardMaterial
+          color={isMonopolyComplete && !isMortgaged ? ownerColor : '#334155'}
+          emissive={isMonopolyComplete && !isMortgaged ? ownerColor : '#000000'}
+          emissiveIntensity={isMonopolyComplete && !isMortgaged ? 0.55 : 0}
+          metalness={0.5}
+          roughness={0.3}
+        />
       </mesh>
       {/* Taller tapered metallic flagpole */}
       <mesh position={[0, POLE_H / 2, 0]} castShadow>
         <cylinderGeometry args={[0.02, 0.03, POLE_H, 10]} />
         <meshStandardMaterial color="#f8fafc" metalness={0.65} roughness={0.22} />
       </mesh>
-      {/* Golden finial ball on pole top */}
-      <mesh position={[0, POLE_H + 0.022, 0]} castShadow>
-        <sphereGeometry args={[0.044, 10, 8]} />
-        <meshStandardMaterial
-          color="#fde047"
-          emissive="#f59e0b"
-          emissiveIntensity={0.35}
-          metalness={0.75}
-          roughness={0.2}
-        />
-      </mesh>
-      {/* Hoist rings */}
+      {/* Pole finial: sleek chrome/silver spearhead crest on complete monopoly, silver orb otherwise (zero yellow) */}
+      {isMonopolyComplete && !isMortgaged ? (
+        <group position={[0, POLE_H + 0.015, 0]}>
+          <mesh position={[0, 0, 0]}>
+            <cylinderGeometry args={[0.038, 0.038, 0.024, 12]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.85} roughness={0.18} />
+          </mesh>
+          <mesh position={[0, 0.058, 0]} castShadow>
+            <coneGeometry args={[0.044, 0.1, 8]} />
+            <meshStandardMaterial
+              color="#ffffff"
+              emissive={ownerColor}
+              emissiveIntensity={0.45}
+              metalness={0.88}
+              roughness={0.14}
+            />
+          </mesh>
+        </group>
+      ) : (
+        <mesh position={[0, POLE_H + 0.022, 0]} castShadow>
+          <sphereGeometry args={[0.04, 10, 8]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.78} roughness={0.22} />
+        </mesh>
+      )}
+      {/* Silver hoist rings */}
       {[flagY + FLAG_H * 0.38, flagY - FLAG_H * 0.38].map((ry, idx) => (
         <mesh key={idx} position={[0, ry, 0]}>
           <cylinderGeometry args={[0.032, 0.032, 0.02, 8]} />
-          <meshStandardMaterial color="#fbbf24" metalness={0.7} roughness={0.25} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.22} />
         </mesh>
       ))}
       {/* Large animated waving cloth banner */}
@@ -1387,25 +1400,12 @@ function OwnerWavingFlag3D({
           color="#ffffff"
           emissive="#ffffff"
           emissiveMap={flagTex}
-          emissiveIntensity={isMortgaged ? 0.08 : 0.28}
+          emissiveIntensity={isMortgaged ? 0.08 : isMonopolyComplete ? 0.38 : 0.25}
           roughness={0.38}
           metalness={0.05}
           side={THREE.DoubleSide}
         />
       </mesh>
-      {/* Monopoly crown gem atop flagpole */}
-      {isMonopolyComplete && !isMortgaged && (
-        <mesh ref={gemRef} position={[0, POLE_H + 0.11, 0]} castShadow>
-          <octahedronGeometry args={[0.082, 0]} />
-          <meshStandardMaterial
-            color="#fde047"
-            emissive="#facc15"
-            emissiveIntensity={0.75}
-            metalness={0.45}
-            roughness={0.18}
-          />
-        </mesh>
-      )}
     </group>
   )
 }
@@ -1656,11 +1656,17 @@ const TileMesh = memo(function TileMesh({
           </group>
         )}
 
-        {/* Vibrant outer edge color strip */}
+        {/* Vibrant outer edge color strip (with subtle owner glow when monopoly is complete) */}
         {stripColor && !transform.isCorner && (
           <mesh castShadow position={[0, 0.052, d / 2 - 0.19]}>
             <boxGeometry args={[w - 0.02, 0.036, 0.36]} />
-            <meshStandardMaterial color={stripColor} roughness={0.32} metalness={0.05} />
+            <meshStandardMaterial
+              color={stripColor}
+              emissive={isMonopolyComplete && ownerColor && !isMortgaged ? ownerColor : '#000000'}
+              emissiveIntensity={isMonopolyComplete && ownerColor && !isMortgaged ? 0.28 : 0}
+              roughness={0.32}
+              metalness={0.05}
+            />
           </mesh>
         )}
 
@@ -1716,48 +1722,77 @@ const TileMesh = memo(function TileMesh({
           />
         )}
 
-        {/* Owner territory marker & taller waving flagpole */}
-        {ownerColor && (
-          <group position={[0, 0.056, -d / 2 + 0.06]}>
-            <mesh>
-              <boxGeometry args={[w - 0.08, 0.03, 0.08]} />
-              <meshStandardMaterial
-                color={isMortgaged ? '#475569' : ownerColor}
-                emissive={isMortgaged ? '#0f172a' : ownerColor}
-                emissiveIntensity={isMortgaged ? 0.1 : 0.35}
-              />
-            </mesh>
-            <OwnerWavingFlag3D
-              position={[w * 0.38, 0, 0.09]}
-              ownerColor={ownerColor}
-              ownerToken={ownerToken}
-              isMortgaged={isMortgaged}
-              isMonopolyComplete={isMonopolyComplete}
-              seed={tile.id * 0.93}
-            />
-            {isMortgaged && (
-              <group position={[0, 0.02, 0.2]}>
-                <mesh>
-                  <boxGeometry args={[0.48, 0.016, 0.15]} />
-                  <meshStandardMaterial color="#be123c" roughness={0.4} />
+        {/* Owner territory marker (unifies seamlessly across complete monopoly groups) & taller waving flagpole */}
+        {ownerColor && (() => {
+          const prevTile = tile.id > 0 ? BOARD_TILES[tile.id - 1] : null
+          const nextTile = tile.id < BOARD_SIZE - 1 ? BOARD_TILES[tile.id + 1] : null
+          const bridgePrev = Boolean(
+            isMonopolyComplete && !transform.isCorner && tile.group && prevTile?.group === tile.group,
+          )
+          const bridgeNext = Boolean(
+            isMonopolyComplete && !transform.isCorner && tile.group && nextTile?.group === tile.group,
+          )
+          const curbStartX = isMonopolyComplete ? (bridgeNext ? -w / 2 - 0.024 : -w / 2 + 0.01) : -w / 2 + 0.04
+          const curbEndX = isMonopolyComplete ? (bridgePrev ? w / 2 + 0.024 : w / 2 - 0.01) : w / 2 - 0.04
+          const curbWidth = curbEndX - curbStartX
+          const curbCenterX = (curbStartX + curbEndX) / 2
+          const curbHeight = isMonopolyComplete && !isMortgaged ? 0.048 : 0.03
+          const curbDepth = isMonopolyComplete && !isMortgaged ? 0.115 : 0.08
+
+          return (
+            <group position={[0, 0.056, -d / 2 + 0.06]}>
+              <mesh position={[curbCenterX, isMonopolyComplete && !isMortgaged ? 0.008 : 0, 0]}>
+                <boxGeometry args={[curbWidth, curbHeight, curbDepth]} />
+                <meshStandardMaterial
+                  color={isMortgaged ? '#475569' : ownerColor}
+                  emissive={isMortgaged ? '#0f172a' : ownerColor}
+                  emissiveIntensity={isMortgaged ? 0.1 : isMonopolyComplete ? 0.62 : 0.35}
+                />
+              </mesh>
+              {isMonopolyComplete && !isMortgaged && (
+                <mesh position={[curbCenterX, 0.035, 0]}>
+                  <boxGeometry args={[curbWidth, 0.01, 0.045]} />
+                  <meshStandardMaterial
+                    color="#f8fafc"
+                    emissive={ownerColor}
+                    emissiveIntensity={0.35}
+                    metalness={0.65}
+                    roughness={0.2}
+                  />
                 </mesh>
-                <Text
-                  font={GAME_FONT_URL}
-                  position={[0, 0.012, 0]}
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  fontSize={0.085}
-                  color="#ffffff"
-                  outlineWidth={0.008}
-                  outlineColor="#4c0519"
-                  anchorX="center"
-                  anchorY="middle"
-                >
-                  GADAI
-                </Text>
-              </group>
-            )}
-          </group>
-        )}
+              )}
+              <OwnerWavingFlag3D
+                position={[w * 0.38, 0, 0.09]}
+                ownerColor={ownerColor}
+                ownerToken={ownerToken}
+                isMortgaged={isMortgaged}
+                isMonopolyComplete={isMonopolyComplete}
+                seed={tile.id * 0.93}
+              />
+              {isMortgaged && (
+                <group position={[0, 0.02, 0.2]}>
+                  <mesh>
+                    <boxGeometry args={[0.48, 0.016, 0.15]} />
+                    <meshStandardMaterial color="#be123c" roughness={0.4} />
+                  </mesh>
+                  <Text
+                    font={GAME_FONT_URL}
+                    position={[0, 0.012, 0]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    fontSize={0.085}
+                    color="#ffffff"
+                    outlineWidth={0.008}
+                    outlineColor="#4c0519"
+                    anchorX="center"
+                    anchorY="middle"
+                  >
+                    GADAI
+                  </Text>
+                </group>
+              )}
+            </group>
+          )
+        })()}
 
         {/* Rent multiplier badge directly on ownable complexes/tiles */}
         {!transform.isCorner && isOwnableTile(tile) && !isMortgaged && (() => {
