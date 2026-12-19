@@ -15,6 +15,8 @@ const cachedFrames: Record<string, THREE.CanvasTexture> = {}
 const cachedFacades: Record<string, THREE.CanvasTexture> = {}
 const cachedDollarBills: Record<number, THREE.CanvasTexture> = {}
 const cachedOwnerFlags: Record<string, THREE.CanvasTexture> = {}
+let cachedMonasMarble: THREE.CanvasTexture | null = null
+let cachedPetronasFacade: THREE.CanvasTexture | null = null
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas')
@@ -1043,5 +1045,108 @@ export function getOwnerFlagTexture(
 
   const tex = finalizeTexture(canvas)
   cachedOwnerFlags[key] = tex
+  return tex
+}
+
+export function getMonasMarbleTexture(): THREE.CanvasTexture {
+  if (cachedMonasMarble) return cachedMonasMarble
+
+  const W = 128
+  const H = 256
+  const [canvas, ctx] = createCanvas(W, H)
+
+  // Warm Italian-marble vertical gradient
+  const grad = ctx.createLinearGradient(0, 0, W, H)
+  grad.addColorStop(0, '#f8fafc')
+  grad.addColorStop(0.5, '#f1f5f9')
+  grad.addColorStop(1, '#e2e8f0')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, W, H)
+
+  // Soft natural stone veining
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)'
+  ctx.lineWidth = 1.5
+  for (let i = 0; i < 6; i += 1) {
+    ctx.beginPath()
+    const startX = (i * 23 + 11) % W
+    ctx.moveTo(startX, 0)
+    ctx.bezierCurveTo(
+      (startX + 18) % W,
+      H * 0.33,
+      (startX - 14 + W) % W,
+      H * 0.66,
+      (startX + 8) % W,
+      H,
+    )
+    ctx.stroke()
+  }
+
+  // Carved horizontal stone slab courses
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.26)'
+  ctx.lineWidth = 1.2
+  for (let y = 16; y < H; y += 16) {
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.lineTo(W, y)
+    ctx.stroke()
+  }
+
+  // Center architectural vertical groove & side chamfer bevel
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.14)'
+  ctx.fillRect(W / 2 - 2, 0, 4, H)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)'
+  ctx.fillRect(2, 0, 5, H)
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.12)'
+  ctx.fillRect(W - 6, 0, 6, H)
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  cachedMonasMarble = tex
+  return tex
+}
+
+export function getPetronasTowerTexture(): THREE.CanvasTexture {
+  if (cachedPetronasFacade) return cachedPetronasFacade
+
+  const W = 128
+  const H = 256
+  const [canvas, ctx] = createCanvas(W, H)
+
+  // Reflective brushed stainless-steel base
+  const metalGrad = ctx.createLinearGradient(0, 0, W, 0)
+  metalGrad.addColorStop(0, '#cbd5e1')
+  metalGrad.addColorStop(0.5, '#f1f5f9')
+  metalGrad.addColorStop(1, '#94a3b8')
+  ctx.fillStyle = metalGrad
+  ctx.fillRect(0, 0, W, H)
+
+  // Alternating silver steel spandrel bands & ice-blue curtain-wall glass strips
+  const floorH = 16
+  for (let y = 0; y < H; y += floorH) {
+    // Glass band
+    const glassGrad = ctx.createLinearGradient(0, y + 4, 0, y + floorH - 2)
+    glassGrad.addColorStop(0, '#0284c7')
+    glassGrad.addColorStop(0.45, '#38bdf8')
+    glassGrad.addColorStop(1, '#bae6fd')
+    ctx.fillStyle = glassGrad
+    ctx.fillRect(0, y + 4, W, floorH - 6)
+
+    // Bright metallic steel visor fin above glass
+    ctx.fillStyle = '#f8fafc'
+    ctx.fillRect(0, y + 2, W, 2)
+
+    // Crisp vertical steel mullions across windows
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)'
+    for (let x = 0; x < W; x += 16) {
+      ctx.fillRect(x, y + 4, 2.5, floorH - 6)
+    }
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(2, 2)
+  cachedPetronasFacade = tex
   return tex
 }
