@@ -17,6 +17,7 @@ const cachedDollarBills: Record<number, THREE.CanvasTexture> = {}
 const cachedOwnerFlags: Record<string, THREE.CanvasTexture> = {}
 let cachedMonasMarble: THREE.CanvasTexture | null = null
 let cachedPetronasFacade: THREE.CanvasTexture | null = null
+let cachedWatArunMosaic: THREE.CanvasTexture | null = null
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas')
@@ -1148,5 +1149,48 @@ export function getPetronasTowerTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(2, 2)
   cachedPetronasFacade = tex
+  return tex
+}
+
+export function getWatArunTexture(): THREE.CanvasTexture {
+  if (cachedWatArunMosaic) return cachedWatArunMosaic
+
+  const W = 128
+  const H = 256
+  const [canvas, ctx] = createCanvas(W, H)
+
+  // Warm stone-ivory base matching Wat Arun's exterior stucco
+  const grad = ctx.createLinearGradient(0, 0, 0, H)
+  grad.addColorStop(0, '#f3efe6')
+  grad.addColorStop(0.55, '#e2dbd0')
+  grad.addColorStop(1, '#cbc2b5')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, W, H)
+
+  // Alternating horizontal sandstone-amber cornices, teal-blue porcelain niches & white stucco ribs
+  const bandH = 20
+  for (let row = 0; row * bandH < H; row += 1) {
+    const y = row * bandH
+    // Warm amber/terracotta cornice molding band
+    ctx.fillStyle = row % 2 === 0 ? '#d97706' : '#b45309'
+    ctx.fillRect(0, y, W, 3.5)
+
+    // Deep recessed shadow under cornice
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.35)'
+    ctx.fillRect(0, y + 3.5, W, 2)
+
+    // Delicate teal/slate-blue porcelain niche inlays across each tier
+    for (let x = 4; x < W; x += 16) {
+      ctx.fillStyle = row % 3 === 0 ? '#0284c7' : '#0f766e'
+      ctx.fillRect(x, y + 8, 8, 8)
+      ctx.fillStyle = '#f8fafc'
+      ctx.fillRect(x + 2, y + 10, 4, 4)
+    }
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  cachedWatArunMosaic = tex
   return tex
 }

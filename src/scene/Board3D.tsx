@@ -3,6 +3,24 @@ import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
 import {
+  SHARED_FLAG_WIND_UNIFORM,
+  SHARED_LANDMARK_CYAN_GLASS_MAT,
+  SHARED_LANDMARK_GOLD_GLOW_MAT,
+  SHARED_LANDMARK_GOLD_MAT,
+  SHARED_LANDMARK_METAL_MAT,
+  SHARED_LANDMARK_STONE_MAT,
+  createWavingFlagMaterial,
+  getModernTowerStaticParts,
+  getMonasMergedParts,
+  getNSeoulMergedParts,
+  getPagodaStaticParts,
+  getPetronasMergedParts,
+  getResortStaticParts,
+  getSharedFlagPoleGeos,
+  getSharedOwnerFlagClothGeo,
+  getWatArunMergedParts,
+} from './landmarkGeometry'
+import {
   BOARD_SIZE,
   BOARD_TILES,
   COLOR_GROUP_HEX,
@@ -30,6 +48,7 @@ import {
   getPetronasTowerTexture,
   getTileHighlightTexture,
   getVignetteOverlayTexture,
+  getWatArunTexture,
   getWorldMapTexture,
 } from './boardTextures'
 
@@ -253,26 +272,30 @@ const HOUSE_STAGE_SPECS: {
   { width: 0.17, depth: 0.16, wallH: 0.39, roofH: 0.11, floors: 4 }, // Rumah ke-4 (4 lantai)
 ]
 
+const HOUSE_PLINTH_MAT = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45 })
+const HOUSE_CORNICE_MAT = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35 })
+const SHARED_HIP_ROOF_GEO = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4)
+SHARED_HIP_ROOF_GEO.rotateY(Math.PI / 4)
+
 function PitchedHipRoof({
   width,
   depth,
   height,
   position,
   color,
+  castShadow = true,
 }: {
   width: number
   depth: number
   height: number
   position: [number, number, number]
   color: string
+  castShadow?: boolean
 }) {
   return (
-    <group position={position} scale={[width, 1, depth]}>
-      <mesh rotation={[0, Math.PI / 4, 0]} castShadow>
-        <coneGeometry args={[Math.SQRT1_2, height, 4]} />
-        <meshStandardMaterial color={color} roughness={0.3} />
-      </mesh>
-    </group>
+    <mesh position={position} scale={[width, height, depth]} geometry={SHARED_HIP_ROOF_GEO} castShadow={castShadow}>
+      <meshStandardMaterial color={color} roughness={0.3} />
+    </mesh>
   )
 }
 
@@ -328,13 +351,19 @@ function PopScaleGroup({
 
   useEffect(() => {
     animRef.current = 0
+    if (ref.current) ref.current.scale.setScalar(0.01)
   }, [triggerKey])
 
   useFrame((_, delta) => {
+    if (animRef.current >= 1) return
     const g = ref.current
     if (!g) return
     animRef.current = Math.min(1, animRef.current + delta * 3.8)
     const t = animRef.current
+    if (t >= 1) {
+      g.scale.setScalar(1)
+      return
+    }
     const scale =
       t < 0.65 ? (t / 0.65) * 1.2 : 1.2 - ((t - 0.65) / 0.35) * 0.2
     g.scale.setScalar(Math.max(0.01, scale))
@@ -348,28 +377,26 @@ function PopScaleGroup({
 }
 
 function PagodaHotelModel({ ownerColor }: { ownerColor: string }) {
+  const parts = useMemo(() => getPagodaStaticParts(), [])
   return (
     <group>
-      {/* Elevated grand imperial stone podium */}
-      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.7, 0.044, 0.34]} />
-        <meshStandardMaterial color="#f1f5f9" roughness={0.42} />
+      <mesh geometry={parts.staticBodyGeo} material={SHARED_LANDMARK_STONE_MAT} castShadow receiveShadow />
+      <mesh geometry={parts.goldTrimGeo}>
+        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
       </mesh>
-      <mesh position={[0, 0.048, 0]} castShadow>
-        <boxGeometry args={[0.64, 0.012, 0.29]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.3} />
+      <mesh geometry={parts.goldSpireGeo}>
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.48}
+          metalness={0.6}
+          roughness={0.2}
+        />
       </mesh>
-      {/* Front & back red ceremonial staircases */}
-      <mesh position={[0, 0.018, 0.185]} castShadow>
-        <boxGeometry args={[0.18, 0.032, 0.045]} />
-        <meshStandardMaterial color="#dc2626" roughness={0.4} />
-      </mesh>
-      <mesh position={[0, 0.018, -0.185]} castShadow>
-        <boxGeometry args={[0.18, 0.032, 0.045]} />
-        <meshStandardMaterial color="#dc2626" roughness={0.4} />
+      <mesh geometry={parts.ownerRoofsGeo} castShadow>
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
       </mesh>
 
-      {/* Tier 1: Grand Lower Palace Hall (3 floors) + 4 tall vermilion pillars */}
       <FacadeBox
         args={[0.56, 0.25, 0.24]}
         position={[0, 0.179, 0]}
@@ -378,24 +405,6 @@ function PagodaHotelModel({ ownerColor }: { ownerColor: string }) {
         style="palace"
         capColor="#fef3c7"
       />
-      {[
-        [-0.27, 0.179, 0.115],
-        [0.27, 0.179, 0.115],
-        [-0.27, 0.179, -0.115],
-        [0.27, 0.179, -0.115],
-      ].map(([px, py, pz], idx) => (
-        <mesh key={idx} position={[px, py, pz]} castShadow>
-          <cylinderGeometry args={[0.022, 0.026, 0.25, 10]} />
-          <meshStandardMaterial color="#dc2626" roughness={0.35} />
-        </mesh>
-      ))}
-      <mesh position={[0, 0.313, 0]} castShadow>
-        <boxGeometry args={[0.66, 0.018, 0.31]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
-      </mesh>
-      <PitchedHipRoof width={0.64} depth={0.3} height={0.11} position={[0, 0.377, 0]} color={ownerColor} />
-
-      {/* Tier 2: Middle Royal Pagoda Level (2 floors) */}
       <FacadeBox
         args={[0.4, 0.21, 0.19]}
         position={[0, 0.465, 0]}
@@ -404,13 +413,6 @@ function PagodaHotelModel({ ownerColor }: { ownerColor: string }) {
         style="palace"
         capColor="#fef3c7"
       />
-      <mesh position={[0, 0.578, 0]} castShadow>
-        <boxGeometry args={[0.5, 0.016, 0.25]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
-      </mesh>
-      <PitchedHipRoof width={0.48} depth={0.24} height={0.1} position={[0, 0.636, 0]} color={ownerColor} />
-
-      {/* Tier 3: Top Imperial Pavilion (2 floors) */}
       <FacadeBox
         args={[0.25, 0.18, 0.14]}
         position={[0, 0.71, 0]}
@@ -419,119 +421,22 @@ function PagodaHotelModel({ ownerColor }: { ownerColor: string }) {
         style="palace"
         capColor="#fef3c7"
       />
-      <mesh position={[0, 0.808, 0]} castShadow>
-        <boxGeometry args={[0.33, 0.014, 0.19]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.28} />
-      </mesh>
-      <PitchedHipRoof width={0.32} depth={0.185} height={0.12} position={[0, 0.875, 0]} color={ownerColor} />
-
-      {/* Tall gleaming golden pagoda spire */}
-      <mesh position={[0, 1.005, 0]} castShadow>
-        <cylinderGeometry args={[0.01, 0.03, 0.16, 10]} />
-        <meshStandardMaterial
-          color="#fde047"
-          emissive="#f59e0b"
-          emissiveIntensity={0.45}
-          metalness={0.6}
-          roughness={0.2}
-        />
-      </mesh>
-      <mesh position={[0, 1.09, 0]} castShadow>
-        <octahedronGeometry args={[0.038, 0]} />
-        <meshStandardMaterial
-          color="#fde047"
-          emissive="#f59e0b"
-          emissiveIntensity={0.55}
-          metalness={0.6}
-          roughness={0.2}
-        />
-      </mesh>
     </group>
   )
 }
 
 function ResortHotelModel({ ownerColor }: { ownerColor: string }) {
+  const parts = useMemo(() => getResortStaticParts(), [])
   return (
     <group>
-      {/* Grand travertine luxury resort podium */}
-      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.74, 0.044, 0.36]} />
-        <meshStandardMaterial color="#fef3c7" roughness={0.45} />
+      <mesh geometry={parts.staticBodyGeo} material={SHARED_LANDMARK_STONE_MAT} receiveShadow />
+      <mesh geometry={parts.goldTrimGeo}>
+        <meshStandardMaterial color="#fbbf24" metalness={0.4} roughness={0.28} />
       </mesh>
-      {/* Gold podium trim */}
-      <mesh position={[0, 0.048, 0]}>
-        <boxGeometry args={[0.75, 0.008, 0.37]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.35} roughness={0.3} />
-      </mesh>
-
-      {/* Glowing infinity pool + parasols on front terrace */}
-      <mesh position={[-0.14, 0.052, 0.12]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.28, 0.09]} />
+      <mesh geometry={parts.poolGeo}>
         <meshStandardMaterial color="#06b6d4" emissive="#0891b2" emissiveIntensity={0.28} roughness={0.15} />
       </mesh>
-      {[0.12, 0.24].map((ux, idx) => (
-        <group key={idx} position={[ux, 0.05, 0.125]}>
-          <mesh position={[0, 0.038, 0]} castShadow>
-            <cylinderGeometry args={[0.008, 0.008, 0.075, 6]} />
-            <meshStandardMaterial color="#ffffff" />
-          </mesh>
-          <mesh position={[0, 0.08, 0]} castShadow>
-            <coneGeometry args={[0.055, 0.028, 8]} />
-            <meshStandardMaterial color={idx === 0 ? '#f43f5e' : '#f59e0b'} roughness={0.35} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Left & Right 5-story Luxury Resort Wings */}
-      {[-0.22, 0.22].map((wx, idx) => (
-        <group key={idx} position={[wx, 0, -0.045]}>
-          <FacadeBox
-            args={[0.21, 0.36, 0.18]}
-            position={[0, 0.23, 0]}
-            floors={5}
-            cols={2}
-            style="classic"
-          />
-          <mesh position={[0, 0.418, 0]} castShadow>
-            <boxGeometry args={[0.24, 0.016, 0.21]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.35} />
-          </mesh>
-          <PitchedHipRoof width={0.23} depth={0.2} height={0.09} position={[0, 0.471, 0]} color={ownerColor} />
-        </group>
-      ))}
-
-      {/* Grand Central 8-Story Resort Atrium Tower */}
-      <FacadeBox
-        args={[0.32, 0.68, 0.22]}
-        position={[0, 0.39, -0.045]}
-        floors={8}
-        cols={4}
-        style="glass"
-        capColor="#ffffff"
-      />
-      {/* Upper Luxury Sky Penthouse Tier (2 floors) */}
-      <FacadeBox
-        args={[0.24, 0.15, 0.17]}
-        position={[0, 0.805, -0.045]}
-        floors={2}
-        cols={3}
-        style="glass"
-        capColor="#ffffff"
-      />
-      {/* Double white + gold penthouse cornice */}
-      <mesh position={[0, 0.888, -0.045]} castShadow>
-        <boxGeometry args={[0.28, 0.018, 0.2]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 0.902, -0.045]} castShadow>
-        <boxGeometry args={[0.26, 0.01, 0.185]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.45} roughness={0.25} />
-      </mesh>
-      <PitchedHipRoof width={0.275} depth={0.195} height={0.13} position={[0, 0.972, -0.045]} color={ownerColor} />
-
-      {/* Golden Luxury Crown Emblem at apex */}
-      <mesh position={[0, 1.07, -0.045]} castShadow>
-        <octahedronGeometry args={[0.052, 0]} />
+      <mesh geometry={parts.crownGeo}>
         <meshStandardMaterial
           color="#fde047"
           emissive="#f59e0b"
@@ -540,134 +445,82 @@ function ResortHotelModel({ ownerColor }: { ownerColor: string }) {
           roughness={0.2}
         />
       </mesh>
+      <mesh geometry={parts.ownerPartsGeo} castShadow>
+        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      </mesh>
 
-      {/* Grand Front & Back Porte-Cochère VIP Canopies */}
-      <mesh position={[0, 0.095, 0.085]} castShadow>
-        <boxGeometry args={[0.2, 0.022, 0.06]} />
-        <meshStandardMaterial color={ownerColor} roughness={0.3} />
-      </mesh>
-      <mesh position={[0, 0.052, 0.1]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.09, 0.1]} />
-        <meshStandardMaterial color="#dc2626" roughness={0.5} />
-      </mesh>
-      <mesh position={[0, 0.095, -0.175]} castShadow>
-        <boxGeometry args={[0.2, 0.022, 0.05]} />
-        <meshStandardMaterial color={ownerColor} roughness={0.3} />
-      </mesh>
+      <FacadeBox args={[0.21, 0.36, 0.18]} position={[-0.22, 0.23, -0.045]} floors={5} cols={2} style="classic" />
+      <FacadeBox args={[0.21, 0.36, 0.18]} position={[0.22, 0.23, -0.045]} floors={5} cols={2} style="classic" />
+      <FacadeBox
+        args={[0.32, 0.68, 0.22]}
+        position={[0, 0.39, -0.045]}
+        floors={8}
+        cols={4}
+        style="glass"
+        capColor="#ffffff"
+      />
+      <FacadeBox
+        args={[0.24, 0.15, 0.17]}
+        position={[0, 0.805, -0.045]}
+        floors={2}
+        cols={3}
+        style="glass"
+        capColor="#ffffff"
+      />
     </group>
   )
 }
 
 function ModernTowerHotelModel({ ownerColor }: { ownerColor: string }) {
+  const parts = useMemo(() => getModernTowerStaticParts(), [])
   return (
     <group>
-      {/* Sleek stepped marble podium */}
-      <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.72, 0.05, 0.34]} />
+      <mesh geometry={parts.podiumGeo} castShadow receiveShadow>
         <meshStandardMaterial color="#e2e8f0" roughness={0.35} />
       </mesh>
-      {/* VIP glowing entrance canopy */}
-      <mesh position={[0, 0.085, 0.13]} castShadow>
-        <boxGeometry args={[0.26, 0.024, 0.07]} />
-        <meshStandardMaterial color={ownerColor} roughness={0.3} />
+      <mesh geometry={parts.goldTrimGeo}>
+        <meshStandardMaterial color="#fbbf24" metalness={0.48} roughness={0.25} />
       </mesh>
-      <mesh position={[0, 0.085, -0.13]} castShadow>
-        <boxGeometry args={[0.26, 0.024, 0.07]} />
-        <meshStandardMaterial color={ownerColor} roughness={0.3} />
-      </mesh>
-
-      {/* Twin 9-Story Glass Skyscraper Towers */}
-      {[-0.19, 0.19].map((tx, idx) => (
-        <group key={idx} position={[tx, 0, 0]}>
-          <FacadeBox
-            args={[0.23, 0.84, 0.21]}
-            position={[0, 0.47, 0]}
-            floors={9}
-            cols={3}
-            style="glass"
-            capColor="#f8fafc"
-          />
-          {/* Gold vertical architectural fins */}
-          <mesh position={[0, 0.47, 0.108]}>
-            <boxGeometry args={[0.024, 0.84, 0.01]} />
-            <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.25} />
-          </mesh>
-          <mesh position={[0, 0.47, -0.108]}>
-            <boxGeometry args={[0.024, 0.84, 0.01]} />
-            <meshStandardMaterial color="#fbbf24" metalness={0.5} roughness={0.25} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Iconic Cantilevered SkyPark Deck bridging both towers (Marina Bay style) */}
-      <mesh position={[0, 0.925, 0]} castShadow>
-        <boxGeometry args={[0.7, 0.065, 0.25]} />
-        <meshStandardMaterial color={ownerColor} roughness={0.28} />
-      </mesh>
-      <mesh position={[0, 0.965, 0]}>
-        <boxGeometry args={[0.66, 0.016, 0.21]} />
-        <meshStandardMaterial color="#fbbf24" metalness={0.45} roughness={0.25} />
-      </mesh>
-      {/* Rooftop SkyPool */}
-      <mesh position={[0, 0.976, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.42, 0.11]} />
+      <mesh geometry={parts.poolGeo}>
         <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.4} roughness={0.12} />
       </mesh>
+      <mesh geometry={parts.spiresGeo}>
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#f59e0b"
+          emissiveIntensity={0.5}
+          metalness={0.6}
+          roughness={0.2}
+        />
+      </mesh>
+      <mesh geometry={parts.ownerPartsGeo} castShadow>
+        <meshStandardMaterial color={ownerColor} roughness={0.28} />
+      </mesh>
 
-      {/* Twin Tall Golden Skyline Spires */}
-      {[-0.22, 0.22].map((sx, idx) => (
-        <mesh key={idx} position={[sx, 1.06, 0]} castShadow>
-          <cylinderGeometry args={[0.008, 0.024, 0.18, 8]} />
-          <meshStandardMaterial
-            color="#fde047"
-            emissive="#f59e0b"
-            emissiveIntensity={0.5}
-            metalness={0.6}
-            roughness={0.2}
-          />
-        </mesh>
-      ))}
+      <FacadeBox
+        args={[0.23, 0.84, 0.21]}
+        position={[-0.19, 0.47, 0]}
+        floors={9}
+        cols={3}
+        style="glass"
+        capColor="#f8fafc"
+      />
+      <FacadeBox
+        args={[0.23, 0.84, 0.21]}
+        position={[0.19, 0.47, 0]}
+        floors={9}
+        cols={3}
+        style="glass"
+        capColor="#f8fafc"
+      />
     </group>
   )
 }
 
 function MonasHotelModel({ ownerColor }: { ownerColor: string }) {
   const marbleTex = useMemo(() => getMonasMarbleTexture(), [])
+  const parts = useMemo(() => getMonasMergedParts(), [])
   const flameMatRef = useRef<THREE.MeshStandardMaterial>(null)
-
-  const flameGeo = useMemo(() => {
-    // Smooth organic central golden flame ("Lidah Api Monas") via LatheGeometry
-    const pts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.026, 0.008),
-      new THREE.Vector2(0.044, 0.028),
-      new THREE.Vector2(0.049, 0.055),
-      new THREE.Vector2(0.04, 0.092),
-      new THREE.Vector2(0.025, 0.128),
-      new THREE.Vector2(0.012, 0.158),
-      new THREE.Vector2(0.004, 0.18),
-      new THREE.Vector2(0.0, 0.196),
-    ]
-    return new THREE.LatheGeometry(pts, 20)
-  }, [])
-
-  const flameTongueGeo = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.015, 0.012),
-      new THREE.Vector2(0.018, 0.036),
-      new THREE.Vector2(0.011, 0.068),
-      new THREE.Vector2(0.0, 0.098),
-    ]
-    return new THREE.LatheGeometry(pts, 12)
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      flameGeo.dispose()
-      flameTongueGeo.dispose()
-    }
-  }, [flameGeo, flameTongueGeo])
 
   useFrame((state) => {
     if (flameMatRef.current) {
@@ -677,169 +530,51 @@ function MonasHotelModel({ ownerColor }: { ownerColor: string }) {
 
   return (
     <group>
-      {/* Clean Medan Merdeka granite plaza with sleek subtle ownerColor lower plinth rim */}
-      <RoundedBox
-        args={[0.68, 0.018, 0.34]}
-        radius={0.008}
-        smoothness={3}
-        position={[0, 0.009, 0]}
-        castShadow
-        receiveShadow
-      >
+      {/* Sleek ownerColor base plinth */}
+      <mesh geometry={parts.ownerPlinthGeo} receiveShadow>
         <meshStandardMaterial color={ownerColor} emissive={ownerColor} emissiveIntensity={0.22} roughness={0.35} />
-      </RoundedBox>
-      <RoundedBox
-        args={[0.64, 0.026, 0.305]}
-        radius={0.009}
-        smoothness={3}
-        position={[0, 0.022, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial color="#cbd5e1" roughness={0.48} metalness={0.08} />
-      </RoundedBox>
-      {/* Neat emerald park wings + crisp reflecting basins */}
-      {[-0.225, 0.225].map((gx, idx) => (
-        <group key={idx}>
-          <RoundedBox
-            args={[0.145, 0.012, 0.24]}
-            radius={0.004}
-            smoothness={2}
-            position={[gx, 0.038, 0]}
-            receiveShadow
-          >
-            <meshStandardMaterial color="#15803d" roughness={0.75} />
-          </RoundedBox>
-          <mesh position={[gx, 0.045, 0.05]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.09, 0.075]} />
-            <meshStandardMaterial
-              color="#38bdf8"
-              emissive="#0284c7"
-              emissiveIntensity={0.25}
-              roughness={0.14}
-              metalness={0.2}
-            />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Clean Stepped Marble Museum Platform ("Pelataran Bawah") */}
-      <RoundedBox
-        args={[0.34, 0.034, 0.27]}
-        radius={0.008}
-        smoothness={3}
-        position={[0, 0.051, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial map={marbleTex} color="#f1f5f9" roughness={0.36} />
-      </RoundedBox>
-      <RoundedBox
-        args={[0.26, 0.062, 0.22]}
-        radius={0.008}
-        smoothness={3}
-        position={[0, 0.098, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial map={marbleTex} color="#f8fafc" roughness={0.34} />
-      </RoundedBox>
-      {/* Stepped stone staircases & recessed dark portals */}
-      {[-1, 1].map((zSign) => (
-        <group key={`stair-${zSign}`}>
-          <mesh position={[0, 0.045, zSign * 0.142]} castShadow>
-            <boxGeometry args={[0.135, 0.022, 0.048]} />
-            <meshStandardMaterial color="#e2e8f0" roughness={0.42} />
-          </mesh>
-          <mesh position={[0, 0.092, zSign * 0.111]}>
-            <boxGeometry args={[0.072, 0.046, 0.01]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.25} metalness={0.3} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Flared Marble Cup ("Cawan Monas") + subtle recessed ownerColor cove uplight underneath */}
-      <mesh position={[0, 0.168, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.23, 0.122, 0.092, 4]} />
-        <meshStandardMaterial map={marbleTex} color="#f8fafc" roughness={0.3} metalness={0.05} />
       </mesh>
-      {/* Subtle recessed architectural uplight band tucked cleanly beneath the Cawan overhang */}
-      <mesh position={[0, 0.198, 0]}>
-        <boxGeometry args={[0.285, 0.012, 0.285]} />
+      {/* Merged granite plaza, parks, staircases, portals, parapet & balcony slabs */}
+      <mesh geometry={parts.stoneMatteGeo} material={SHARED_LANDMARK_STONE_MAT} receiveShadow />
+      {/* Merged marble museum platforms, Cawan & Obelisk shaft (primary shadow caster) */}
+      <mesh geometry={parts.marbleShadowGeo} castShadow receiveShadow>
+        <meshStandardMaterial map={marbleTex} vertexColors roughness={0.3} metalness={0.04} />
+      </mesh>
+      {/* Reflecting pools */}
+      <mesh geometry={parts.waterGeo}>
+        <meshStandardMaterial
+          color="#38bdf8"
+          emissive="#0284c7"
+          emissiveIntensity={0.25}
+          roughness={0.14}
+          metalness={0.2}
+        />
+      </mesh>
+      {/* Illuminated ownerColor Cawan cove uplight & peak balcony glass */}
+      <mesh geometry={parts.ownerGlowGeo}>
         <meshStandardMaterial
           color={ownerColor}
           emissive={ownerColor}
           emissiveIntensity={0.65}
-          roughness={0.25}
+          roughness={0.22}
+          metalness={0.15}
         />
       </mesh>
-      {/* Pure white marble Cawan terrace deck & crisp parapet rim */}
-      <RoundedBox
-        args={[0.33, 0.026, 0.33]}
-        radius={0.006}
-        smoothness={3}
-        position={[0, 0.222, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial map={marbleTex} color="#ffffff" roughness={0.28} />
-      </RoundedBox>
-      <RoundedBox
-        args={[0.305, 0.012, 0.305]}
-        radius={0.004}
-        smoothness={2}
-        position={[0, 0.24, 0]}
-        castShadow
-      >
-        <meshStandardMaterial color="#e2e8f0" roughness={0.35} />
-      </RoundedBox>
-
-      {/* Pure Marble Slender Obelisk ("Tugu Monas") — clean uninterrupted monumental lines */}
-      <mesh position={[0, 0.268, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.102, 0.124, 0.05, 4]} />
-        <meshStandardMaterial map={marbleTex} color="#f1f5f9" roughness={0.32} />
-      </mesh>
-      <mesh position={[0, 0.655, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.043, 0.095, 0.81, 4]} />
-        <meshStandardMaterial map={marbleTex} color="#ffffff" roughness={0.26} metalness={0.04} />
-      </mesh>
-
-      {/* Upper Observation Balcony ("Pelataran Puncak") in clean marble + illuminated ownerColor glass band */}
-      <RoundedBox
-        args={[0.108, 0.018, 0.108]}
-        radius={0.005}
-        smoothness={2}
-        position={[0, 1.064, 0]}
-        castShadow
-      >
-        <meshStandardMaterial color="#f1f5f9" roughness={0.3} />
-      </RoundedBox>
-      <mesh position={[0, 1.084, 0]}>
-        <boxGeometry args={[0.074, 0.024, 0.074]} />
-        <meshStandardMaterial
-          color={ownerColor}
-          emissive={ownerColor}
-          emissiveIntensity={0.65}
-          roughness={0.18}
-          metalness={0.25}
-        />
-      </mesh>
-      <RoundedBox
-        args={[0.116, 0.016, 0.116]}
-        radius={0.004}
-        smoothness={2}
-        position={[0, 1.102, 0]}
-        castShadow
-      >
-        <meshStandardMaterial color="#ffffff" roughness={0.28} />
-      </RoundedBox>
-
-      {/* Bronze Torch Brazier & Sculpted Multi-Tongue Golden Lidah Api */}
-      <mesh position={[0, 1.124, 0]} castShadow>
-        <cylinderGeometry args={[0.036, 0.024, 0.032, 16]} />
+      {/* Bronze torch brazier + 5 golden side tongues */}
+      <mesh geometry={parts.brazierGeo}>
         <meshStandardMaterial color="#92400e" metalness={0.85} roughness={0.24} />
       </mesh>
-      <mesh geometry={flameGeo} position={[0, 1.138, 0]} castShadow>
+      <mesh geometry={parts.flameTonguesGeo}>
+        <meshStandardMaterial
+          color="#facc15"
+          emissive="#f59e0b"
+          emissiveIntensity={0.38}
+          metalness={0.9}
+          roughness={0.16}
+        />
+      </mesh>
+      {/* Animated golden central flame ("Lidah Api Monas") */}
+      <mesh geometry={parts.flameCenterGeo} position={[0, 1.138, 0]}>
         <meshStandardMaterial
           ref={flameMatRef}
           color="#fde047"
@@ -849,243 +584,123 @@ function MonasHotelModel({ ownerColor }: { ownerColor: string }) {
           roughness={0.14}
         />
       </mesh>
-      {[0, 1, 2, 3, 4].map((i) => {
-        const ang = (i / 5) * Math.PI * 2
-        return (
-          <mesh
-            key={`tongue-${i}`}
-            geometry={flameTongueGeo}
-            position={[Math.cos(ang) * 0.024, 1.138, Math.sin(ang) * 0.024]}
-            rotation={[Math.sin(ang) * 0.24, ang, -Math.cos(ang) * 0.24]}
-          >
-            <meshStandardMaterial
-              color="#facc15"
-              emissive="#f59e0b"
-              emissiveIntensity={0.38}
-              metalness={0.9}
-              roughness={0.16}
-            />
-          </mesh>
-        )
-      })}
-    </group>
-  )
-}
-
-function PetronasTowerColumn({
-  x,
-  ownerColor,
-  facadeTex,
-}: {
-  x: number
-  ownerColor: string
-  facadeTex: THREE.Texture
-}) {
-  // 5 stepped tiers using intersecting offset 4-sided prisms (8-pointed Rub el Hizb star floorplan!)
-  const tiers = [
-    { y: 0.21, h: 0.34, rBot: 0.118, rTop: 0.11 },
-    { y: 0.51, h: 0.26, rBot: 0.102, rTop: 0.094 },
-    { y: 0.74, h: 0.2, rBot: 0.084, rTop: 0.076 },
-    { y: 0.91, h: 0.14, rBot: 0.066, rTop: 0.058 },
-    { y: 1.03, h: 0.1, rBot: 0.048, rTop: 0.038 },
-  ]
-
-  return (
-    <group position={[x, 0, 0]}>
-      {/* Circular stainless-steel tower lobby drum */}
-      <mesh position={[0, 0.042, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.128, 0.136, 0.032, 16]} />
-        <meshStandardMaterial color="#e2e8f0" metalness={0.65} roughness={0.25} />
-      </mesh>
-
-      {tiers.map((tier, idx) => (
-        <group key={`pt-${idx}`}>
-          {/* Two 45°-offset square prisms forming Petronas's signature 8-pointed star geometry */}
-          <mesh position={[0, tier.y, 0]} rotation={[0, 0, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[tier.rTop, tier.rBot, tier.h, 4]} />
-            <meshStandardMaterial
-              map={facadeTex}
-              color="#ffffff"
-              metalness={0.48}
-              roughness={0.22}
-            />
-          </mesh>
-          <mesh position={[0, tier.y, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[tier.rTop, tier.rBot, tier.h, 4]} />
-            <meshStandardMaterial
-              map={facadeTex}
-              color="#ffffff"
-              metalness={0.48}
-              roughness={0.22}
-            />
-          </mesh>
-          {/* Sleek metallic setback collar ring between floors */}
-          <mesh position={[0, tier.y + tier.h / 2, 0]} castShadow>
-            <cylinderGeometry args={[tier.rTop * 0.96, tier.rTop * 1.02, 0.016, 16]} />
-            <meshStandardMaterial color="#f8fafc" metalness={0.78} roughness={0.18} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Crown steel lantern dome + tall tapered pinnacle needle spire */}
-      <mesh position={[0, 1.11, 0]} castShadow>
-        <cylinderGeometry args={[0.016, 0.038, 0.075, 16]} />
-        <meshStandardMaterial color="#f1f5f9" metalness={0.82} roughness={0.16} />
-      </mesh>
-      <mesh position={[0, 1.225, 0]} castShadow>
-        <cylinderGeometry args={[0.004, 0.014, 0.165, 12]} />
-        <meshStandardMaterial color="#f8fafc" metalness={0.9} roughness={0.12} />
-      </mesh>
-      {/* Subtle glowing ownerColor aviation beacon tip atop spire */}
-      <mesh position={[0, 1.312, 0]}>
-        <sphereGeometry args={[0.013, 10, 8]} />
-        <meshStandardMaterial
-          color={ownerColor}
-          emissive={ownerColor}
-          emissiveIntensity={0.85}
-          roughness={0.2}
-        />
-      </mesh>
     </group>
   )
 }
 
 function PetronasHotelModel({ ownerColor }: { ownerColor: string }) {
   const facadeTex = useMemo(() => getPetronasTowerTexture(), [])
+  const parts = useMemo(() => getPetronasMergedParts(), [])
 
   return (
     <group>
-      {/* KLCC Plaza framed cleanly in ownerColor lower plinth rim */}
-      <RoundedBox
-        args={[0.74, 0.018, 0.36]}
-        radius={0.009}
-        smoothness={3}
-        position={[0, 0.009, 0]}
-        castShadow
-        receiveShadow
-      >
+      <mesh geometry={parts.ownerPlinthGeo} receiveShadow>
         <meshStandardMaterial
           color={ownerColor}
           emissive={ownerColor}
           emissiveIntensity={0.26}
           roughness={0.34}
         />
-      </RoundedBox>
-      <RoundedBox
-        args={[0.7, 0.024, 0.325]}
-        radius={0.009}
-        smoothness={3}
-        position={[0, 0.022, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial color="#cbd5e1" roughness={0.44} metalness={0.12} />
-      </RoundedBox>
-
-      {/* KLCC Park Emerald Lawns on outer wings & Symphony Lake water pool in front */}
-      {[-0.27, 0.27].map((kx, idx) => (
-        <RoundedBox
-          key={`park-${idx}`}
-          args={[0.12, 0.01, 0.25]}
-          radius={0.004}
-          smoothness={2}
-          position={[kx, 0.036, 0]}
-          receiveShadow
-        >
-          <meshStandardMaterial color="#16a34a" roughness={0.75} />
-        </RoundedBox>
-      ))}
-      <mesh position={[0, 0.036, 0.108]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.24, 0.065]} />
-        <meshStandardMaterial
-          color="#38bdf8"
-          emissive="#0284c7"
-          emissiveIntensity={0.35}
-          roughness={0.12}
-          metalness={0.25}
-        />
       </mesh>
-
-      {/* Suria KLCC Concourse Atrium linking the two tower bases */}
-      <RoundedBox
-        args={[0.24, 0.062, 0.14]}
-        radius={0.008}
-        smoothness={2}
-        position={[0, 0.062, -0.02]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial
-          color="#bae6fd"
-          emissive="#0ea5e9"
-          emissiveIntensity={0.24}
-          roughness={0.15}
-          metalness={0.35}
-        />
-      </RoundedBox>
-      <mesh position={[0, 0.095, -0.02]} castShadow>
-        <boxGeometry args={[0.255, 0.012, 0.152]} />
-        <meshStandardMaterial color="#f1f5f9" metalness={0.7} roughness={0.2} />
+      <mesh geometry={parts.stoneMatteGeo} material={SHARED_LANDMARK_STONE_MAT} receiveShadow />
+      <mesh geometry={parts.facadeShadowGeo} castShadow receiveShadow>
+        <meshStandardMaterial map={facadeTex} color="#ffffff" metalness={0.48} roughness={0.22} />
       </mesh>
-      {/* Subtle ownerColor canopy strip over Suria KLCC entrance */}
-      <mesh position={[0, 0.065, 0.056]} castShadow>
-        <boxGeometry args={[0.16, 0.012, 0.025]} />
+      <mesh geometry={parts.metalShadowGeo} material={SHARED_LANDMARK_METAL_MAT} castShadow receiveShadow />
+      <mesh geometry={parts.glassGlowGeo} material={SHARED_LANDMARK_CYAN_GLASS_MAT} />
+      <mesh geometry={parts.ownerGlowGeo}>
         <meshStandardMaterial
           color={ownerColor}
           emissive={ownerColor}
-          emissiveIntensity={0.45}
-          roughness={0.25}
+          emissiveIntensity={0.62}
+          roughness={0.24}
         />
       </mesh>
+    </group>
+  )
+}
 
-      {/* Twin Petronas 8-Pointed Star Silver-Glass Towers */}
-      <PetronasTowerColumn x={-0.155} ownerColor={ownerColor} facadeTex={facadeTex} />
-      <PetronasTowerColumn x={0.155} ownerColor={ownerColor} facadeTex={facadeTex} />
+function WatArunHotelModel({ ownerColor }: { ownerColor: string }) {
+  const mosaicTex = useMemo(() => getWatArunTexture(), [])
+  const parts = useMemo(() => getWatArunMergedParts(), [])
 
-      {/* Iconic Double-Decked Skybridge (Floors 41-42) */}
-      <group position={[0, 0.515, 0]}>
-        <RoundedBox args={[0.24, 0.044, 0.066]} radius={0.008} smoothness={2} castShadow>
-          <meshStandardMaterial
-            color="#e2e8f0"
-            metalness={0.72}
-            roughness={0.18}
-          />
-        </RoundedBox>
-        {/* Skybridge reflective blue glass ribbon */}
-        <mesh position={[0, 0.002, 0]}>
-          <boxGeometry args={[0.215, 0.024, 0.07]} />
-          <meshStandardMaterial
-            color="#bae6fd"
-            emissive="#38bdf8"
-            emissiveIntensity={0.42}
-            roughness={0.12}
-            metalness={0.35}
-          />
-        </mesh>
-        {/* Crisp ownerColor accent bar along middle of Skybridge */}
-        <mesh position={[0, -0.014, 0]}>
-          <boxGeometry args={[0.215, 0.008, 0.071]} />
-          <meshStandardMaterial
-            color={ownerColor}
-            emissive={ownerColor}
-            emissiveIntensity={0.55}
-            roughness={0.25}
-          />
-        </mesh>
-      </group>
+  return (
+    <group>
+      <mesh geometry={parts.ownerPlinthGeo} receiveShadow>
+        <meshStandardMaterial
+          color={ownerColor}
+          emissive={ownerColor}
+          emissiveIntensity={0.25}
+          roughness={0.35}
+        />
+      </mesh>
+      <mesh geometry={parts.mosaicShadowGeo} castShadow receiveShadow>
+        <meshStandardMaterial map={mosaicTex} color="#ffffff" roughness={0.45} />
+      </mesh>
+      <mesh geometry={parts.stoneMatteGeo} material={SHARED_LANDMARK_STONE_MAT} />
+      <mesh geometry={parts.goldMetalGeo} material={SHARED_LANDMARK_GOLD_MAT} />
+      <mesh geometry={parts.goldGlowGeo} material={SHARED_LANDMARK_GOLD_GLOW_MAT} />
+      <mesh geometry={parts.ownerDoorGeo}>
+        <meshStandardMaterial
+          color={ownerColor}
+          emissive={ownerColor}
+          emissiveIntensity={0.5}
+          roughness={0.3}
+        />
+      </mesh>
+    </group>
+  )
+}
 
-      {/* Signature Angled V-Shaped Skybridge Steel Support Struts */}
-      {[-1, 1].map((side) => (
-        <mesh
-          key={`strut-${side}`}
-          position={[side * 0.068, 0.425, 0]}
-          rotation={[0, 0, side * 0.62]}
-          castShadow
-        >
-          <cylinderGeometry args={[0.009, 0.012, 0.175, 10]} />
-          <meshStandardMaterial color="#f1f5f9" metalness={0.82} roughness={0.18} />
-        </mesh>
-      ))}
+function NSeoulTowerHotelModel({ ownerColor }: { ownerColor: string }) {
+  const parts = useMemo(() => getNSeoulMergedParts(), [])
+  const beaconMatRef = useRef<THREE.MeshStandardMaterial>(null)
+
+  useFrame((state) => {
+    if (beaconMatRef.current) {
+      beaconMatRef.current.emissiveIntensity = 0.55 + Math.sin(state.clock.elapsedTime * 4.5) * 0.35
+    }
+  })
+
+  return (
+    <group>
+      <mesh geometry={parts.ownerPlinthGeo} receiveShadow>
+        <meshStandardMaterial
+          color={ownerColor}
+          emissive={ownerColor}
+          emissiveIntensity={0.25}
+          roughness={0.35}
+        />
+      </mesh>
+      <mesh geometry={parts.towerShadowGeo} material={SHARED_LANDMARK_STONE_MAT} castShadow receiveShadow />
+      <mesh geometry={parts.parkDecorGeo} material={SHARED_LANDMARK_STONE_MAT} />
+      <mesh geometry={parts.glassPodGeo}>
+        <meshStandardMaterial
+          color="#bae6fd"
+          emissive="#38bdf8"
+          emissiveIntensity={0.42}
+          roughness={0.14}
+          metalness={0.35}
+        />
+      </mesh>
+      <mesh geometry={parts.antennaGeo} material={SHARED_LANDMARK_METAL_MAT} />
+      <mesh geometry={parts.ownerGlowGeo}>
+        <meshStandardMaterial
+          color={ownerColor}
+          emissive={ownerColor}
+          emissiveIntensity={0.6}
+          roughness={0.24}
+        />
+      </mesh>
+      <mesh geometry={parts.beaconGeo}>
+        <meshStandardMaterial
+          ref={beaconMatRef}
+          color={ownerColor}
+          emissive={ownerColor}
+          emissiveIntensity={0.8}
+          roughness={0.18}
+        />
+      </mesh>
     </group>
   )
 }
@@ -1605,17 +1220,30 @@ function PropertyBuildings3D({
 
   if (level >= 5) {
     const region = getHotelRegion(countryCode)
-    const landmarkKey = tileId === 16 ? 'monas' : tileId === 13 ? 'petronas' : region
+    const landmarkKey =
+      tileId === 8
+        ? 'watarun'
+        : tileId === 13
+          ? 'petronas'
+          : tileId === 16
+            ? 'monas'
+            : tileId === 27
+              ? 'nseoul'
+              : region
     return (
       <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
         <PopScaleGroup
           position={[0, 0, 0]}
           triggerKey={`hotel-${landmarkKey}-${bounceNonce}`}
         >
-          {tileId === 16 ? (
-            <MonasHotelModel ownerColor={ownerColor} />
+          {tileId === 8 ? (
+            <WatArunHotelModel ownerColor={ownerColor} />
           ) : tileId === 13 ? (
             <PetronasHotelModel ownerColor={ownerColor} />
+          ) : tileId === 16 ? (
+            <MonasHotelModel ownerColor={ownerColor} />
+          ) : tileId === 27 ? (
+            <NSeoulTowerHotelModel ownerColor={ownerColor} />
           ) : region === 'east_asia' ? (
             <PagodaHotelModel ownerColor={ownerColor} />
           ) : region === 'modern_hub' ? (
@@ -1638,9 +1266,8 @@ function PropertyBuildings3D({
         return (
           <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-${idx}-${bounceNonce}`}>
             {/* Stone plinth */}
-            <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
+            <mesh position={[0, 0.012, 0]} material={HOUSE_PLINTH_MAT} castShadow receiveShadow>
               <boxGeometry args={[spec.width + 0.018, 0.024, spec.depth + 0.018]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
             </mesh>
             {/* Stepped white building with glass window facade (1 -> 2 -> 3 -> 4 floors) */}
             <FacadeBox
@@ -1651,9 +1278,8 @@ function PropertyBuildings3D({
               style="classic"
             />
             {/* White roof cornice overhang */}
-            <mesh position={[0, 0.024 + spec.wallH + 0.01, 0]} castShadow>
+            <mesh position={[0, 0.024 + spec.wallH + 0.01, 0]} material={HOUSE_CORNICE_MAT}>
               <boxGeometry args={[spec.width + 0.03, 0.02, spec.depth + 0.03]} />
-              <meshStandardMaterial color="#ffffff" roughness={0.35} />
             </mesh>
             {/* Owner-colored pitched hip roof cleanly matched to width & depth */}
             <PitchedHipRoof
@@ -1664,11 +1290,11 @@ function PropertyBuildings3D({
               color={ownerColor}
             />
             {/* Front & back entrance awnings */}
-            <mesh position={[0, 0.056, spec.depth / 2 + 0.016]} castShadow>
+            <mesh position={[0, 0.056, spec.depth / 2 + 0.016]}>
               <boxGeometry args={[spec.width * 0.5, 0.016, 0.032]} />
               <meshStandardMaterial color={ownerColor} roughness={0.35} />
             </mesh>
-            <mesh position={[0, 0.056, -spec.depth / 2 - 0.016]} castShadow>
+            <mesh position={[0, 0.056, -spec.depth / 2 - 0.016]}>
               <boxGeometry args={[spec.width * 0.5, 0.016, 0.032]} />
               <meshStandardMaterial color={ownerColor} roughness={0.35} />
             </mesh>
@@ -1726,6 +1352,31 @@ function HiddenTrapBeacon3D({
   )
 }
 
+const SHARED_FLAG_PLINTH_GEO = new THREE.CylinderGeometry(0.052, 0.062, 0.038, 12)
+const SHARED_FLAG_RING_GEO = new THREE.CylinderGeometry(0.032, 0.032, 0.02, 8)
+const SHARED_FLAG_POLE_MAT = new THREE.MeshStandardMaterial({
+  color: '#f8fafc',
+  metalness: 0.65,
+  roughness: 0.22,
+})
+const SHARED_FLAG_SILVER_MAT = new THREE.MeshStandardMaterial({
+  color: '#e2e8f0',
+  metalness: 0.82,
+  roughness: 0.2,
+})
+const SHARED_FLAG_DARK_PLINTH_MAT = new THREE.MeshStandardMaterial({
+  color: '#334155',
+  metalness: 0.5,
+  roughness: 0.3,
+})
+
+function FlagWindClock() {
+  useFrame((state) => {
+    SHARED_FLAG_WIND_UNIFORM.value = state.clock.elapsedTime
+  })
+  return null
+}
+
 function OwnerWavingFlag3D({
   position,
   ownerColor,
@@ -1741,9 +1392,7 @@ function OwnerWavingFlag3D({
   isMonopolyComplete: boolean
   seed: number
 }) {
-  const FLAG_W = 0.44
   const FLAG_H = 0.25
-  const POLE_H = 0.68
   const flagY = isMortgaged ? 0.34 : 0.52
 
   const flagTex = useMemo(
@@ -1751,91 +1400,46 @@ function OwnerWavingFlag3D({
     [ownerToken, ownerColor, isMortgaged, isMonopolyComplete],
   )
 
-  const { geometry, basePositions } = useMemo(() => {
-    const geom = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 8, 3)
-    // Anchor left edge at x = 0 and extend flag inward (-X) over its own tile
-    geom.translate(-FLAG_W / 2, 0, 0)
-    const posAttr = geom.attributes.position as THREE.BufferAttribute
-    // Slight pennant swallowtail notch at the fluttering tip (u -> 1)
-    for (let i = 0; i < posAttr.count; i += 1) {
-      const x = posAttr.getX(i)
-      const y = posAttr.getY(i)
-      const u = Math.min(1, Math.max(0, -x / FLAG_W))
-      const centerFactor = 1 - Math.min(1, Math.abs(y) / (FLAG_H * 0.5))
-      if (u > 0.85) {
-        const notch = ((u - 0.85) / 0.15) * centerFactor * 0.065
-        posAttr.setX(i, x + notch)
-      }
-    }
-    geom.computeVertexNormals()
-    return {
-      geometry: geom,
-      basePositions: new Float32Array(posAttr.array as Float32Array),
-    }
-  }, [])
+  const clothGeo = useMemo(() => getSharedOwnerFlagClothGeo(), [])
+  const poleGeos = useMemo(() => getSharedFlagPoleGeos(), [])
+  const clothMat = useMemo(
+    () => createWavingFlagMaterial(flagTex, isMortgaged, isMonopolyComplete, seed),
+    [flagTex, isMortgaged, isMonopolyComplete, seed],
+  )
 
   useEffect(() => {
     return () => {
-      geometry.dispose()
+      clothMat.dispose()
     }
-  }, [geometry])
-
-  const flagMeshRef = useRef<THREE.Mesh>(null)
-
-  useFrame((state) => {
-    const t = state.clock.elapsedTime
-    const windSpeed = isMortgaged ? 2.6 : isMonopolyComplete ? 7.4 : 6.0
-    const ampScale = isMortgaged ? 0.34 : isMonopolyComplete ? 1.18 : 1.0
-
-    const posAttr = geometry.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < posAttr.count; i += 1) {
-      const bx = basePositions[i * 3]
-      const by = basePositions[i * 3 + 1]
-      const u = Math.min(1, Math.max(0, -bx / FLAG_W))
-      if (u <= 0.001) {
-        posAttr.setXYZ(i, bx, by, 0)
-        continue
-      }
-      const wave1 = Math.sin(u * 6.4 - t * windSpeed + seed) * 0.088 * ampScale * Math.pow(u, 1.08)
-      const wave2 =
-        Math.sin(u * 11.8 - t * (windSpeed * 1.62) + seed * 1.37) * 0.024 * ampScale * u
-      const yBillow =
-        Math.sin(u * 4.3 - t * (windSpeed * 0.85) + seed * 0.8) * 0.03 * ampScale * u +
-        (isMortgaged ? -0.065 * u : 0.018 * u)
-      const xPull = Math.abs(wave1) * 0.14 * u
-      posAttr.setXYZ(i, bx + xPull, by + yBillow, wave1 + wave2)
-    }
-    posAttr.needsUpdate = true
-    geometry.computeVertexNormals()
-  })
+  }, [clothMat])
 
   return (
     <group position={position}>
       {/* Pole plinth (glows subtly in owner color when Monopoly is complete) */}
-      <mesh position={[0, 0.018, 0]} castShadow>
-        <cylinderGeometry args={[0.052, 0.062, 0.038, 12]} />
-        <meshStandardMaterial
-          color={isMonopolyComplete && !isMortgaged ? ownerColor : '#334155'}
-          emissive={isMonopolyComplete && !isMortgaged ? ownerColor : '#000000'}
-          emissiveIntensity={isMonopolyComplete && !isMortgaged ? 0.55 : 0}
-          metalness={0.5}
-          roughness={0.3}
-        />
-      </mesh>
-      {/* Taller tapered metallic flagpole */}
-      <mesh position={[0, POLE_H / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.02, 0.03, POLE_H, 10]} />
-        <meshStandardMaterial color="#f8fafc" metalness={0.65} roughness={0.22} />
-      </mesh>
-      {/* Pole finial: sleek chrome/silver spearhead crest on complete monopoly, silver orb otherwise (zero yellow) */}
       {isMonopolyComplete && !isMortgaged ? (
-        <group position={[0, POLE_H + 0.015, 0]}>
-          <mesh position={[0, 0, 0]}>
-            <cylinderGeometry args={[0.038, 0.038, 0.024, 12]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.85} roughness={0.18} />
-          </mesh>
-          <mesh position={[0, 0.058, 0]} castShadow>
-            <coneGeometry args={[0.044, 0.1, 8]} />
+        <mesh position={[0, 0.018, 0]} geometry={SHARED_FLAG_PLINTH_GEO}>
+          <meshStandardMaterial
+            color={ownerColor}
+            emissive={ownerColor}
+            emissiveIntensity={0.55}
+            metalness={0.5}
+            roughness={0.3}
+          />
+        </mesh>
+      ) : (
+        <mesh
+          position={[0, 0.018, 0]}
+          geometry={SHARED_FLAG_PLINTH_GEO}
+          material={SHARED_FLAG_DARK_PLINTH_MAT}
+        />
+      )}
+      {/* Taller tapered metallic flagpole */}
+      <mesh geometry={poleGeos.poleGeo} material={SHARED_FLAG_POLE_MAT} />
+      {/* Pole finial: sleek chrome/silver spearhead crest on complete monopoly, silver orb otherwise */}
+      {isMonopolyComplete && !isMortgaged ? (
+        <group>
+          <mesh geometry={poleGeos.spearNeckGeo} material={SHARED_FLAG_SILVER_MAT} />
+          <mesh geometry={poleGeos.spearTipGeo}>
             <meshStandardMaterial
               color="#ffffff"
               emissive={ownerColor}
@@ -1846,37 +1450,26 @@ function OwnerWavingFlag3D({
           </mesh>
         </group>
       ) : (
-        <mesh position={[0, POLE_H + 0.022, 0]} castShadow>
-          <sphereGeometry args={[0.04, 10, 8]} />
-          <meshStandardMaterial color="#e2e8f0" metalness={0.78} roughness={0.22} />
-        </mesh>
+        <mesh geometry={poleGeos.orbGeo} material={SHARED_FLAG_SILVER_MAT} />
       )}
       {/* Silver hoist rings */}
-      {[flagY + FLAG_H * 0.38, flagY - FLAG_H * 0.38].map((ry, idx) => (
-        <mesh key={idx} position={[0, ry, 0]}>
-          <cylinderGeometry args={[0.032, 0.032, 0.02, 8]} />
-          <meshStandardMaterial color="#e2e8f0" metalness={0.8} roughness={0.22} />
-        </mesh>
-      ))}
-      {/* Large animated waving cloth banner */}
       <mesh
-        ref={flagMeshRef}
-        geometry={geometry}
+        position={[0, flagY + FLAG_H * 0.38, 0]}
+        geometry={SHARED_FLAG_RING_GEO}
+        material={SHARED_FLAG_SILVER_MAT}
+      />
+      <mesh
+        position={[0, flagY - FLAG_H * 0.38, 0]}
+        geometry={SHARED_FLAG_RING_GEO}
+        material={SHARED_FLAG_SILVER_MAT}
+      />
+      {/* Large GPU shader-animated waving cloth banner */}
+      <mesh
+        geometry={clothGeo}
+        material={clothMat}
         position={[0, flagY, 0]}
         rotation={[0, -0.18, 0]}
-        castShadow
-      >
-        <meshStandardMaterial
-          map={flagTex}
-          color="#ffffff"
-          emissive="#ffffff"
-          emissiveMap={flagTex}
-          emissiveIntensity={isMortgaged ? 0.08 : isMonopolyComplete ? 0.38 : 0.25}
-          roughness={0.38}
-          metalness={0.05}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
+      />
     </group>
   )
 }
@@ -1983,12 +1576,22 @@ const TileMesh = memo(function TileMesh({
             : isInPathTrail
               ? 0.035
               : 0
-      g.position.y = THREE.MathUtils.lerp(g.position.y, targetY, Math.min(1, delta * 14))
+      if (activeRentImpact || Math.abs(g.position.y - targetY) > 0.0005) {
+        const nextY = THREE.MathUtils.lerp(g.position.y, targetY, Math.min(1, delta * 14))
+        g.position.y = !activeRentImpact && Math.abs(nextY - targetY) < 0.0008 ? targetY : nextY
+      }
     }
     const fg = flagGroupRef.current
-    if (fg) {
-      fg.position.x = THREE.MathUtils.lerp(fg.position.x, targetFlagX, Math.min(1, delta * 10))
-      fg.position.z = THREE.MathUtils.lerp(fg.position.z, targetFlagZ, Math.min(1, delta * 10))
+    if (
+      fg &&
+      (Math.abs(fg.position.x - targetFlagX) > 0.0005 ||
+        Math.abs(fg.position.z - targetFlagZ) > 0.0005)
+    ) {
+      const k = Math.min(1, delta * 10)
+      const nx = THREE.MathUtils.lerp(fg.position.x, targetFlagX, k)
+      const nz = THREE.MathUtils.lerp(fg.position.z, targetFlagZ, k)
+      fg.position.x = Math.abs(nx - targetFlagX) < 0.0008 ? targetFlagX : nx
+      fg.position.z = Math.abs(nz - targetFlagZ) < 0.0008 ? targetFlagZ : nz
     }
   })
 
@@ -2130,7 +1733,7 @@ const TileMesh = memo(function TileMesh({
 
         {/* Vibrant outer edge color strip (with subtle owner glow when monopoly is complete) */}
         {stripColor && !transform.isCorner && (
-          <mesh castShadow position={[0, 0.052, d / 2 - 0.19]}>
+          <mesh position={[0, 0.052, d / 2 - 0.19]}>
             <boxGeometry args={[w - 0.02, 0.036, 0.36]} />
             <meshStandardMaterial
               color={stripColor}
@@ -2459,6 +2062,7 @@ export const Board3D = memo(function Board3D() {
 
   return (
     <group>
+      <FlagWindClock />
       {/* 4 Separate Oak Wooden Outer Frame Rails with directional wood grain */}
       <mesh position={[0, 0.0525, railOffset]} receiveShadow castShadow>
         <boxGeometry args={[railSpan, railHeight, railThickness]} />

@@ -1084,6 +1084,7 @@ interface GameStoreState {
   devGrantColorGroup: (playerId: string, group: ColorGroup) => void
   devSetPropertyLevel: (tileId: number, level: number, ownerId?: string) => void
   devSetGroupLevel: (group: ColorGroup, level: number, ownerId?: string) => void
+  devSetAllPropertiesLevel: (level: number) => void
   devSimulateDebt: (mode: 'survivable' | 'insolvent') => void
   devSetTurnNumber: (turnNumber: number, bumpMinLap?: boolean) => void
   devSimulateWin: (options?: { forceSoloGacha?: boolean }) => void
@@ -2909,6 +2910,56 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           ...s.game,
           owners: nextOwners,
           houses: nextHouses,
+        },
+      }
+    }),
+
+  devSetAllPropertiesLevel: (level) =>
+    set((s) => {
+      const clamped = Math.max(0, Math.min(5, Math.round(level)))
+      const activePlayers = s.game.players.filter((p) => !p.bankrupt)
+      const fallbackPlayers = activePlayers.length > 0 ? activePlayers : s.game.players
+      const nextOwners = { ...s.game.owners }
+      const nextHouses = { ...s.game.houses }
+      const nextMortgaged = { ...s.game.mortgaged }
+      const groupOrder: ColorGroup[] = [
+        'brown',
+        'lightBlue',
+        'pink',
+        'orange',
+        'red',
+        'yellow',
+        'green',
+        'darkBlue',
+      ]
+
+      for (const tile of BOARD_TILES) {
+        if (tile.type !== 'property') continue
+        if (clamped === 0) {
+          delete nextHouses[tile.id]
+          continue
+        }
+        const groupIdx = tile.group ? Math.max(0, groupOrder.indexOf(tile.group)) : 0
+        const assignedOwner = fallbackPlayers[groupIdx % fallbackPlayers.length]?.id
+        if (assignedOwner) {
+          nextOwners[tile.id] = assignedOwner
+        }
+        delete nextMortgaged[tile.id]
+        nextHouses[tile.id] = clamped
+      }
+
+      return {
+        game: {
+          ...s.game,
+          owners: nextOwners,
+          houses: nextHouses,
+          mortgaged: nextMortgaged,
+          logs: [
+            clamped > 0
+              ? `[DEV] Bangun level ${clamped} di seluruh 22 properti (8 komplek)!`
+              : '[DEV] Reset semua bangunan rumah & hotel di papan.',
+            ...s.game.logs,
+          ].slice(0, 40),
         },
       }
     }),

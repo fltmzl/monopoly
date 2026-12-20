@@ -18,8 +18,8 @@ export function MonopolyScene() {
     graphicsQuality === 'low'
       ? [1, 1]
       : graphicsQuality === 'medium'
-        ? [1, 1.5]
-        : [1, 2]
+        ? [1, 1.25]
+        : [1, 1.5]
   const shadowMapSize = graphicsQuality === 'high' ? 2048 : 1024
 
   return (
@@ -29,6 +29,7 @@ export function MonopolyScene() {
         style={{ touchAction: 'none' }}
         shadows={enableShadows}
         dpr={dpr}
+        gl={{ powerPreference: 'high-performance', antialias: graphicsQuality !== 'low' }}
         camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 100 }}
       >
         <color attach="background" args={['#2b1b10']} />

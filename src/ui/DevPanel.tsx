@@ -76,6 +76,7 @@ export function DevPanel() {
   const devGrantColorGroup = useGameStore((s) => s.devGrantColorGroup)
   const devSetPropertyLevel = useGameStore((s) => s.devSetPropertyLevel)
   const devSetGroupLevel = useGameStore((s) => s.devSetGroupLevel)
+  const devSetAllPropertiesLevel = useGameStore((s) => s.devSetAllPropertiesLevel)
   const devSimulateDebt = useGameStore((s) => s.devSimulateDebt)
   const devSetTurnNumber = useGameStore((s) => s.devSetTurnNumber)
   const devSimulateWin = useGameStore((s) => s.devSimulateWin)
@@ -495,6 +496,24 @@ export function DevPanel() {
                     )
                   })}
                 </div>
+
+                <div className="grid grid-cols-3 gap-1.5 border-t border-white/10 pt-2">
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    className="col-span-2"
+                    onClick={() => devSetAllPropertiesLevel(5)}
+                  >
+                    Hotel Semua Komplek (22)
+                  </GameButton>
+                  <GameButton
+                    variant="slate"
+                    size="sm"
+                    onClick={() => devSetAllPropertiesLevel(0)}
+                  >
+                    Reset
+                  </GameButton>
+                </div>
               </div>
 
               {/* 6. Center Pot Simulator */}
@@ -638,6 +657,24 @@ export function DevPanel() {
                       </button>
                     )
                   })}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 border-t border-white/10 pt-2">
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    className="col-span-2"
+                    onClick={() => devSetAllPropertiesLevel(5)}
+                  >
+                    Hotel Semua Komplek (22)
+                  </GameButton>
+                  <GameButton
+                    variant="slate"
+                    size="sm"
+                    onClick={() => devSetAllPropertiesLevel(0)}
+                  >
+                    Reset
+                  </GameButton>
                 </div>
               </div>
 
