@@ -841,23 +841,6 @@ export function ActionDeck() {
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
-  const [doubleSettleLocked, setDoubleSettleLocked] = useState(false)
-
-  useEffect(() => {
-    if (
-      isBusy ||
-      !isHumanTurn ||
-      game.phase !== 'awaiting_roll' ||
-      game.doublesCount <= 0 ||
-      currentPlayer?.inJail
-    ) {
-      setDoubleSettleLocked(false)
-      return
-    }
-    setDoubleSettleLocked(true)
-    const timer = setTimeout(() => setDoubleSettleLocked(false), 650)
-    return () => clearTimeout(timer)
-  }, [isBusy, isHumanTurn, game.phase, game.doublesCount, game.turnNumber, currentPlayer?.inJail])
   const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
   const endTurnSpaceBlocked = useSpacebarBlocked(
@@ -1128,8 +1111,7 @@ export function ActionDeck() {
         <div className="min-w-[160px] flex-1 sm:flex-initial">
           <ChargeRollButton
             key={`roll-${game.turnNumber}-${game.doublesCount}`}
-            disabled={isBusy || doubleSettleLocked}
-            disableSpaceShortcut={game.doublesCount > 0 && !currentPlayer.inJail}
+            disabled={isBusy}
             label={
               isBusy
                 ? 'MENGOCOK...'

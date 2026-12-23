@@ -2470,8 +2470,7 @@ function handleRollDice(
   }
 
   const rawDoublesCount = isDouble ? workingState.doublesCount + 1 : 0
-  const hitMaxDoubles =
-    !isPlayerBlockedFirstRound(workingState, currentPlayer) && rawDoublesCount >= 3
+  const hitMaxDoubles = rawDoublesCount >= 3
   const nextDoublesCount = hitMaxDoubles ? 0 : rawDoublesCount
 
   const events: GameEvent[] = [

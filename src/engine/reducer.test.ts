@@ -724,6 +724,34 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(passedGoAndLanded.state.phase).toBe('awaiting_decision')
     expect(passedGoAndLanded.state.pendingPropertyTileId).toBe(3)
     expect(passedGoAndLanded.events.some((e) => e.type === 'PROPERTY_OFFERED')).toBe(true)
+
+    // 8. Rolling 3x doubles on lap 0 still sends player to Jail!
+    const d1 = gameReducer(initial, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1],
+    })
+    expect(d1.state.doublesCount).toBe(1)
+    expect(d1.state.phase).toBe('awaiting_roll')
+
+    const d2 = gameReducer(d1.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 2],
+    })
+    expect(d2.state.doublesCount).toBe(2)
+    expect(d2.state.phase).toBe('awaiting_roll')
+
+    const d3 = gameReducer(d2.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [3, 3],
+    })
+    expect(d3.state.players[0].position).toBe(10)
+    expect(d3.state.players[0].inJail).toBe(true)
+    expect(d3.state.doublesCount).toBe(0)
+    expect(d3.state.phase).toBe('awaiting_end_turn')
+    expect(d3.events.some((e) => e.type === 'SENT_TO_JAIL' && e.reason === 'three_doubles')).toBe(true)
   })
 
   it('enforces countryBuyFirst rule: hub country must be owned before complexes can be bought by anyone', () => {
