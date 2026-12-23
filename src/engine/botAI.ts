@@ -38,40 +38,66 @@ function estimateTileStrategicValue(
   state: GameState,
   tileId: number,
   forPlayerId: string,
+  extraHeldTileIds: readonly number[] = [],
 ): number {
   const tile = getTileById(tileId)
   const basePrice = tile.price ?? 100
   if (state.mortgaged[tileId]) return Math.round(basePrice * 0.55)
 
+  let val = basePrice
   if (tile.group) {
     const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+    const extraSet = new Set(extraHeldTileIds)
     const ownedByTarget = groupTiles.filter(
-      (t) => t.id !== tileId && state.owners[t.id] === forPlayerId,
+      (t) => t.id !== tileId && (state.owners[t.id] === forPlayerId || extraSet.has(t.id)),
     ).length
     if (ownedByTarget === groupTiles.length - 1) {
-      return Math.round(basePrice * 1.9)
-    }
-    if (ownedByTarget > 0) {
-      return Math.round(basePrice * 1.3)
+      val = Math.round(basePrice * 2.1)
+    } else if (ownedByTarget > 0) {
+      val = Math.round(basePrice * 1.4)
     }
   }
 
-  return basePrice
+  if (state.config.countryBuyFirst && tile.isCountryHub) {
+    val = Math.round(val * 1.25)
+  }
+
+  return val
 }
 
-function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
+function seededTradeRoll(turnNumber: number, trade: TradeOffer): number {
+  const key = `${turnNumber}:${trade.fromPlayerId}:${trade.toPlayerId}:${trade.offerCash}:${trade.requestCash}:${trade.offerJailCards}:${trade.requestJailCards}:${[...trade.offerTileIds].sort((a, b) => a - b).join(',')}:${[...trade.requestTileIds].sort((a, b) => a - b).join(',')}:${[...(trade.offerInvestorGroups ?? [])].sort().join(',')}:${[...(trade.requestInvestorGroups ?? [])].sort().join(',')}`
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return ((hash >>> 0) % 10000) / 10000
+}
+
+export function computeBotTradeAcceptChance(state: GameState, trade: TradeOffer): number {
   const botId = trade.toPlayerId
   const giverId = trade.fromPlayerId
+  const botPlayer = state.players.find((p) => p.id === botId)
 
-  let receivedValue = trade.offerCash + trade.offerJailCards * 50
+  let receivedValue = trade.offerCash + trade.offerJailCards * 65
+  let botGainsMonopoly = false
   for (const tid of trade.offerTileIds) {
     const tile = getTileById(tid)
     const houseLvl = state.houses[tid] ?? 0
     const buildingValue =
       tile.type === 'property' && houseLvl > 0
-        ? Math.round(houseLvl * (tile.houseCost ?? 100) * 0.8)
+        ? Math.round(houseLvl * (tile.houseCost ?? 100) * (houseLvl >= 5 ? 1.15 : 1.0))
         : 0
-    receivedValue += estimateTileStrategicValue(state, tid, botId) + buildingValue
+    if (tile.group) {
+      const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+      const offerSet = new Set(trade.offerTileIds)
+      const afterOwned = groupTiles.filter(
+        (t) => state.owners[t.id] === botId || offerSet.has(t.id),
+      ).length
+      if (afterOwned === groupTiles.length) botGainsMonopoly = true
+    }
+    receivedValue += estimateTileStrategicValue(state, tid, botId, trade.offerTileIds) + buildingValue
   }
 
   for (const grp of trade.offerInvestorGroups ?? []) {
@@ -79,27 +105,33 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
     if (inv) {
       const val = computeComplexValuation(state, grp)
       const refund = computeInvestorSellRefund(val, inv.sharePercent)
-      receivedValue += Math.round(refund * 1.2)
+      receivedValue += Math.round(refund * 1.15)
     }
   }
 
-  let givenValue = trade.requestCash + trade.requestJailCards * 50
+  let givenValue = trade.requestCash + trade.requestJailCards * 65
+  let handsOverMonopoly = false
+  const reqSet = new Set(trade.requestTileIds)
+
   for (const tid of trade.requestTileIds) {
     let val = estimateTileStrategicValue(state, tid, botId)
     const tile = getTileById(tid)
     const houseLvl = state.houses[tid] ?? 0
     const buildingValue =
       tile.type === 'property' && houseLvl > 0
-        ? Math.round(houseLvl * (tile.houseCost ?? 100) * 0.8)
+        ? Math.round(houseLvl * (tile.houseCost ?? 100) * (houseLvl >= 5 ? 1.15 : 1.0))
         : 0
-    // Extra penalty if giving this property completes an opponent's monopoly
+    // Penalize giving away tiles that complete or hand over an opponent's full complex (single or bundle)
     if (tile.group) {
       const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
-      const oppOwned = groupTiles.filter(
-        (t) => t.id !== tid && state.owners[t.id] === giverId,
+      const oppAfterOwned = groupTiles.filter(
+        (t) => state.owners[t.id] === giverId || reqSet.has(t.id),
       ).length
-      if (oppOwned === groupTiles.length - 1) {
-        val = Math.round(val * 1.65)
+      if (oppAfterOwned === groupTiles.length) {
+        handsOverMonopoly = true
+        val = Math.round(val * 1.75)
+      } else if (oppAfterOwned === groupTiles.length - 1) {
+        val = Math.round(val * 1.3)
       }
     }
     givenValue += val + buildingValue
@@ -117,7 +149,54 @@ function shouldBotAcceptTrade(state: GameState, trade: TradeOffer): boolean {
     }
   }
 
-  return receivedValue >= givenValue * 0.95 && receivedValue > 0
+  if (receivedValue <= 0 || givenValue <= 0) return 0
+
+  const ratio = receivedValue / givenValue
+  // Never sell at a loss (< 98% strategic value), or hand over a monopoly below fair premium
+  if (ratio < 0.98) return 0
+  if (handsOverMonopoly && !botGainsMonopoly && ratio < 1.25) return 0
+
+  let chance = 0
+  if (ratio < 1.12) {
+    // Near purchase/face value: low occasional chance (10% -> 24%), never an easy auto-yes
+    chance = 0.1 + ((ratio - 0.98) / 0.14) * 0.14
+  } else if (ratio < 1.35) {
+    // Moderate profit (+12%..+35%): uncertain band (26% -> 62%)
+    chance = 0.26 + ((ratio - 1.12) / 0.23) * 0.36
+  } else if (ratio < 1.65) {
+    // Strong profit (+35%..+65%): likely yes (65% -> 90%)
+    chance = 0.65 + ((ratio - 1.35) / 0.3) * 0.25
+  } else {
+    // Very generous offer: 94%..100%
+    chance = Math.min(1, 0.94 + (ratio - 1.65) * 0.2)
+  }
+
+  // Bot cash mood: cash-strapped Bots lean slightly more yes; wealthy Bots hold tighter
+  const botCash = botPlayer?.cash ?? 500
+  const netCashGain = trade.offerCash - trade.requestCash
+  if (botCash < 220 && netCashGain > 0) {
+    chance += 0.14
+  } else if (botCash > 900 && trade.requestTileIds.length > 0 && !botGainsMonopoly) {
+    chance -= 0.14
+  }
+
+  if (botGainsMonopoly && ratio >= 1.0) {
+    chance = Math.max(chance, 0.85)
+  }
+
+  return Math.max(0, Math.min(1, chance))
+}
+
+function shouldBotAcceptTrade(
+  state: GameState,
+  trade: TradeOffer,
+  rng?: () => number,
+): boolean {
+  const chance = computeBotTradeAcceptChance(state, trade)
+  if (chance <= 0) return false
+  if (chance >= 1) return true
+  const roll = rng ? rng() : seededTradeRoll(state.turnNumber, trade)
+  return roll < chance
 }
 
 function estimateAmnestyOfferValue(state: GameState, amnesty: AmnestyOffer): number {
@@ -223,7 +302,10 @@ function resolveDebtLiquidationAction(state: GameState, playerId: string): GameA
   return { type: 'DECLARE_BANKRUPT', playerId: currentPlayer.id }
 }
 
-export function decideBotAction(state: GameState): GameAction | null {
+export function decideBotAction(
+  state: GameState,
+  options?: { tradeRng?: () => number },
+): GameAction | null {
   if (state.phase === 'game_over') return null
 
   // 0. Simultaneous pre-order skill selection for any Bot not yet locked in
@@ -247,7 +329,7 @@ export function decideBotAction(state: GameState): GameAction | null {
   if (state.pendingTrade) {
     const recipient = state.players.find((p) => p.id === state.pendingTrade!.toPlayerId)
     if (!recipient || !recipient.isBot || recipient.bankrupt) return null
-    return shouldBotAcceptTrade(state, state.pendingTrade)
+    return shouldBotAcceptTrade(state, state.pendingTrade, options?.tradeRng)
       ? { type: 'ACCEPT_TRADE', playerId: recipient.id }
       : { type: 'REJECT_TRADE', playerId: recipient.id }
   }
