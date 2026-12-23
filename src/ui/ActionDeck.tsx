@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   Dices,
   FastForward,
@@ -828,6 +829,54 @@ export function TopControls() {
   )
 }
 
+function AfkCountdownPill({
+  deadlineAt,
+  afkPlayerName,
+  hidden,
+}: {
+  deadlineAt: number | null
+  afkPlayerName: string | null
+  hidden: boolean
+}) {
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (hidden || deadlineAt === null) return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(id)
+  }, [deadlineAt, hidden])
+
+  if (hidden) return null
+
+  if (afkPlayerName) {
+    return (
+      <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-950/90 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 shadow-lg backdrop-blur-sm">
+        <Bot className="h-3.5 w-3.5 animate-pulse text-amber-300" />
+        <span>AFK: {afkPlayerName} jalan otomatis (tanpa beli)</span>
+      </div>
+    )
+  }
+
+  if (deadlineAt === null) return null
+  const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000))
+  const urgent = secs <= 10
+
+  return (
+    <div
+      className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-extrabold shadow-md backdrop-blur-sm transition-colors ${
+        urgent
+          ? 'animate-pulse border-rose-400/80 bg-rose-950/90 text-rose-200'
+          : 'border-white/20 bg-slate-950/85 text-sky-200'
+      }`}
+      title="Jika diam 30 detik, giliran berjalan otomatis & diakhiri tanpa membeli properti"
+    >
+      <Clock className={`h-3.5 w-3.5 ${urgent ? 'text-rose-300' : 'text-amber-300'}`} />
+      <span>{urgent ? `Auto-jalan ${secs}d` : `Batas aksi ${secs}d`}</span>
+    </div>
+  )
+}
+
 export function ActionDeck() {
   const [logExpanded, setLogExpanded] = useState(false)
   const game = useGameStore((s) => s.game)
@@ -836,6 +885,8 @@ export function ActionDeck() {
   const isAnimating = useGameStore((s) => s.isAnimating)
   const onlinePendingAction = useGameStore((s) => s.onlinePendingAction)
   const isBusy = isAnimating || onlinePendingAction
+  const afkDeadlineAt = useGameStore((s) => s.afkDeadlineAt)
+  const afkTurnPlayerId = useGameStore((s) => s.afkTurnPlayerId)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
 
@@ -968,6 +1019,9 @@ export function ActionDeck() {
     : (game.config?.jailBailCost ?? DEFAULT_GAME_CONFIG.jailBailCost)
 
   const activeSkillDef = currentPlayer ? getActiveSkill(currentPlayer.activeSkill) : null
+  const afkPlayerObj = afkTurnPlayerId
+    ? game.players.find((p) => p.id === afkTurnPlayerId) ?? null
+    : null
   const activeSkillCooldown = currentPlayer?.activeSkillCooldown ?? 0
   const activeSkillNeedsFirstLap = Boolean(currentPlayer && currentPlayer.laps < 1)
   const hasPickpocketTarget = Boolean(
@@ -1222,6 +1276,14 @@ export function ActionDeck() {
 
         {orderRollPanel}
 
+        <div className="flex justify-end">
+          <AfkCountdownPill
+            deadlineAt={afkDeadlineAt}
+            afkPlayerName={afkPlayerObj?.name ?? null}
+            hidden={playMode !== 'online' || isBusy || game.phase === 'game_over'}
+          />
+        </div>
+
         <div className="flex items-end justify-between gap-2">
           <button
             type="button"
@@ -1291,6 +1353,11 @@ export function ActionDeck() {
       {/* Desktop Bottom-Right Action Deck (md+) */}
       <div className="pointer-events-none fixed right-5 bottom-5 z-20 hidden flex-col items-end gap-2.5 md:flex">
         {orderRollPanel}
+        <AfkCountdownPill
+          deadlineAt={afkDeadlineAt}
+          afkPlayerName={afkPlayerObj?.name ?? null}
+          hidden={playMode !== 'online' || isBusy || game.phase === 'game_over'}
+        />
         {activeTurnPanel}
         <div className="pointer-events-auto">{actionControls}</div>
       </div>

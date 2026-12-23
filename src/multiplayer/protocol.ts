@@ -141,6 +141,8 @@ export interface RoomSnapshot {
   pendingClaimants: PendingClaimant[]
   tradeComposingPlayerId: string | null
   victoryGacha: VictoryGachaState | null
+  turnRemainingMs?: number | null
+  afkTurnPlayerId?: string | null
 }
 
 export interface RoomWelcomePayload {
@@ -160,6 +162,8 @@ export interface RoomActionResultPayload {
   state: GameState
   events: GameEvent[]
   rollPower?: number
+  turnRemainingMs?: number | null
+  afkTurnPlayerId?: string | null
 }
 
 export interface RoomHandoffTokenPayload {

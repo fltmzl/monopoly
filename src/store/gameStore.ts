@@ -965,6 +965,8 @@ interface GameStoreState {
   moneyTransfers: MoneyTransferFX[]
   playerEmotes: Record<string, PlayerEmote>
   sessionToken: number
+  afkDeadlineAt: number | null
+  afkTurnPlayerId: string | null
 
   // Multiplayer Online (Colyseus)
   onlineConnecting: boolean
@@ -1702,6 +1704,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineVictoryGacha: snapshot.victoryGacha ?? curr.onlineVictoryGacha,
           sessionPausedNotice: pauseNotice ?? curr.sessionPausedNotice,
           activeBanner: nextBanner,
+          afkDeadlineAt:
+            !isPlayingNow || snapshot.pausedByHost
+              ? null
+              : typeof snapshot.turnRemainingMs === 'number'
+                ? Date.now() + snapshot.turnRemainingMs
+                : null,
+          afkTurnPlayerId:
+            !isPlayingNow || snapshot.pausedByHost ? null : (snapshot.afkTurnPlayerId ?? null),
         }
 
         if (!applyGameImmediately || !normalizedGame) {
@@ -1758,6 +1768,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         handoffTokenInfo: null,
         onlinePausedByHost: true,
         sessionPausedNotice: payload,
+        afkDeadlineAt: null,
+        afkTurnPlayerId: null,
       })
     })
 
@@ -1826,6 +1838,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     room.onMessage<RoomActionResultPayload>('action_result', (payload) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
       clearOnlinePendingTimer()
+      const syncedDeadlineAt =
+        typeof payload.turnRemainingMs === 'number' ? Date.now() + payload.turnRemainingMs : null
+      const syncedAfkPlayerId = payload.afkTurnPlayerId ?? null
       if (get().onlineTradeComposingPlayerId !== null) {
         set({ onlineTradeComposingPlayerId: null })
       }
@@ -1854,6 +1869,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           payload.rollPower,
           payload.seq,
         )
+        if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+        set({
+          afkDeadlineAt: syncedDeadlineAt,
+          afkTurnPlayerId: syncedAfkPlayerId,
+        })
         if (normalizedNext.phase === 'game_over') {
           void get().restoreAccountSession()
         }
@@ -2031,6 +2051,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     moneyTransfers: [],
     playerEmotes: {},
     sessionToken: 1,
+    afkDeadlineAt: null,
+    afkTurnPlayerId: null,
 
     onlineConnecting: false,
     onlinePendingAction: false,
@@ -2117,6 +2139,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         buildFireworks: [],
         moneyTransfers: [],
         playerEmotes: {},
+        afkDeadlineAt: null,
+        afkTurnPlayerId: null,
         activeBanner: {
           id: ++bannerCounter,
           title: 'PERTANDINGAN DIMULAI!',
@@ -2161,6 +2185,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         buildFireworks: [],
         moneyTransfers: [],
         playerEmotes: {},
+        afkDeadlineAt: null,
+        afkTurnPlayerId: null,
         sessionToken: state.sessionToken + 1,
       }))
     },

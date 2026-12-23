@@ -147,6 +147,82 @@ function shouldBotAcceptAmnesty(state: GameState, amnesty: AmnestyOffer, botId: 
   return offerValue <= amnesty.debtAmount * 1.25
 }
 
+function resolveDebtLiquidationAction(state: GameState, playerId: string): GameAction | null {
+  if (state.phase !== 'awaiting_debt_settlement' || state.pendingDebt?.playerId !== playerId) {
+    return null
+  }
+  const currentPlayer = state.players.find((p) => p.id === playerId)
+  if (!currentPlayer || currentPlayer.bankrupt) return null
+
+  if (currentPlayer.cash >= state.pendingDebt.amount) {
+    return { type: 'PAY_DEBT', playerId: currentPlayer.id }
+  }
+
+  const maxRaiseable = calculateMaxLiquidationCash(state, currentPlayer.id)
+  if (maxRaiseable >= state.pendingDebt.amount) {
+    // Prefer mortgaging isolated / non-complete properties first
+    for (const tile of BOARD_TILES) {
+      if (state.owners[tile.id] === currentPlayer.id) {
+        const isComplete = tile.group
+          ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
+          : false
+        if (!isComplete) {
+          const check = canMortgageProperty(state, currentPlayer.id, tile.id)
+          if (check.ok) {
+            return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+          }
+        }
+      }
+    }
+
+    // Next sell buildings from lowest-tier properties first
+    for (const tile of BOARD_TILES) {
+      if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
+        const check = canSellHouse(state, currentPlayer.id, tile.id)
+        if (check.ok) {
+          return { type: 'SELL_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
+        }
+      }
+    }
+
+    // Next sell investor shares partially/fully to cover debt shortfall before mortgaging complete monopolies
+    const shortfall = Math.max(1, state.pendingDebt.amount - currentPlayer.cash)
+    for (const grp of Object.keys(state.complexInvestors ?? {}) as ColorGroup[]) {
+      const inv = getComplexInvestment(state, grp)
+      if (!inv || inv.investorId !== currentPlayer.id || inv.sharePercent <= 0) continue
+      const valuation = computeComplexValuation(state, grp)
+      let sellPct = inv.sharePercent
+      for (let p = 1; p <= inv.sharePercent; p += 1) {
+        if (computeInvestorSellRefund(valuation, p) >= shortfall) {
+          sellPct = p
+          break
+        }
+      }
+      const check = canSellInvestmentShare(state, currentPlayer.id, grp, sellPct)
+      if (check.ok) {
+        return {
+          type: 'SELL_INVESTMENT_SHARE',
+          playerId: currentPlayer.id,
+          group: grp,
+          sharePercent: sellPct,
+        }
+      }
+    }
+
+    // Finally mortgage any remaining properties
+    for (const tile of BOARD_TILES) {
+      if (state.owners[tile.id] === currentPlayer.id) {
+        const check = canMortgageProperty(state, currentPlayer.id, tile.id)
+        if (check.ok) {
+          return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
+        }
+      }
+    }
+  }
+
+  return { type: 'DECLARE_BANKRUPT', playerId: currentPlayer.id }
+}
+
 export function decideBotAction(state: GameState): GameAction | null {
   if (state.phase === 'game_over') return null
 
@@ -816,73 +892,7 @@ export function decideBotAction(state: GameState): GameAction | null {
 
   // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt
   if (state.phase === 'awaiting_debt_settlement' && state.pendingDebt?.playerId === currentPlayer.id) {
-    if (currentPlayer.cash >= state.pendingDebt.amount) {
-      return { type: 'PAY_DEBT', playerId: currentPlayer.id }
-    }
-
-    const maxRaiseable = calculateMaxLiquidationCash(state, currentPlayer.id)
-    if (maxRaiseable >= state.pendingDebt.amount) {
-      // Prefer mortgaging isolated / non-complete properties first
-      for (const tile of BOARD_TILES) {
-        if (state.owners[tile.id] === currentPlayer.id) {
-          const isComplete = tile.group
-            ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
-            : false
-          if (!isComplete) {
-            const check = canMortgageProperty(state, currentPlayer.id, tile.id)
-            if (check.ok) {
-              return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
-            }
-          }
-        }
-      }
-
-      // Next sell buildings from lowest-tier properties first
-      for (const tile of BOARD_TILES) {
-        if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
-          const check = canSellHouse(state, currentPlayer.id, tile.id)
-          if (check.ok) {
-            return { type: 'SELL_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
-          }
-        }
-      }
-
-      // Next sell investor shares partially/fully to cover debt shortfall before mortgaging complete monopolies
-      const shortfall = Math.max(1, state.pendingDebt.amount - currentPlayer.cash)
-      for (const grp of Object.keys(state.complexInvestors ?? {}) as ColorGroup[]) {
-        const inv = getComplexInvestment(state, grp)
-        if (!inv || inv.investorId !== currentPlayer.id || inv.sharePercent <= 0) continue
-        const valuation = computeComplexValuation(state, grp)
-        let sellPct = inv.sharePercent
-        for (let p = 1; p <= inv.sharePercent; p += 1) {
-          if (computeInvestorSellRefund(valuation, p) >= shortfall) {
-            sellPct = p
-            break
-          }
-        }
-        const check = canSellInvestmentShare(state, currentPlayer.id, grp, sellPct)
-        if (check.ok) {
-          return {
-            type: 'SELL_INVESTMENT_SHARE',
-            playerId: currentPlayer.id,
-            group: grp,
-            sharePercent: sellPct,
-          }
-        }
-      }
-
-      // Finally mortgage any remaining properties
-      for (const tile of BOARD_TILES) {
-        if (state.owners[tile.id] === currentPlayer.id) {
-          const check = canMortgageProperty(state, currentPlayer.id, tile.id)
-          if (check.ok) {
-            return { type: 'MORTGAGE_PROPERTY', playerId: currentPlayer.id, tileId: tile.id }
-          }
-        }
-      }
-    }
-
-    return { type: 'DECLARE_BANKRUPT', playerId: currentPlayer.id }
+    return resolveDebtLiquidationAction(state, currentPlayer.id)
   }
 
   // 5. End-turn management: Unmortgage -> Build Houses/Hotels -> Emergency Mortgage -> End Turn
@@ -932,6 +942,134 @@ export function decideBotAction(state: GameState): GameAction | null {
       }
     }
 
+    return { type: 'END_TURN', playerId: currentPlayer.id }
+  }
+
+  return null
+}
+
+export function getPendingHumanActorId(state: GameState): string | null {
+  if (state.phase === 'game_over') return null
+
+  if (state.phase === 'choosing_skills') {
+    const unpickedHuman = state.players.find(
+      (p) => !p.bankrupt && !p.isBot && (!p.passiveSkill || !p.activeSkill),
+    )
+    return unpickedHuman?.id ?? null
+  }
+
+  if (state.pendingTrade) {
+    const recipient = state.players.find((p) => p.id === state.pendingTrade!.toPlayerId)
+    return recipient && !recipient.isBot && !recipient.bankrupt ? recipient.id : null
+  }
+
+  if (state.pendingAmnesty) {
+    const responder = state.players.find((p) => p.id === state.pendingAmnesty!.responderId)
+    return responder && !responder.isBot && !responder.bankrupt ? responder.id : null
+  }
+
+  if (state.phase === 'awaiting_auction' && state.auction) {
+    const bidder = state.players[state.auction.currentBidderIndex]
+    return bidder && !bidder.isBot && !bidder.bankrupt ? bidder.id : null
+  }
+
+  const currentPlayer = state.players[state.currentPlayerIndex]
+  if (!currentPlayer || currentPlayer.isBot || currentPlayer.bankrupt) return null
+  return currentPlayer.id
+}
+
+/**
+ * AFK 30-second auto-play policy:
+ * Automatically rolls dice (and finishes any consecutive double re-rolls),
+ * resolves mandatory cards/rent/debts, declines ALL purchases/bids/investments,
+ * and ends the turn without building or buying anything.
+ */
+export function decideAfkTurnAction(state: GameState): GameAction | null {
+  if (state.phase === 'game_over') return null
+
+  if (state.phase === 'choosing_skills') {
+    const unpickedHuman = state.players.find(
+      (p) => !p.bankrupt && !p.isBot && (!p.passiveSkill || !p.activeSkill),
+    )
+    if (!unpickedHuman) return null
+    const idx = Math.max(0, state.players.findIndex((p) => p.id === unpickedHuman.id))
+    return {
+      type: 'SELECT_PLAYER_SKILLS',
+      playerId: unpickedHuman.id,
+      passiveSkill: PASSIVE_SKILLS[(idx * 3 + 1) % PASSIVE_SKILLS.length].id,
+      activeSkill: ACTIVE_SKILLS[(idx * 5 + 2) % ACTIVE_SKILLS.length].id,
+    }
+  }
+
+  if (state.pendingTrade) {
+    const recipient = state.players.find((p) => p.id === state.pendingTrade!.toPlayerId)
+    if (!recipient || recipient.isBot || recipient.bankrupt) return null
+    return { type: 'REJECT_TRADE', playerId: recipient.id }
+  }
+
+  if (state.pendingAmnesty) {
+    const responder = state.players.find((p) => p.id === state.pendingAmnesty!.responderId)
+    if (!responder || responder.isBot || responder.bankrupt) return null
+    return { type: 'REJECT_AMNESTY', playerId: responder.id }
+  }
+
+  if (state.phase === 'awaiting_auction' && state.auction) {
+    const bidder = state.players[state.auction.currentBidderIndex]
+    if (!bidder || bidder.isBot || bidder.bankrupt) return null
+    return { type: 'PASS_AUCTION', playerId: bidder.id }
+  }
+
+  const currentPlayer = state.players[state.currentPlayerIndex]
+  if (!currentPlayer || currentPlayer.isBot || currentPlayer.bankrupt) {
+    return null
+  }
+
+  if (state.phase === 'determining_order' || state.phase === 'awaiting_roll') {
+    return { type: 'ROLL_DICE', playerId: currentPlayer.id }
+  }
+
+  if (state.phase === 'awaiting_decision' && state.pendingPropertyTileId !== null) {
+    return {
+      type: 'SKIP_PROPERTY',
+      playerId: currentPlayer.id,
+      tileId: state.pendingPropertyTileId,
+    }
+  }
+
+  if (
+    state.phase === 'awaiting_investment_decision' &&
+    state.pendingInvestmentOffer?.playerId === currentPlayer.id
+  ) {
+    return { type: 'RESPOND_INVESTMENT_OFFER', playerId: currentPlayer.id, sharePercent: 0 }
+  }
+
+  if (
+    state.phase === 'awaiting_card_reveal' &&
+    state.pendingDrawnCard?.playerId === currentPlayer.id
+  ) {
+    return { type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id }
+  }
+
+  if (state.phase === 'awaiting_rent_decision' && state.pendingRent?.playerId === currentPlayer.id) {
+    return { type: 'PAY_NORMAL_RENT', playerId: currentPlayer.id }
+  }
+
+  if (state.phase === 'awaiting_free_parking') {
+    return { type: 'FREE_PARKING_TAKE_POT', playerId: currentPlayer.id }
+  }
+
+  if (
+    state.phase === 'awaiting_card_target' &&
+    state.pendingCardAction?.playerId === currentPlayer.id
+  ) {
+    return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+  }
+
+  if (state.phase === 'awaiting_debt_settlement' && state.pendingDebt?.playerId === currentPlayer.id) {
+    return resolveDebtLiquidationAction(state, currentPlayer.id)
+  }
+
+  if (state.phase === 'awaiting_end_turn') {
     return { type: 'END_TURN', playerId: currentPlayer.id }
   }
 

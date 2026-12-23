@@ -6,8 +6,10 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   createInitialGameState,
+  decideAfkTurnAction,
   decideBotAction,
   gameReducer,
+  getPendingHumanActorId,
   normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
@@ -45,6 +47,7 @@ const MAX_CHAT_HISTORY = 50
 const WAITING_RECONNECT_WINDOW_SEC = 120
 const PLAYING_RECONNECT_WINDOW_SEC = 600
 const BOT_TAKEOVER_DELAY_MS = 25000
+const AFK_TURN_TIMEOUT_MS = 30000
 
 function generateRoomCode(): string {
   let code = ''
@@ -83,6 +86,10 @@ export class MonopolyRoom extends Room {
   private actionSeq = 0
   private chatSeq = 0
   private botTimer: ReturnType<typeof setTimeout> | null = null
+  private afkTimer: ReturnType<typeof setTimeout> | null = null
+  private turnDeadlineAt: number | null = null
+  private afkTurnPlayerId: string | null = null
+  private afkTurnNumber = -1
   private seatResumeKeys = new Map<string, string>()
   private seatAuthorizedKeys = new Map<string, Set<string>>()
   private handoffTokens = new Map<string, { playerId: string; expiresAt: number }>()
@@ -344,6 +351,11 @@ export class MonopolyRoom extends Room {
       clearTimeout(this.botTimer)
       this.botTimer = null
     }
+    if (this.afkTimer) {
+      clearTimeout(this.afkTimer)
+      this.afkTimer = null
+    }
+    this.turnDeadlineAt = null
     for (const timer of this.botTakeoverTimers.values()) {
       clearTimeout(timer)
     }
@@ -571,8 +583,8 @@ export class MonopolyRoom extends Room {
       this.savedSeatBindings = this.buildCurrentSeatBindings()
       this.persistSession('autosave')
 
-      this.broadcastSnapshot()
       this.scheduleNextBotStep(700)
+      this.broadcastSnapshot()
     })
 
     this.onMessage<{ playerId: string }>('claim_saved_seat', (client, payload) => {
@@ -651,11 +663,9 @@ export class MonopolyRoom extends Room {
       })
       if (isPlayingReclaim) {
         this.persistSession('autosave')
-      }
-      this.broadcastSnapshot()
-      if (isPlayingReclaim) {
         this.scheduleNextBotStep(700)
       }
+      this.broadcastSnapshot()
     })
 
     this.onMessage<{ playerId: string }>('release_saved_seat', (client, payload) => {
@@ -768,8 +778,8 @@ export class MonopolyRoom extends Room {
         this.matchId = `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
       }
       this.persistSession('autosave')
-      this.broadcastSnapshot()
       this.scheduleNextBotStep(800)
+      this.broadcastSnapshot()
     })
 
     this.onMessage('pause_and_save', (client) => {
@@ -843,6 +853,9 @@ export class MonopolyRoom extends Room {
           this.lastRollClientAt.set(client.sessionId, now)
         }
 
+        // Reset active AFK auto-finish if real human submits an action
+        this.afkTurnPlayerId = null
+        this.afkTurnNumber = -1
         this.applyAuthoritativeAction(action, payload.rollPower)
       },
     )
@@ -963,6 +976,10 @@ export class MonopolyRoom extends Room {
     options?: { skipLog?: boolean; handoffMethod?: 'qr' | 'reclaim' },
   ) {
     this.clearBotTakeoverTimer(seat.playerId)
+    if (this.afkTurnPlayerId === seat.playerId) {
+      this.afkTurnPlayerId = null
+      this.afkTurnNumber = -1
+    }
     const prevSession = seat.sessionId
     if (prevSession && prevSession !== client.sessionId) {
       const staleClient = this.clients.find((c) => c.sessionId === prevSession)
@@ -1078,11 +1095,9 @@ export class MonopolyRoom extends Room {
       })
       if (this.status === 'playing') {
         this.persistSession('autosave')
-      }
-      this.broadcastSnapshot()
-      if (this.status === 'playing') {
         this.scheduleNextBotStep(700)
       }
+      this.broadcastSnapshot()
       return
     }
 
@@ -1102,11 +1117,9 @@ export class MonopolyRoom extends Room {
       })
       if (this.status === 'playing') {
         this.persistSession('autosave')
-      }
-      this.broadcastSnapshot()
-      if (this.status === 'playing') {
         this.scheduleNextBotStep(700)
       }
+      this.broadcastSnapshot()
       return
     }
 
@@ -1255,6 +1268,10 @@ export class MonopolyRoom extends Room {
             return
           }
           seat.isBot = true
+          if (this.afkTurnPlayerId === seat.playerId) {
+            this.afkTurnPlayerId = null
+            this.afkTurnNumber = -1
+          }
           if (seat.sessionId && this.hostSessionId === seat.sessionId) {
             this.reassignHostIfNeeded(seat.sessionId)
           }
@@ -1270,8 +1287,8 @@ export class MonopolyRoom extends Room {
               ].slice(0, 40),
             }
           }
-          this.broadcastSnapshot()
           this.scheduleNextBotStep(650)
+          this.broadcastSnapshot()
         }, BOT_TAKEOVER_DELAY_MS)
         this.botTakeoverTimers.set(seat.playerId, takeoverTimer)
       }
@@ -1305,10 +1322,10 @@ export class MonopolyRoom extends Room {
     if (this.pausedByHost) {
       client.send('session_paused', this.buildPausedPayload())
     }
-    this.broadcastSnapshot()
     if (this.status === 'playing' && !this.pausedByHost) {
       this.scheduleNextBotStep(700)
     }
+    this.broadcastSnapshot()
   }
 
   async onLeave(client: Client, code?: number) {
@@ -1380,6 +1397,10 @@ export class MonopolyRoom extends Room {
     }
     seat.sessionId = null
     seat.isBot = true
+    if (this.afkTurnPlayerId === seat.playerId) {
+      this.afkTurnPlayerId = null
+      this.afkTurnNumber = -1
+    }
     if (this.gameState) {
       this.gameState = {
         ...this.gameState,
@@ -1394,8 +1415,8 @@ export class MonopolyRoom extends Room {
     }
     this.persistSession('autosave')
     this.reassignHostIfNeeded(client.sessionId)
-    this.broadcastSnapshot()
     this.scheduleNextBotStep(750)
+    this.broadcastSnapshot()
   }
 
   onDispose() {
@@ -1408,7 +1429,11 @@ export class MonopolyRoom extends Room {
     }
   }
 
-  private applyAuthoritativeAction(action: GameAction, rollPower?: number) {
+  private applyAuthoritativeAction(
+    action: GameAction,
+    rollPower?: number,
+    options?: { isAfkAuto?: boolean },
+  ) {
     if (!this.gameState || this.pausedByHost) return
     const result = gameReducer(this.gameState, action)
     if (result.state === this.gameState && result.events.length === 0) return
@@ -1416,25 +1441,18 @@ export class MonopolyRoom extends Room {
     const wasComposing = this.tradeComposingPlayerId !== null
     this.gameState = result.state
     this.tradeComposingPlayerId = null
+    if (!options?.isAfkAuto) {
+      // Any genuine human action ends AFK state cleanly
+      this.afkTurnPlayerId = null
+      this.afkTurnNumber = -1
+    }
     this.persistSession('autosave')
 
     if (wasComposing) {
       this.broadcast('trade_composing', { playerId: null })
     }
 
-    const payload: RoomActionResultPayload = {
-      seq: ++this.actionSeq,
-      state: result.state,
-      events: result.events,
-      rollPower: action.type === 'ROLL_DICE' ? (rollPower ?? 0.45) : undefined,
-    }
-    this.broadcast('action_result', payload)
-
-    if (result.state.phase === 'game_over') {
-      this.recordAndBroadcastVictory(false)
-    }
-
-    // Give clients enough time for dice + hop animations before scheduling next Bot step
+    // Give clients enough time for dice + hop animations before scheduling next Bot/AFK step
     const moveSteps = result.events
       .filter((e) => e.type === 'TOKEN_MOVED')
       .reduce((acc, e) => acc + Math.abs(e.steps), 0)
@@ -1447,6 +1465,21 @@ export class MonopolyRoom extends Room {
     const waitMs =
       result.state.phase === 'awaiting_card_reveal' ? Math.max(baseWait, 2400) : baseWait
     this.scheduleNextBotStep(waitMs)
+
+    const payload: RoomActionResultPayload = {
+      seq: ++this.actionSeq,
+      state: result.state,
+      events: result.events,
+      rollPower: action.type === 'ROLL_DICE' ? (rollPower ?? 0.45) : undefined,
+      turnRemainingMs:
+        this.turnDeadlineAt !== null ? Math.max(0, this.turnDeadlineAt - Date.now()) : null,
+      afkTurnPlayerId: this.afkTurnPlayerId,
+    }
+    this.broadcast('action_result', payload)
+
+    if (result.state.phase === 'game_over') {
+      this.recordAndBroadcastVictory(false)
+    }
   }
 
   private recordAndBroadcastVictory(allowSoloDevTest: boolean) {
@@ -1508,28 +1541,94 @@ export class MonopolyRoom extends Room {
       clearTimeout(this.botTimer)
       this.botTimer = null
     }
+    if (this.afkTimer) {
+      clearTimeout(this.afkTimer)
+      this.afkTimer = null
+    }
+    this.turnDeadlineAt = null
+
     if (
       this.status !== 'playing' ||
       this.pausedByHost ||
       !this.gameState ||
       this.gameState.phase === 'game_over'
     ) {
+      this.afkTurnPlayerId = null
+      this.afkTurnNumber = -1
       return
     }
-    // Pause bot turns if no human client is currently connected so players don't come back to an ended match
+
+    const curTurnPlayer = this.gameState.players[this.gameState.currentPlayerIndex]
+    if (
+      this.afkTurnPlayerId &&
+      (this.gameState.turnNumber !== this.afkTurnNumber ||
+        (this.gameState.phase !== 'determining_order' &&
+          curTurnPlayer?.id !== this.afkTurnPlayerId))
+    ) {
+      this.afkTurnPlayerId = null
+      this.afkTurnNumber = -1
+    }
+
+    // Pause bot & AFK turns if no human client is currently connected so players don't come back to an ended match
     const anyHumanConnected = this.seats.some((s) => s.filled && !s.isBot && s.connected)
     if (!anyHumanConnected) return
 
     const nextBotAction = decideBotAction(this.gameState)
-    if (!nextBotAction) return
+    if (nextBotAction) {
+      this.botTimer = setTimeout(() => {
+        this.botTimer = null
+        if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+        const freshAction = decideBotAction(this.gameState)
+        if (!freshAction) return
+        this.applyAuthoritativeAction(freshAction, 0.5)
+      }, delayMs)
+      return
+    }
 
-    this.botTimer = setTimeout(() => {
-      this.botTimer = null
+    const pendingHumanId = getPendingHumanActorId(this.gameState)
+    if (!pendingHumanId) return
+
+    if (this.afkTurnPlayerId && this.afkTurnPlayerId === pendingHumanId) {
+      // Already in AFK auto-finish mode for this turn: finish doubles & skip purchases quickly
+      const stepDelay = Math.max(delayMs, 650)
+      this.afkTimer = setTimeout(() => {
+        this.afkTimer = null
+        if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+        if (decideBotAction(this.gameState)) return
+        const freshAction = decideAfkTurnAction(this.gameState)
+        if (!freshAction) return
+        this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
+      }, stepDelay)
+      return
+    }
+
+    // Fresh 30-second AFK countdown after current animations settle
+    const totalDelayMs = Math.max(0, delayMs) + AFK_TURN_TIMEOUT_MS
+    this.turnDeadlineAt = Date.now() + totalDelayMs
+    this.afkTimer = setTimeout(() => {
+      this.afkTimer = null
+      this.turnDeadlineAt = null
       if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
-      const freshAction = decideBotAction(this.gameState)
-      if (!freshAction) return
-      this.applyAuthoritativeAction(freshAction, 0.5)
-    }, delayMs)
+      if (decideBotAction(this.gameState)) return
+      const actorId = getPendingHumanActorId(this.gameState)
+      const freshAction = decideAfkTurnAction(this.gameState)
+      if (!actorId || !freshAction) return
+
+      const actorPlayer = this.gameState.players.find((p) => p.id === actorId)
+      const turnPlayerId = this.gameState.players[this.gameState.currentPlayerIndex]?.id
+      if (actorId === turnPlayerId && this.gameState.phase !== 'choosing_skills') {
+        this.afkTurnPlayerId = actorId
+        this.afkTurnNumber = this.gameState.turnNumber
+      }
+      this.gameState = {
+        ...this.gameState,
+        logs: [
+          `⏱️ ${actorPlayer?.name ?? 'Pemain'} AFK 30 detik — jalan otomatis tanpa membeli apa pun!`,
+          ...this.gameState.logs,
+        ].slice(0, 40),
+      }
+      this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
+    }, totalDelayMs)
   }
 
   private getPublicSeatBindings(): PublicSavedSeatBinding[] {
@@ -1568,6 +1667,9 @@ export class MonopolyRoom extends Room {
       })),
       tradeComposingPlayerId: this.tradeComposingPlayerId,
       victoryGacha: this.victoryGacha,
+      turnRemainingMs:
+        this.turnDeadlineAt !== null ? Math.max(0, this.turnDeadlineAt - Date.now()) : null,
+      afkTurnPlayerId: this.afkTurnPlayerId,
     }
   }
 
