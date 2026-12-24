@@ -3167,7 +3167,97 @@ function CapingTokenModel({
   )
 }
 
-// Sculpted Toy-style Western Cowboy riding an expressive Bullseye-inspired horse & cracking a bullwhip (pecut)
+const COWBOY_SMOKE_WISPS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+const WHIP_SEGS = 22
+const WHIP_RADIAL = 6
+const HAT_STITCH_ANGLES = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2)
+
+let cachedStetsonBrimGeo: THREE.BufferGeometry | null = null
+function getStetsonBrimGeometry(): THREE.BufferGeometry {
+  if (cachedStetsonBrimGeo) return cachedStetsonBrimGeo
+  const geo = new THREE.CylinderGeometry(0.088, 0.09, 0.008, 32, 1)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const ox = x * 0.96
+    const oz = z * 1.1
+    const nx = ox / 0.086
+    const nz = oz / 0.099
+    // Smooth classic Stetson brim: sides curl gently up, front & back dip slightly down
+    const curlY = 0.02 * nx * nx - 0.006 * nz * nz
+    pos.setXYZ(i, ox, y + curlY, oz)
+  }
+  geo.computeVertexNormals()
+  cachedStetsonBrimGeo = geo
+  return geo
+}
+
+let cachedSmokeTexture: THREE.CanvasTexture | null = null
+function getSmokeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  if (cachedSmokeTexture) return cachedSmokeTexture
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+
+  ctx.clearRect(0, 0, size, size)
+  // Soft layered off-center radial clouds for organic wispy cigarette smoke (no bubble/sphere edges)
+  const puffs = [
+    { x: 64, y: 64, r: 58, a: 0.42 },
+    { x: 50, y: 56, r: 38, a: 0.34 },
+    { x: 78, y: 70, r: 35, a: 0.3 },
+    { x: 60, y: 46, r: 30, a: 0.25 },
+    { x: 70, y: 52, r: 26, a: 0.2 },
+  ]
+  for (const p of puffs) {
+    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r)
+    grad.addColorStop(0, `rgba(245, 248, 255, ${p.a})`)
+    grad.addColorStop(0.4, `rgba(226, 232, 240, ${p.a * 0.52})`)
+    grad.addColorStop(0.75, `rgba(203, 213, 225, ${p.a * 0.14})`)
+    grad.addColorStop(1, 'rgba(203, 213, 225, 0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.needsUpdate = true
+  cachedSmokeTexture = tex
+  return tex
+}
+
+function createWhipBufferGeometry(): THREE.BufferGeometry {
+  const ringCount = WHIP_SEGS + 1
+  const positions = new Float32Array(ringCount * WHIP_RADIAL * 3)
+  const normals = new Float32Array(ringCount * WHIP_RADIAL * 3)
+  const indices: number[] = []
+
+  for (let i = 0; i < WHIP_SEGS; i++) {
+    const r0 = i * WHIP_RADIAL
+    const r1 = (i + 1) * WHIP_RADIAL
+    for (let j = 0; j < WHIP_RADIAL; j++) {
+      const jNext = (j + 1) % WHIP_RADIAL
+      const a = r0 + j
+      const b = r0 + jNext
+      const c = r1 + j
+      const d = r1 + jNext
+      indices.push(a, c, b, b, c, d)
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+  geo.setIndex(indices)
+  return geo
+}
+
+// Sculpted Toy Story Sheriff Woody riding Bullseye, smoking a cigarette with soft wispy smoke,
+// prancing (jingkrak-jingkrak) & smoothly extending a flexible bullwhip when moving
 function CowboyTokenModel({
   color,
   motionRef,
@@ -3191,17 +3281,43 @@ function CowboyTokenModel({
   const riderHeadRef = useRef<THREE.Group>(null)
   const hatRef = useRef<THREE.Group>(null)
   const whipArmRef = useRef<THREE.Group>(null)
-  const whipRootRef = useRef<THREE.Group>(null)
-  const whipMidRef = useRef<THREE.Group>(null)
-  const whipTipRef = useRef<THREE.Group>(null)
+  const whipCrackerRef = useRef<THREE.Mesh>(null)
+  const emberMatRef = useRef<THREE.MeshStandardMaterial>(null)
+  const smokeSpriteRefs = useRef<(THREE.Sprite | null)[]>([])
+  const smokeMatRefs = useRef<(THREE.SpriteMaterial | null)[]>([])
+
+  // Continuous integrated animation phases (prevents frequency-change phase jumps / glitching)
   const yawRef = useRef(0.35)
+  const whipPhaseRef = useRef(0)
+  const whipLenRef = useRef(0.24)
+  const whipActRef = useRef(0)
+  const wasMovingRef = useRef(false)
+  const launchStrikeRef = useRef(0)
+  const tailPhaseRef = useRef(0)
+  const smokePhaseRef = useRef(0)
+
+  const smokeTexture = useMemo(() => getSmokeTexture(), [])
+  const stetsonBrimGeo = useMemo(() => getStetsonBrimGeometry(), [])
+  const whipGeo = useMemo(() => createWhipBufferGeometry(), [])
+  const whipScratch = useMemo(
+    () => ({
+      pts: Array.from({ length: WHIP_SEGS + 1 }, () => new THREE.Vector3()),
+      tangent: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+      normal: new THREE.Vector3(),
+      binormal: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      yAxis: new THREE.Vector3(0, 1, 0),
+    }),
+    [],
+  )
 
   useFrame((state, delta) => {
     const body = bodyRef.current
     if (!body) return
 
     const m = motionRef?.current
-    const dt = Math.min(delta, 0.1)
+    const dt = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
     const seed = m?.slotSeed ?? 0
     const blend = m?.moveBlend ?? 0
@@ -3216,9 +3332,9 @@ function CowboyTokenModel({
       if (horseHeadRef.current) horseHeadRef.current.rotation.set(0.35, 0, 0)
       if (riderRef.current) riderRef.current.rotation.set(0.18, 0, 0)
       if (whipArmRef.current) whipArmRef.current.rotation.set(0.25, 0, -0.25)
-      if (whipRootRef.current) whipRootRef.current.rotation.set(0.3, 0, 0)
-      if (whipMidRef.current) whipMidRef.current.rotation.set(0.2, 0, 0)
-      if (whipTipRef.current) whipTipRef.current.rotation.set(0.1, 0, 0)
+      for (const sp of smokeSpriteRefs.current) {
+        if (sp) sp.visible = false
+      }
       return
     }
 
@@ -3229,131 +3345,233 @@ function CowboyTokenModel({
       yawRef.current = lerpAngle(yawRef.current, 0.35, 1 - Math.exp(-4 * dt))
     }
 
-    const gallopFreq = 13.5
+    // Energetic yet smooth Bullseye jingkrak-jingkrak (rearing & prancing) while moving
+    const gallopFreq = 11.5
     const gallopPhase = t * gallopFreq + seed
-    const gallopBounce = Math.abs(Math.sin(gallopPhase)) * 0.06 * blend
-    const gallopPitch = Math.cos(gallopPhase) * 0.19 * blend
+    const pranceWave = 0.5 - 0.5 * Math.cos(gallopPhase * 2) // smooth [0..1] bounce without sharp corners
+    const gallopBounce = (0.02 + pranceWave * 0.095) * blend
+    const gallopRearPitch = (-0.22 - pranceWave * 0.24) * blend
+    const gallopRoll = Math.sin(gallopPhase) * 0.055 * blend
 
-    // Playful Bullseye rear + cowboy whip crack during player's turn
-    const turnCycle = (t * 0.85 + seed) % 3.4
+    // Playful Bullseye rear during player's turn while idle
+    const turnCycle = (t * 0.85 + seed) % 3.6
     const yeehaw =
-      isTurn && !inJail && blend < 0.15 && turnCycle < 1.1
-        ? Math.sin((turnCycle / 1.1) * Math.PI)
+      isTurn && !inJail && blend < 0.15 && turnCycle < 1.15
+        ? Math.sin((turnCycle / 1.15) * Math.PI)
         : 0
 
-    const idleBob = Math.sin(t * (inJail ? 1.5 : 2.8) + seed) * (inJail ? 0.004 : 0.01)
-    const rearLift = yeehaw * 0.032
-    const rearPitch = -yeehaw * 0.25
+    const idleBob = Math.sin(t * (inJail ? 1.5 : 2.6) + seed) * (inJail ? 0.004 : 0.008)
+    const rearLift = yeehaw * 0.042
+    const rearPitch = -yeehaw * 0.3
 
     body.position.set(0, idleBob * (1 - blend) + gallopBounce + rearLift, 0)
     body.rotation.set(0, yawRef.current, 0)
 
     if (horseTiltRef.current) {
-      horseTiltRef.current.rotation.set(gallopPitch + rearPitch, 0, 0)
+      horseTiltRef.current.rotation.set(gallopRearPitch + rearPitch, 0, gallopRoll)
     }
 
-    // Articulated hip + knee joints for energetic Bullseye galloping silhouette
-    const flSwing = Math.sin(gallopPhase)
-    const frSwing = Math.sin(gallopPhase + 0.6)
-    const blSwing = Math.sin(gallopPhase + Math.PI + 0.25)
-    const brSwing = Math.sin(gallopPhase + Math.PI + 0.8)
+    // Articulated hip + knee joints: front legs kick high & prance smoothly (jingkrak-jingkrak)
+    const flKick = Math.sin(gallopPhase)
+    const frKick = Math.sin(gallopPhase + 0.85)
+    const blDrive = Math.sin(gallopPhase + Math.PI + 0.2)
+    const brDrive = Math.sin(gallopPhase + Math.PI + 0.8)
 
     if (flHipRef.current) {
       flHipRef.current.rotation.x =
-        flSwing * 0.72 * blend - yeehaw * 0.75 + Math.sin(t * 2.1 + seed) * 0.04 * (1 - blend)
+        (-0.72 - flKick * 0.48) * blend - yeehaw * 0.88 + Math.sin(t * 2.0 + seed) * 0.03 * (1 - blend)
     }
     if (frHipRef.current) {
       frHipRef.current.rotation.x =
-        frSwing * 0.72 * blend - yeehaw * 0.92 + Math.cos(t * 2.1 + seed) * 0.04 * (1 - blend)
+        (-0.72 - frKick * 0.48) * blend - yeehaw * 1.0 + Math.cos(t * 2.0 + seed) * 0.03 * (1 - blend)
     }
     if (blHipRef.current) {
-      blHipRef.current.rotation.x = blSwing * 0.68 * blend + yeehaw * 0.25
+      blHipRef.current.rotation.x = (0.15 + blDrive * 0.58) * blend + yeehaw * 0.28
     }
     if (brHipRef.current) {
-      brHipRef.current.rotation.x = brSwing * 0.68 * blend + yeehaw * 0.25
+      brHipRef.current.rotation.x = (0.15 + brDrive * 0.58) * blend + yeehaw * 0.28
     }
 
     if (flKneeRef.current) {
-      flKneeRef.current.rotation.x = Math.max(0, -flSwing) * 0.85 * blend + yeehaw * 0.95
+      flKneeRef.current.rotation.x = (0.68 + Math.max(0, flKick) * 0.58) * blend + yeehaw * 1.02
     }
     if (frKneeRef.current) {
-      frKneeRef.current.rotation.x = Math.max(0, -frSwing) * 0.85 * blend + yeehaw * 1.05
+      frKneeRef.current.rotation.x = (0.68 + Math.max(0, frKick) * 0.58) * blend + yeehaw * 1.12
     }
     if (blKneeRef.current) {
-      blKneeRef.current.rotation.x = -Math.max(0, -blSwing) * 0.65 * blend - yeehaw * 0.2
+      blKneeRef.current.rotation.x = -Math.max(0, -blDrive) * 0.62 * blend - yeehaw * 0.22
     }
     if (brKneeRef.current) {
-      brKneeRef.current.rotation.x = -Math.max(0, -brSwing) * 0.65 * blend - yeehaw * 0.2
+      brKneeRef.current.rotation.x = -Math.max(0, -brDrive) * 0.62 * blend - yeehaw * 0.22
     }
 
-    // Expressive Bullseye head bob & flared tail wag
+    // Expressive Bullseye head nod & smooth tail wag (integrated phase)
     if (horseHeadRef.current) {
       const headPitch = inJail
-        ? 0.26
-        : -Math.cos(gallopPhase) * 0.14 * blend + Math.sin(t * 2.3 + seed) * 0.06 * (1 - blend) - yeehaw * 0.12
-      const headYaw = Math.sin(t * 1.6 + seed) * (isTurn ? 0.18 : 0.08) * (1 - blend)
-      horseHeadRef.current.rotation.set(headPitch, headYaw, 0)
+        ? 0.22
+        : (0.12 - pranceWave * 0.2) * blend + Math.sin(t * 2.2 + seed) * 0.05 * (1 - blend) - yeehaw * 0.14
+      const headYaw = Math.sin(t * 1.5 + seed) * (isTurn ? 0.16 : 0.07) * (1 - blend)
+      horseHeadRef.current.rotation.set(headPitch, headYaw, Math.sin(gallopPhase) * 0.06 * blend)
     }
 
+    tailPhaseRef.current += dt * (3.0 + blend * 9.5 + yeehaw * 5.0)
     if (tailRef.current) {
-      const tailLift = 0.22 * blend + 0.14 * yeehaw
-      const tailSwing = Math.sin(t * (blend > 0.2 ? 13 : 3.2) + seed) * (0.18 + 0.18 * blend)
-      tailRef.current.rotation.set(tailLift, tailSwing * 0.6, tailSwing)
+      const tailLift = 0.3 * blend + 0.2 * yeehaw
+      const tailSwing = Math.sin(tailPhaseRef.current + seed) * (0.15 + 0.22 * blend)
+      tailRef.current.rotation.set(tailLift, tailSwing * 0.55, tailSwing)
     }
 
-    // Cowboy leans enthusiastically into gallop & waves whip arm
+    // Sheriff Woody bounces in the saddle & stays balanced as Bullseye rears
     if (riderRef.current) {
-      const riderBounceY = Math.abs(Math.sin(gallopPhase - 0.35)) * 0.016 * blend
+      const riderBounceY = pranceWave * 0.018 * blend
       const riderLeanX =
-        (inJail ? 0.14 : -0.02) + 0.16 * blend + Math.cos(gallopPhase) * 0.06 * blend + yeehaw * 0.08
-      riderRef.current.position.y = 0.335 + riderBounceY
-      riderRef.current.rotation.set(riderLeanX, 0, Math.sin(t * 2.0 + seed) * 0.035 * (1 - blend))
+        (inJail ? 0.12 : -0.02) + (0.2 + pranceWave * 0.14) * blend + yeehaw * 0.18
+      riderRef.current.position.y = 0.345 + riderBounceY
+      riderRef.current.rotation.set(
+        riderLeanX,
+        0,
+        Math.sin(t * 1.9 + seed) * 0.03 * (1 - blend) - gallopRoll * 0.6,
+      )
     }
 
     if (riderHeadRef.current) {
-      const lookYaw = inJail ? 0 : Math.sin(t * 1.5 + seed) * (isTurn ? 0.18 : 0.08) * (1 - blend)
-      const lookPitch = inJail ? 0.2 : -yeehaw * 0.1
+      const lookYaw = inJail ? 0 : Math.sin(t * 1.4 + seed) * (isTurn ? 0.16 : 0.07) * (1 - blend)
+      const lookPitch = inJail ? 0.18 : -0.05 * blend - yeehaw * 0.1
       riderHeadRef.current.rotation.set(lookPitch, lookYaw, 0)
     }
 
     if (hatRef.current) {
-      hatRef.current.rotation.set(-0.16 - yeehaw * 0.14, 0, yeehaw * 0.1)
+      hatRef.current.rotation.set(-0.18 - pranceWave * 0.08 * blend - yeehaw * 0.12, 0, yeehaw * 0.08)
     }
 
-    // Bullwhip (pecut) arm + multi-joint S-wave crack animation!
-    const whipEnergy = inJail ? 0 : Math.max(blend, yeehaw, isTurn ? 0.35 : 0.1)
-    const whipWave = t * (6.5 + blend * 7.5 + yeehaw * 8.0) + seed
+    // Trigger immediate whip-crack strike toward Bullseye right when Woody starts moving!
+    const isMovingNow = Boolean(m?.isMoving)
+    if (isMovingNow && !wasMovingRef.current) {
+      launchStrikeRef.current = 1
+      whipPhaseRef.current = 0.25 // align phase to immediate downward slash toward horse
+    }
+    wasMovingRef.current = isMovingNow
+    if (launchStrikeRef.current > 0) {
+      launchStrikeRef.current = Math.max(0, launchStrikeRef.current - dt * 2.2)
+    }
+
+    // Silky-smooth procedural bullwhip cracking TOWARD the horse (integrated phase, zero glitch!)
+    const targetAct = inJail ? 0 : Math.max(blend, yeehaw, launchStrikeRef.current)
+    whipActRef.current = THREE.MathUtils.lerp(whipActRef.current, targetAct, 1 - Math.exp(-9 * dt))
+    const act = whipActRef.current
+    const targetLen = THREE.MathUtils.lerp(0.24, 0.64, act)
+    whipLenRef.current = THREE.MathUtils.lerp(whipLenRef.current, targetLen, 1 - Math.exp(-8 * dt))
+    const len = whipLenRef.current
+
+    const whipSpeed = inJail ? 1.0 : 2.8 + act * 8.4 + (isTurn ? 1.0 : 0)
+    whipPhaseRef.current += dt * whipSpeed
+    const wp = whipPhaseRef.current + seed
+    const strikeWave = Math.sin(wp) // +1 = downward crack toward horse, -1 = raised wind-up
 
     if (whipArmRef.current) {
-      const raiseX = inJail
-        ? 0.28
-        : THREE.MathUtils.lerp(-1.15, -2.05, Math.max(blend, yeehaw)) + Math.sin(whipWave) * 0.26 * whipEnergy
-      const swingZ = inJail
-        ? -0.18
-        : -0.58 - 0.28 * Math.max(blend, yeehaw) + Math.cos(whipWave * 0.7) * 0.18 * whipEnergy
-      whipArmRef.current.rotation.set(raiseX, 0, swingZ)
+      // Wind-up back/up, then slash forward & inward toward Bullseye's right flank/rump
+      const strikeX = THREE.MathUtils.lerp(-1.85, -0.78, 0.5 + 0.5 * strikeWave)
+      const raiseX = inJail ? 0.24 : THREE.MathUtils.lerp(-0.68, strikeX, act)
+      const strikeZ = THREE.MathUtils.lerp(-0.52, -0.14, 0.5 + 0.5 * strikeWave)
+      const swingZ = inJail ? -0.16 : THREE.MathUtils.lerp(-0.28, strikeZ, act)
+      const strikeY = THREE.MathUtils.lerp(-0.1, 0.34, 0.5 + 0.5 * strikeWave) * act
+      whipArmRef.current.rotation.set(raiseX, strikeY, swingZ)
     }
 
-    if (whipRootRef.current) {
-      whipRootRef.current.rotation.set(
-        Math.sin(whipWave) * 0.38 * whipEnergy,
-        Math.cos(whipWave * 0.8) * 0.25 * whipEnergy,
-        Math.sin(whipWave - 0.4) * 0.32 * whipEnergy,
-      )
+    // Update continuous tapered whip tube vertices arcing DOWN & INWARD toward Bullseye's side/rump
+    const { pts, tangent, up, normal, binormal, quat, yAxis } = whipScratch
+    const posAttr = whipGeo.getAttribute('position') as THREE.BufferAttribute
+    const normAttr = whipGeo.getAttribute('normal') as THREE.BufferAttribute
+    const posArr = posAttr.array as Float32Array
+    const normArr = normAttr.array as Float32Array
+
+    const waveAmp = 0.01 + 0.075 * act
+    for (let i = 0; i <= WHIP_SEGS; i++) {
+      const u = i / WHIP_SEGS
+      const u2 = u * u
+      // Idle: hangs relaxed downward; Active: whips forward & curves inward (+X) toward Bullseye's flank!
+      const baseX = THREE.MathUtils.lerp(-len * 0.14 * u, len * (0.28 * u + 0.12 * u2), act)
+      const baseY = THREE.MathUtils.lerp(len * (0.28 * u - 0.85 * u2), len * (0.68 * u - 0.52 * u2), act)
+      const baseZ = THREE.MathUtils.lerp(len * 0.16 * u, len * (0.48 * u - 0.14 * u2), act)
+
+      const travel = wp - u * (2.5 + 2.8 * act)
+      const wx = Math.sin(travel) * waveAmp * 0.7 * u2
+      const wy = Math.cos(travel) * waveAmp * u2
+      const wz = Math.sin(travel * 0.5) * waveAmp * 0.35 * u2
+
+      pts[i].set(baseX + wx, 0.056 + baseY + wy, baseZ + wz)
     }
-    if (whipMidRef.current) {
-      whipMidRef.current.rotation.set(
-        Math.sin(whipWave - 1.0) * 0.52 * whipEnergy,
-        0,
-        Math.cos(whipWave - 0.8) * 0.42 * whipEnergy,
-      )
+
+    for (let i = 0; i <= WHIP_SEGS; i++) {
+      const u = i / WHIP_SEGS
+      const p = pts[i]
+      if (i < WHIP_SEGS) {
+        tangent.subVectors(pts[i + 1], p).normalize()
+      } else {
+        tangent.subVectors(p, pts[i - 1]).normalize()
+      }
+      if (Math.abs(tangent.y) > 0.92) {
+        up.set(1, 0, 0)
+      } else {
+        up.set(0, 1, 0)
+      }
+      normal.crossVectors(tangent, up).normalize()
+      binormal.crossVectors(tangent, normal).normalize()
+
+      const radius = THREE.MathUtils.lerp(0.0085, 0.0022, Math.pow(u, 0.85))
+      const baseIdx = i * WHIP_RADIAL * 3
+
+      for (let j = 0; j < WHIP_RADIAL; j++) {
+        const angle = (j / WHIP_RADIAL) * Math.PI * 2
+        const ca = Math.cos(angle)
+        const sa = Math.sin(angle)
+        const nx = normal.x * ca + binormal.x * sa
+        const ny = normal.y * ca + binormal.y * sa
+        const nz = normal.z * ca + binormal.z * sa
+        const idx = baseIdx + j * 3
+        normArr[idx] = nx
+        normArr[idx + 1] = ny
+        normArr[idx + 2] = nz
+        posArr[idx] = p.x + nx * radius
+        posArr[idx + 1] = p.y + ny * radius
+        posArr[idx + 2] = p.z + nz * radius
+      }
     }
-    if (whipTipRef.current) {
-      whipTipRef.current.rotation.set(
-        Math.sin(whipWave - 2.0) * 0.72 * whipEnergy,
-        0,
-        Math.cos(whipWave - 1.7) * 0.55 * whipEnergy,
-      )
+    posAttr.needsUpdate = true
+    normAttr.needsUpdate = true
+
+    if (whipCrackerRef.current) {
+      const tip = pts[WHIP_SEGS]
+      tangent.subVectors(tip, pts[WHIP_SEGS - 1]).normalize()
+      whipCrackerRef.current.position.copy(tip).addScaledVector(tangent, 0.012)
+      quat.setFromUnitVectors(yAxis, tangent)
+      whipCrackerRef.current.quaternion.copy(quat)
+    }
+
+    // Cigarette ember puff glow & soft wispy camera-facing smoke sprites (integrated phase, no bubble look!)
+    const puffPulse = 0.5 + 0.5 * Math.sin(t * 2.2 + seed)
+    if (emberMatRef.current) {
+      emberMatRef.current.emissiveIntensity = 0.8 + Math.pow(puffPulse, 3) * 1.4
+    }
+    smokePhaseRef.current += dt * (0.42 + blend * 0.32)
+    const spBase = smokePhaseRef.current + seed * 0.13
+    for (let i = 0; i < COWBOY_SMOKE_WISPS.length; i++) {
+      const sprite = smokeSpriteRefs.current[i]
+      const mat = smokeMatRefs.current[i]
+      if (!sprite || !mat) continue
+      sprite.visible = true
+      const phase = (spBase + i / COWBOY_SMOKE_WISPS.length) % 1
+      const riseY = phase * (0.24 + 0.03 * puffPulse)
+      const curlX = Math.sin(phase * 4.5 + t * 1.4 + i * 1.1) * (0.012 + phase * 0.028) + phase * 0.018
+      const trailZ = -phase * (0.02 + blend * 0.25) + Math.cos(phase * 3.8 + i) * 0.012
+      const wispSize = 0.024 + phase * 0.095
+      sprite.position.set(curlX, riseY, trailZ)
+      sprite.scale.set(wispSize, wispSize * 1.15, 1)
+      mat.rotation = phase * 1.6 + i * 0.7
+      // Smooth fade in right after ember tip, then wispy dissolve into air
+      const fadeIn = Math.min(1, phase * 5.5)
+      const fadeOut = Math.pow(1 - phase, 1.4)
+      mat.opacity = fadeIn * fadeOut * 0.52
     }
   })
 
@@ -3381,412 +3599,585 @@ function CowboyTokenModel({
 
       <group ref={bodyRef}>
         <group ref={horseTiltRef}>
-          {/* Bullseye plump golden-tan barrel torso */}
-          <mesh position={[0, 0.25, 0.005]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.076, 0.135, 10, 18]} />
-            <meshStandardMaterial color="#b5743c" roughness={0.55} metalness={0.04} />
+          {/* Bullseye plump warm chestnut-brown body (clean silhouette matching Toy Story Bullseye) */}
+          <mesh position={[0, 0.255, 0.005]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.075, 0.135, 12, 20]} />
+            <meshStandardMaterial color="#b0723b" roughness={0.62} metalness={0.02} />
           </mesh>
-          <mesh position={[0, 0.255, 0.068]} scale={[0.98, 1.04, 1]} castShadow>
-            <sphereGeometry args={[0.08, 16, 14]} />
-            <meshStandardMaterial color="#b5743c" roughness={0.55} />
+          <mesh position={[0, 0.262, 0.068]} scale={[0.98, 1.06, 1.02]} castShadow>
+            <sphereGeometry args={[0.079, 18, 16]} />
+            <meshStandardMaterial color="#b0723b" roughness={0.62} />
           </mesh>
-          <mesh position={[0, 0.252, -0.058]} scale={[0.98, 1.02, 1]} castShadow>
-            <sphereGeometry args={[0.078, 16, 14]} />
-            <meshStandardMaterial color="#b5743c" roughness={0.55} />
-          </mesh>
-
-          {/* Player-colored saddle blanket & curved Western leather saddle */}
-          <mesh position={[0, 0.296, -0.005]} scale={[1.05, 0.72, 1.06]} castShadow>
-            <cylinderGeometry args={[0.08, 0.084, 0.112, 18, 1, false, -Math.PI * 0.58, Math.PI * 1.16]} />
-            <meshStandardMaterial color={color} roughness={0.5} metalness={0.08} />
-          </mesh>
-          <mesh position={[0, 0.324, -0.006]} scale={[1.06, 0.65, 1.12]} castShadow>
-            <boxGeometry args={[0.128, 0.04, 0.105]} />
-            <meshStandardMaterial color="#7c3518" roughness={0.46} metalness={0.1} />
-          </mesh>
-          {/* Scalloped saddle flaps & horn */}
-          <mesh position={[0, 0.352, 0.046]} castShadow>
-            <cylinderGeometry args={[0.014, 0.011, 0.036, 10]} />
-            <meshStandardMaterial color="#6b2710" roughness={0.4} />
-          </mesh>
-          <mesh position={[0, 0.366, 0.046]}>
-            <sphereGeometry args={[0.017, 10, 10]} />
-            <meshStandardMaterial color="#d97706" roughness={0.28} metalness={0.55} />
-          </mesh>
-          <mesh position={[0, 0.348, -0.058]} rotation={[-0.28, 0, 0]} castShadow>
-            <boxGeometry args={[0.098, 0.034, 0.022]} />
-            <meshStandardMaterial color="#7c3518" roughness={0.48} />
+          <mesh position={[0, 0.256, -0.058]} scale={[0.98, 1.04, 1.02]} castShadow>
+            <sphereGeometry args={[0.078, 18, 16]} />
+            <meshStandardMaterial color="#b0723b" roughness={0.62} />
           </mesh>
 
-          {/* 4 Jointed Bullseye-style legs with pinched knees & chunky dark hooves */}
+          {/* Classic tan-leather saddle blanket tucked neatly under dark brown Western saddle */}
+          <mesh position={[0, 0.302, -0.006]} scale={[1.05, 0.72, 1.08]} castShadow>
+            <cylinderGeometry args={[0.08, 0.084, 0.114, 18, 1, false, -Math.PI * 0.56, Math.PI * 1.12]} />
+            <meshStandardMaterial color="#8f4a1e" roughness={0.54} metalness={0.05} />
+          </mesh>
+          {/* Sleek curved dark-brown leather Western saddle */}
+          <mesh position={[0, 0.312, -0.006]} scale={[1.06, 0.68, 1.02]} castShadow>
+            <cylinderGeometry args={[0.08, 0.083, 0.095, 18, 1, false, -Math.PI * 0.45, Math.PI * 0.9]} />
+            <meshStandardMaterial color="#6e3214" roughness={0.48} metalness={0.08} />
+          </mesh>
+          {/* Saddle pommel horn & cantle back */}
+          <mesh position={[0, 0.354, 0.045]} rotation={[0.15, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.013, 0.011, 0.036, 10]} />
+            <meshStandardMaterial color="#5c260d" roughness={0.44} />
+          </mesh>
+          <mesh position={[0, 0.37, 0.048]} scale={[1.1, 0.85, 1.1]}>
+            <sphereGeometry args={[0.015, 10, 10]} />
+            <meshStandardMaterial color="#6e3214" roughness={0.42} />
+          </mesh>
+          <mesh position={[0, 0.348, -0.056]} rotation={[-0.32, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.016, 0.065, 6, 10]} />
+            <meshStandardMaterial color="#6e3214" roughness={0.48} />
+          </mesh>
+
+          {/* 4 Iconic Bullseye toy legs: straight cylinder upper, pinched knee, bell-bottom lower & chunky dark hooves */}
           {[
-            { hip: flHipRef, knee: flKneeRef, pos: [0.05, 0.21, 0.076] as [number, number, number] },
-            { hip: frHipRef, knee: frKneeRef, pos: [-0.05, 0.21, 0.076] as [number, number, number] },
-            { hip: blHipRef, knee: blKneeRef, pos: [0.05, 0.21, -0.068] as [number, number, number] },
-            { hip: brHipRef, knee: brKneeRef, pos: [-0.05, 0.21, -0.068] as [number, number, number] },
+            { hip: flHipRef, knee: flKneeRef, pos: [0.048, 0.215, 0.075] as [number, number, number] },
+            { hip: frHipRef, knee: frKneeRef, pos: [-0.048, 0.215, 0.075] as [number, number, number] },
+            { hip: blHipRef, knee: blKneeRef, pos: [0.048, 0.215, -0.068] as [number, number, number] },
+            { hip: brHipRef, knee: brKneeRef, pos: [-0.048, 0.215, -0.068] as [number, number, number] },
           ].map((leg, idx) => (
             <group key={idx} ref={leg.hip} position={leg.pos}>
               {/* Upper leg */}
-              <mesh position={[0, -0.036, 0]} castShadow>
-                <capsuleGeometry args={[0.024, 0.042, 6, 12]} />
-                <meshStandardMaterial color="#b5743c" roughness={0.55} />
+              <mesh position={[0, -0.04, 0]} castShadow>
+                <capsuleGeometry args={[0.022, 0.048, 6, 12]} />
+                <meshStandardMaterial color="#b0723b" roughness={0.62} />
               </mesh>
               {/* Pinched toy knee joint */}
-              <group ref={leg.knee} position={[0, -0.074, 0]}>
+              <group ref={leg.knee} position={[0, -0.08, 0]}>
                 <mesh>
-                  <sphereGeometry args={[0.015, 8, 8]} />
-                  <meshStandardMaterial color="#9a5c28" roughness={0.6} />
+                  <sphereGeometry args={[0.013, 8, 8]} />
+                  <meshStandardMaterial color="#8f5827" roughness={0.65} />
                 </mesh>
-                {/* Lower flared leg */}
+                {/* Flared bell-bottom lower leg */}
                 <mesh position={[0, -0.036, 0]} castShadow>
-                  <cylinderGeometry args={[0.015, 0.023, 0.052, 10]} />
-                  <meshStandardMaterial color="#b5743c" roughness={0.55} />
+                  <cylinderGeometry args={[0.014, 0.025, 0.056, 12]} />
+                  <meshStandardMaterial color="#b0723b" roughness={0.62} />
                 </mesh>
-                {/* Cream ankle cuff + chunky dark-mahogany hoof */}
-                <mesh position={[0, -0.063, 0.004]}>
-                  <cylinderGeometry args={[0.022, 0.024, 0.014, 10]} />
-                  <meshStandardMaterial color="#e8b896" roughness={0.55} />
+                {/* Thin pale-tan ankle cuff */}
+                <mesh position={[0, -0.064, 0.002]}>
+                  <cylinderGeometry args={[0.021, 0.023, 0.011, 12]} />
+                  <meshStandardMaterial color="#e4c2a3" roughness={0.58} />
                 </mesh>
-                <mesh position={[0, -0.078, 0.006]} castShadow>
-                  <cylinderGeometry args={[0.022, 0.027, 0.024, 12]} />
-                  <meshStandardMaterial color="#4a1d12" roughness={0.38} metalness={0.14} />
+                {/* Chunky rounded dark-chocolate Bullseye dome hoof */}
+                <mesh position={[0, -0.082, 0.005]} castShadow>
+                  <cylinderGeometry args={[0.021, 0.03, 0.026, 14]} />
+                  <meshStandardMaterial color="#4a1f0e" roughness={0.35} metalness={0.08} />
                 </mesh>
               </group>
             </group>
           ))}
 
-          {/* Spiky feathered burgundy-brown Bullseye tail */}
-          <group ref={tailRef} position={[0, 0.275, -0.135]}>
-            <mesh position={[0, 0.012, -0.042]} rotation={[-1.25, 0, 0]} castShadow>
-              <coneGeometry args={[0.028, 0.11, 10]} />
-              <meshStandardMaterial color="#6b1d14" roughness={0.58} />
+          {/* Sleek dark-chocolate swept tufted Bullseye tail */}
+          <group ref={tailRef} position={[0, 0.28, -0.132]}>
+            <mesh position={[0, 0.024, -0.048]} rotation={[-1.08, 0, 0]} castShadow>
+              <coneGeometry args={[0.028, 0.125, 10]} />
+              <meshStandardMaterial color="#4a2214" roughness={0.55} />
             </mesh>
-            <mesh position={[0, 0.038, -0.036]} rotation={[-0.85, 0, 0]} castShadow>
-              <coneGeometry args={[0.022, 0.088, 10]} />
-              <meshStandardMaterial color="#6b1d14" roughness={0.58} />
+            <mesh position={[0, 0.046, -0.038]} rotation={[-0.75, 0, 0]} castShadow>
+              <coneGeometry args={[0.021, 0.095, 10]} />
+              <meshStandardMaterial color="#592918" roughness={0.55} />
             </mesh>
-            <mesh position={[0, -0.014, -0.038]} rotation={[-1.65, 0, 0]} castShadow>
-              <coneGeometry args={[0.02, 0.082, 10]} />
-              <meshStandardMaterial color="#58160f" roughness={0.6} />
+            <mesh position={[0, -0.005, -0.044]} rotation={[-1.48, 0, 0]} castShadow>
+              <coneGeometry args={[0.02, 0.092, 10]} />
+              <meshStandardMaterial color="#3d1b0f" roughness={0.58} />
             </mesh>
           </group>
 
-          {/* Arched neck + spiky mane + iconic big-eyed Bullseye head */}
-          <group ref={horseHeadRef} position={[0, 0.275, 0.098]}>
-            {/* Neck */}
-            <mesh position={[0, 0.068, 0.024]} rotation={[0.38, 0, 0]} castShadow>
-              <cylinderGeometry args={[0.042, 0.062, 0.145, 14]} />
-              <meshStandardMaterial color="#b5743c" roughness={0.55} />
+          {/* Tall graceful arched Bullseye neck + neat dark-brown mane + iconic big-eyed Bullseye head */}
+          <group ref={horseHeadRef} position={[0, 0.28, 0.096]}>
+            {/* Smooth tapering upright neck */}
+            <mesh position={[0, 0.078, 0.022]} rotation={[0.3, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.038, 0.058, 0.165, 16]} />
+              <meshStandardMaterial color="#b0723b" roughness={0.62} />
             </mesh>
-            {/* Spiky maroon mane fins along neck */}
+            {/* Neat curved dark-chocolate mane tufts down back of neck */}
             {[0, 1, 2].map((i) => (
               <mesh
                 key={i}
-                position={[0, 0.042 + i * 0.034, -0.024 + i * 0.012]}
-                rotation={[-0.95, 0, 0]}
+                position={[0, 0.048 + i * 0.038, -0.025 + i * 0.008]}
+                rotation={[-0.92, 0, 0]}
                 castShadow
               >
-                <coneGeometry args={[0.018, 0.05, 8]} />
-                <meshStandardMaterial color="#6b1d14" roughness={0.58} />
+                <coneGeometry args={[0.017, 0.052, 8]} />
+                <meshStandardMaterial color="#4a2214" roughness={0.56} />
               </mesh>
             ))}
 
-            {/* Bullseye cartoon head */}
-            <group position={[0, 0.155, 0.045]} rotation={[0.16, 0, 0]}>
-              {/* Forehead cranium */}
-              <mesh castShadow>
-                <sphereGeometry args={[0.058, 16, 14]} />
-                <meshStandardMaterial color="#b5743c" roughness={0.52} />
+            {/* Bullseye cartoon head (matching Toy Story reference!) */}
+            <group position={[0, 0.172, 0.042]} rotation={[0.12, 0, 0]}>
+              {/* Smooth rounded forehead cranium */}
+              <mesh scale={[0.96, 1.02, 1.0]} castShadow>
+                <sphereGeometry args={[0.055, 18, 16]} />
+                <meshStandardMaterial color="#b0723b" roughness={0.6} />
               </mesh>
 
-              {/* Fluffy maroon forelock tuft between ears */}
-              <mesh position={[0, 0.066, 0.004]} rotation={[0.25, 0, 0]} castShadow>
-                <coneGeometry args={[0.022, 0.052, 8]} />
-                <meshStandardMaterial color="#6b1d14" roughness={0.58} />
+              {/* Playful curved dark-brown forelock tufts between ears */}
+              <mesh position={[0, 0.064, 0.006]} rotation={[0.32, 0, 0]} castShadow>
+                <coneGeometry args={[0.018, 0.056, 8]} />
+                <meshStandardMaterial color="#4a2214" roughness={0.55} />
               </mesh>
-              <mesh position={[0.015, 0.058, -0.006]} rotation={[0.2, 0, -0.3]} castShadow>
-                <coneGeometry args={[0.016, 0.04, 8]} />
-                <meshStandardMaterial color="#6b1d14" roughness={0.58} />
+              <mesh position={[0.014, 0.058, -0.004]} rotation={[0.25, 0, -0.35]} castShadow>
+                <coneGeometry args={[0.014, 0.044, 8]} />
+                <meshStandardMaterial color="#592918" roughness={0.55} />
+              </mesh>
+              <mesh position={[-0.013, 0.056, -0.004]} rotation={[0.25, 0, 0.3]} castShadow>
+                <coneGeometry args={[0.013, 0.04, 8]} />
+                <meshStandardMaterial color="#3d1b0f" roughness={0.56} />
               </mesh>
 
-              {/* Rounded upright ears with pink insides */}
+              {/* Pointed upright Bullseye ears angled outward with soft tan-cream insides */}
               {[-1, 1].map((side) => (
-                <group key={side} position={[side * 0.034, 0.058, -0.01]} rotation={[0.12, side * 0.15, -side * 0.25]}>
-                  <mesh castShadow>
+                <group
+                  key={side}
+                  position={[side * 0.036, 0.056, -0.012]}
+                  rotation={[0.1, side * 0.18, -side * 0.36]}
+                >
+                  <mesh scale={[0.85, 1.25, 0.65]} castShadow>
                     <capsuleGeometry args={[0.014, 0.026, 6, 10]} />
-                    <meshStandardMaterial color="#b5743c" roughness={0.54} />
+                    <meshStandardMaterial color="#b0723b" roughness={0.6} />
                   </mesh>
-                  <mesh position={[0, 0.002, 0.009]} scale={[0.62, 0.72, 0.45]}>
+                  <mesh position={[0, 0.002, 0.007]} scale={[0.56, 0.9, 0.35]}>
                     <capsuleGeometry args={[0.012, 0.022, 6, 8]} />
-                    <meshStandardMaterial color="#e8a898" roughness={0.5} />
+                    <meshStandardMaterial color="#e4c2a3" roughness={0.54} />
                   </mesh>
                 </group>
               ))}
 
-              {/* BIG front-facing white cartoon eyeballs + dark pupils */}
+              {/* BIG clean glossy white oval Bullseye eyes close together + large round black pupils */}
               {[-1, 1].map((side) => (
-                <group key={side} position={[side * 0.023, 0.024, 0.048]}>
-                  <mesh scale={[0.92, 1.15, 0.85]}>
-                    <sphereGeometry args={[0.023, 14, 12]} />
-                    <meshStandardMaterial color="#ffffff" roughness={0.18} />
+                <group key={side} position={[side * 0.021, 0.026, 0.044]} rotation={[0, side * 0.12, 0]}>
+                  <mesh scale={[0.92, 1.22, 0.72]}>
+                    <sphereGeometry args={[0.025, 16, 14]} />
+                    <meshStandardMaterial color="#ffffff" roughness={0.14} />
                   </mesh>
-                  <mesh position={[0, -0.002, 0.017]}>
-                    <sphereGeometry args={[0.0115, 12, 10]} />
-                    <meshStandardMaterial color="#111827" roughness={0.1} metalness={0.2} />
+                  <mesh position={[-side * 0.002, -0.003, 0.015]}>
+                    <sphereGeometry args={[0.012, 12, 10]} />
+                    <meshStandardMaterial color="#111111" roughness={0.08} />
                   </mesh>
-                  <mesh position={[side * 0.004, 0.005, 0.026]}>
+                  <mesh position={[side * 0.004, 0.004, 0.025]}>
                     <sphereGeometry args={[0.0042, 6, 6]} />
-                    <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.5} />
+                    <meshBasicMaterial color="#ffffff" />
                   </mesh>
                 </group>
               ))}
 
-              {/* Snout bridge */}
-              <mesh position={[0, -0.022, 0.042]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <cylinderGeometry args={[0.042, 0.05, 0.068, 14]} />
-                <meshStandardMaterial color="#b5743c" roughness={0.54} />
+              {/* Smooth tapered snout bridge */}
+              <mesh position={[0, -0.018, 0.04]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                <cylinderGeometry args={[0.04, 0.048, 0.062, 16]} />
+                <meshStandardMaterial color="#b0723b" roughness={0.6} />
               </mesh>
 
-              {/* Soft pinkish-peach rounded muzzle */}
-              <mesh position={[0, -0.016, 0.088]} scale={[1.18, 0.92, 0.95]} castShadow>
-                <sphereGeometry args={[0.042, 16, 14]} />
-                <meshStandardMaterial color="#eaaea0" roughness={0.52} />
+              {/* Bullseye's iconic wide creamy-beige rounded muzzle */}
+              <mesh position={[0, -0.016, 0.082]} scale={[1.18, 0.92, 0.92]} castShadow>
+                <sphereGeometry args={[0.044, 18, 16]} />
+                <meshStandardMaterial color="#e4c2a3" roughness={0.54} />
               </mesh>
-              {/* Cute nostrils */}
-              <mesh position={[0.02, -0.006, 0.123]} rotation={[0.2, 0.25, 0]}>
-                <sphereGeometry args={[0.0075, 8, 8]} />
-                <meshStandardMaterial color="#8c423b" roughness={0.5} />
-              </mesh>
-              <mesh position={[-0.02, -0.006, 0.123]} rotation={[0.2, -0.25, 0]}>
-                <sphereGeometry args={[0.0075, 8, 8]} />
-                <meshStandardMaterial color="#8c423b" roughness={0.5} />
-              </mesh>
+              {/* Soft raised nostril bumps on top of muzzle */}
+              {[-1, 1].map((side) => (
+                <group key={`nostril-${side}`} position={[side * 0.021, 0.006, 0.112]}>
+                  <mesh scale={[1.1, 0.85, 0.9]}>
+                    <sphereGeometry args={[0.012, 10, 8]} />
+                    <meshStandardMaterial color="#e4c2a3" roughness={0.54} />
+                  </mesh>
+                  <mesh position={[0, -0.001, 0.009]}>
+                    <sphereGeometry args={[0.0055, 8, 8]} />
+                    <meshStandardMaterial color="#7d4c33" roughness={0.5} />
+                  </mesh>
+                </group>
+              ))}
 
-              {/* Big cheerful toothy smile */}
-              <mesh position={[0, -0.044, 0.084]} scale={[1.1, 0.65, 0.95]}>
-                <sphereGeometry args={[0.036, 14, 10]} />
-                <meshStandardMaterial color="#3b1514" roughness={0.4} />
+              {/* Clean closed friendly Bullseye mouth (subtle smile crease, no permanent protruding teeth) */}
+              <mesh position={[0, -0.044, 0.084]} rotation={[Math.PI * 0.58, 0, 0]} scale={[1.05, 0.85, 0.7]}>
+                <torusGeometry args={[0.031, 0.0032, 6, 16, Math.PI]} />
+                <meshStandardMaterial color="#7d4c33" roughness={0.58} />
               </mesh>
-              <mesh position={[0, -0.036, 0.095]} scale={[1.05, 0.48, 0.92]}>
-                <cylinderGeometry args={[0.03, 0.03, 0.018, 14]} />
-                <meshStandardMaterial color="#ffffff" roughness={0.22} />
-              </mesh>
-              <mesh position={[0, -0.056, 0.086]} scale={[1.02, 0.65, 0.9]}>
-                <sphereGeometry args={[0.028, 12, 10]} />
-                <meshStandardMaterial color="#eaaea0" roughness={0.52} />
+              <mesh position={[0, -0.048, 0.08]} scale={[1.05, 0.52, 0.86]}>
+                <sphereGeometry args={[0.032, 14, 10]} />
+                <meshStandardMaterial color="#e4c2a3" roughness={0.54} />
               </mesh>
             </group>
           </group>
 
-          {/* Woody-style Cowboy Rider holding a cracking bullwhip (pecut) */}
-          <group ref={riderRef} position={[0, 0.335, -0.006]}>
-            {/* Long blue jeans & brown boots tucked into golden stirrups */}
+          {/* Sheriff Woody (Toy Story) Rider smoking a cigarette & cracking a smooth extending bullwhip */}
+          <group ref={riderRef} position={[0, 0.345, -0.006]}>
+            {/* Long blue denim jeans & brown cowboy boots in golden stirrups */}
             {[1, -1].map((side) => (
-              <group key={side} position={[side * 0.068, -0.018, 0.016]} rotation={[0.22, 0, side * 0.28]}>
-                <mesh position={[0, -0.046, 0]} castShadow>
-                  <capsuleGeometry args={[0.021, 0.064, 6, 12]} />
-                  <meshStandardMaterial color="#2563eb" roughness={0.62} />
+              <group key={side} position={[side * 0.068, -0.018, 0.014]} rotation={[0.24, 0, side * 0.26]}>
+                <mesh position={[0, -0.048, 0]} castShadow>
+                  <capsuleGeometry args={[0.02, 0.068, 6, 12]} />
+                  <meshStandardMaterial color="#1d4ed8" roughness={0.58} />
                 </mesh>
-                <mesh position={[0, -0.102, 0.008]} castShadow>
-                  <cylinderGeometry args={[0.021, 0.019, 0.044, 10]} />
-                  <meshStandardMaterial color="#78350f" roughness={0.44} />
+                {/* Brown cowboy boot shaft & toe */}
+                <mesh position={[0, -0.104, 0.008]} castShadow>
+                  <cylinderGeometry args={[0.021, 0.018, 0.046, 10]} />
+                  <meshStandardMaterial color="#7c3614" roughness={0.44} />
                 </mesh>
-                <mesh position={[0, -0.122, 0.024]} castShadow>
-                  <capsuleGeometry args={[0.017, 0.026, 6, 10]} />
-                  <meshStandardMaterial color="#78350f" roughness={0.42} />
+                <mesh position={[0, -0.124, 0.024]} castShadow>
+                  <capsuleGeometry args={[0.016, 0.026, 6, 10]} />
+                  <meshStandardMaterial color="#7c3614" roughness={0.42} />
                 </mesh>
-                {/* Golden Western stirrup */}
-                <mesh position={[0, -0.124, 0.015]} rotation={[0, Math.PI / 2, 0]}>
+                {/* Golden heel spur */}
+                <mesh position={[0, -0.12, -0.014]}>
+                  <octahedronGeometry args={[0.0075, 0]} />
+                  <meshStandardMaterial color="#fbbf24" roughness={0.22} metalness={0.85} />
+                </mesh>
+                {/* Leather stirrup strap & golden Western stirrup */}
+                <mesh position={[0, -0.075, -0.016]}>
+                  <boxGeometry args={[0.008, 0.09, 0.004]} />
+                  <meshStandardMaterial color="#6e3214" roughness={0.5} />
+                </mesh>
+                <mesh position={[0, -0.126, 0.015]} rotation={[0, Math.PI / 2, 0]}>
                   <torusGeometry args={[0.022, 0.0048, 6, 14]} />
-                  <meshStandardMaterial color="#d97706" roughness={0.25} metalness={0.7} />
+                  <meshStandardMaterial color="#d4a024" roughness={0.24} metalness={0.78} />
                 </mesh>
               </group>
             ))}
 
-            {/* Yellow plaid shirt torso + cow-spot Western vest */}
-            <mesh position={[0, 0.065, 0]} castShadow>
-              <cylinderGeometry args={[0.048, 0.044, 0.126, 16]} />
-              <meshStandardMaterial color="#facc15" roughness={0.56} />
+            {/* Woody's golden-yellow plaid shirt torso with red plaid grid & white pearl buttons */}
+            <mesh position={[0, 0.068, 0]} castShadow>
+              <cylinderGeometry args={[0.045, 0.041, 0.132, 16]} />
+              <meshStandardMaterial color="#f4b81a" roughness={0.54} />
             </mesh>
-            {/* Cream cow-hide vest panels with dark cow patches */}
-            <mesh position={[0.027, 0.068, 0.016]} castShadow>
-              <boxGeometry args={[0.036, 0.098, 0.062]} />
-              <meshStandardMaterial color="#fef9c3" roughness={0.62} />
+            {/* Red plaid stripes on shirt front */}
+            <mesh position={[0, 0.072, 0.044]}>
+              <boxGeometry args={[0.008, 0.1, 0.005]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.52} />
             </mesh>
-            <mesh position={[-0.027, 0.068, 0.016]} castShadow>
-              <boxGeometry args={[0.036, 0.098, 0.062]} />
-              <meshStandardMaterial color="#fef9c3" roughness={0.62} />
+            <mesh position={[0, 0.09, 0.044]}>
+              <boxGeometry args={[0.052, 0.006, 0.005]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.52} />
             </mesh>
-            <mesh position={[0, 0.068, -0.015]} castShadow>
-              <boxGeometry args={[0.088, 0.098, 0.048]} />
-              <meshStandardMaterial color="#fef9c3" roughness={0.62} />
+            <mesh position={[0, 0.054, 0.044]}>
+              <boxGeometry args={[0.052, 0.006, 0.005]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.52} />
             </mesh>
-            {/* Cow spots on vest */}
-            <mesh position={[0.026, 0.084, 0.048]}>
-              <sphereGeometry args={[0.012, 8, 8]} />
-              <meshStandardMaterial color="#1c1917" roughness={0.65} />
-            </mesh>
-            <mesh position={[-0.025, 0.056, 0.048]}>
-              <sphereGeometry args={[0.013, 8, 8]} />
-              <meshStandardMaterial color="#1c1917" roughness={0.65} />
-            </mesh>
-            <mesh position={[-0.018, 0.088, -0.039]}>
-              <sphereGeometry args={[0.013, 8, 8]} />
-              <meshStandardMaterial color="#1c1917" roughness={0.65} />
-            </mesh>
-
-            {/* Belt + golden buckle */}
-            <mesh position={[0, 0.012, 0]}>
-              <cylinderGeometry args={[0.051, 0.051, 0.02, 16]} />
-              <meshStandardMaterial color="#451a03" roughness={0.4} />
-            </mesh>
-            <mesh position={[0, 0.012, 0.05]}>
-              <boxGeometry args={[0.034, 0.024, 0.01]} />
-              <meshStandardMaterial color="#fbbf24" roughness={0.22} metalness={0.85} />
-            </mesh>
-
-            {/* Player-colored neckerchief bandana */}
-            <mesh position={[0, 0.122, 0.006]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.044, 0.012, 8, 18]} />
-              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.45} />
-            </mesh>
-            <mesh position={[0, 0.102, 0.046]} rotation={[-0.25, 0, Math.PI]}>
-              <coneGeometry args={[0.028, 0.042, 4]} />
-              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.45} />
-            </mesh>
-
-            {/* Left arm holding reins / saddle horn */}
-            <group position={[0.06, 0.102, 0.006]} rotation={[-0.82, -0.22, 0.12]}>
-              <mesh position={[0, -0.044, 0]} castShadow>
-                <capsuleGeometry args={[0.016, 0.066, 6, 10]} />
-                <meshStandardMaterial color="#facc15" roughness={0.56} />
+            {/* White pearl snap buttons */}
+            {[0.088, 0.062, 0.038].map((by, idx) => (
+              <mesh key={`btn-${idx}`} position={[0, by, 0.047]}>
+                <sphereGeometry args={[0.0055, 8, 8]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.2} />
               </mesh>
-              <mesh position={[0, -0.088, 0]}>
-                <sphereGeometry args={[0.018, 10, 10]} />
-                <meshStandardMaterial color="#efc096" roughness={0.48} />
+            ))}
+
+            {/* Warm cream-ivory & black cow-print Western vest */}
+            <mesh position={[0.027, 0.07, 0.014]} castShadow>
+              <boxGeometry args={[0.034, 0.102, 0.058]} />
+              <meshStandardMaterial color="#f3ebd0" roughness={0.6} />
+            </mesh>
+            <mesh position={[-0.027, 0.07, 0.014]} castShadow>
+              <boxGeometry args={[0.034, 0.102, 0.058]} />
+              <meshStandardMaterial color="#f3ebd0" roughness={0.6} />
+            </mesh>
+            <mesh position={[0, 0.07, -0.015]} castShadow>
+              <boxGeometry args={[0.084, 0.102, 0.044]} />
+              <meshStandardMaterial color="#f3ebd0" roughness={0.6} />
+            </mesh>
+            {/* Clean flat black cow-hide spots on vest */}
+            {[
+              [0.027, 0.044, 0.044, 0.012],
+              [-0.027, 0.084, 0.044, 0.012],
+              [-0.023, 0.042, 0.044, 0.011],
+              [0.044, 0.072, 0.01, 0.011],
+              [-0.044, 0.056, 0.01, 0.011],
+              [-0.018, 0.088, -0.038, 0.013],
+              [0.02, 0.05, -0.038, 0.012],
+            ].map(([sx, sy, sz, sr], idx) => (
+              <mesh key={`spot-${idx}`} position={[sx, sy, sz]} scale={[1.1, 0.9, 0.2]}>
+                <sphereGeometry args={[sr, 8, 8]} />
+                <meshStandardMaterial color="#171717" roughness={0.65} />
+              </mesh>
+            ))}
+
+            {/* Shiny Gold 6-point Sheriff Star Badge on Woody's left chest */}
+            <group position={[0.027, 0.088, 0.045]}>
+              <mesh rotation={[Math.PI / 2, 0, Math.PI / 6]}>
+                <cylinderGeometry args={[0.014, 0.014, 0.004, 3]} />
+                <meshStandardMaterial
+                  color="#fbbf24"
+                  emissive="#f59e0b"
+                  emissiveIntensity={0.28}
+                  roughness={0.2}
+                  metalness={0.88}
+                />
+              </mesh>
+              <mesh rotation={[Math.PI / 2, 0, -Math.PI / 6]}>
+                <cylinderGeometry args={[0.014, 0.014, 0.004, 3]} />
+                <meshStandardMaterial
+                  color="#fde047"
+                  emissive="#f59e0b"
+                  emissiveIntensity={0.25}
+                  roughness={0.2}
+                  metalness={0.88}
+                />
               </mesh>
             </group>
 
-            {/* Right arm waving articulated bullwhip (pecut) */}
-            <group ref={whipArmRef} position={[-0.06, 0.104, 0.006]} rotation={[-1.25, 0, -0.6]}>
+            {/* Classic Toy Story Woody white pull-string ring on his back */}
+            <mesh position={[0, 0.078, -0.043]} rotation={[0.25, 0, 0]}>
+              <torusGeometry args={[0.014, 0.0036, 6, 14]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+            </mesh>
+
+            {/* Dark brown leather belt, large shiny gold oval buckle & right-hip holster */}
+            <mesh position={[0, 0.012, 0]}>
+              <cylinderGeometry args={[0.049, 0.049, 0.022, 16]} />
+              <meshStandardMaterial color="#5c260d" roughness={0.42} />
+            </mesh>
+            <mesh position={[0, 0.012, 0.049]} scale={[1.25, 0.9, 0.55]}>
+              <sphereGeometry args={[0.017, 12, 10]} />
+              <meshStandardMaterial color="#fbbf24" roughness={0.2} metalness={0.88} />
+            </mesh>
+            <mesh position={[-0.051, -0.014, 0.004]} rotation={[0.1, 0, -0.18]} castShadow>
+              <boxGeometry args={[0.017, 0.042, 0.024]} />
+              <meshStandardMaterial color="#6e3214" roughness={0.45} />
+            </mesh>
+
+            {/* Player-colored cowboy slayer / neckerchief bandana with back knot */}
+            <mesh position={[0, 0.126, 0.004]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.041, 0.012, 8, 18]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.18} roughness={0.44} />
+            </mesh>
+            <mesh position={[0, 0.106, 0.043]} rotation={[-0.25, 0, Math.PI]}>
+              <coneGeometry args={[0.028, 0.042, 4]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.18} roughness={0.44} />
+            </mesh>
+            <mesh position={[0, 0.122, -0.044]} rotation={[0.4, 0, 0]}>
+              <sphereGeometry args={[0.013, 8, 8]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.12} roughness={0.48} />
+            </mesh>
+
+            {/* Left arm resting forward toward saddle horn */}
+            <group position={[0.056, 0.104, 0.004]} rotation={[-0.86, -0.22, 0.12]}>
               <mesh position={[0, -0.044, 0]} castShadow>
-                <capsuleGeometry args={[0.016, 0.066, 6, 10]} />
-                <meshStandardMaterial color="#facc15" roughness={0.56} />
+                <capsuleGeometry args={[0.015, 0.068, 6, 10]} />
+                <meshStandardMaterial color="#f4b81a" roughness={0.54} />
               </mesh>
-              <mesh position={[0, -0.088, 0]}>
-                <sphereGeometry args={[0.018, 10, 10]} />
-                <meshStandardMaterial color="#efc096" roughness={0.48} />
+              {/* Red plaid sleeve band + white cuff */}
+              <mesh position={[0, -0.044, 0]}>
+                <cylinderGeometry args={[0.0158, 0.0158, 0.008, 10]} />
+                <meshStandardMaterial color="#dc2626" roughness={0.52} />
+              </mesh>
+              <mesh position={[0, -0.074, 0]}>
+                <cylinderGeometry args={[0.0165, 0.0165, 0.014, 10]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.45} />
+              </mesh>
+              <mesh position={[0, -0.09, 0]}>
+                <sphereGeometry args={[0.017, 10, 10]} />
+                <meshStandardMaterial color="#e8be90" roughness={0.46} />
+              </mesh>
+            </group>
+
+            {/* Right arm holding silky-smooth procedural extending bullwhip */}
+            <group ref={whipArmRef} position={[-0.056, 0.106, 0.004]} rotation={[-0.95, 0, -0.38]}>
+              <mesh position={[0, -0.044, 0]} castShadow>
+                <capsuleGeometry args={[0.015, 0.068, 6, 10]} />
+                <meshStandardMaterial color="#f4b81a" roughness={0.54} />
+              </mesh>
+              <mesh position={[0, -0.044, 0]}>
+                <cylinderGeometry args={[0.0158, 0.0158, 0.008, 10]} />
+                <meshStandardMaterial color="#dc2626" roughness={0.52} />
+              </mesh>
+              <mesh position={[0, -0.074, 0]}>
+                <cylinderGeometry args={[0.0165, 0.0165, 0.014, 10]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.45} />
+              </mesh>
+              <mesh position={[0, -0.09, 0]}>
+                <sphereGeometry args={[0.017, 10, 10]} />
+                <meshStandardMaterial color="#e8be90" roughness={0.46} />
               </mesh>
 
-              {/* Bullwhip handle + multi-segment S-wave lash + red cracker popper */}
-              <group position={[0, -0.095, 0.012]} rotation={[1.25, 0, 0.2]}>
-                {/* Wrapped leather whip handle */}
-                <mesh position={[0, 0.025, 0]} castShadow>
-                  <cylinderGeometry args={[0.011, 0.013, 0.072, 10]} />
+              {/* Bullwhip handle + continuous dynamic tubular leather lash + crimson cracker */}
+              <group position={[0, -0.094, 0.01]} rotation={[1.25, 0, 0.18]}>
+                <mesh position={[0, 0.022, 0]} castShadow>
+                  <cylinderGeometry args={[0.0095, 0.012, 0.068, 10]} />
                   <meshStandardMaterial color="#451a03" roughness={0.38} />
                 </mesh>
                 <mesh position={[0, -0.012, 0]}>
-                  <sphereGeometry args={[0.014, 8, 8]} />
-                  <meshStandardMaterial color="#d97706" roughness={0.28} metalness={0.7} />
+                  <sphereGeometry args={[0.0125, 8, 8]} />
+                  <meshStandardMaterial color="#d4a024" roughness={0.28} metalness={0.72} />
                 </mesh>
-
-                {/* Base whip thong arcing forward/up */}
-                <group ref={whipRootRef} position={[0, 0.06, 0]}>
-                  <mesh position={[0, 0.042, 0.018]} rotation={[0.42, 0, -0.22]} castShadow>
-                    <capsuleGeometry args={[0.0075, 0.072, 6, 10]} />
-                    <meshStandardMaterial color="#7c2d12" roughness={0.42} />
-                  </mesh>
-
-                  {/* Curved S-loop whip belly */}
-                  <group ref={whipMidRef} position={[0.018, 0.082, 0.046]}>
-                    <mesh position={[0.028, 0.032, 0.015]} rotation={[0.45, 0.3, -0.55]} castShadow>
-                      <torusGeometry args={[0.052, 0.006, 8, 20, Math.PI * 1.12]} />
-                      <meshStandardMaterial color="#92400e" roughness={0.4} />
-                    </mesh>
-
-                    {/* Whip fall & crimson snapping cracker */}
-                    <group ref={whipTipRef} position={[0.062, 0.065, 0.038]}>
-                      <mesh position={[0.024, 0.028, 0.012]} rotation={[0.2, 0, -0.65]} castShadow>
-                        <capsuleGeometry args={[0.0042, 0.062, 4, 8]} />
-                        <meshStandardMaterial color="#b45309" roughness={0.4} />
-                      </mesh>
-                      <mesh position={[0.052, 0.056, 0.018]} rotation={[0.1, 0, -0.8]}>
-                        <coneGeometry args={[0.009, 0.028, 8]} />
-                        <meshStandardMaterial
-                          color="#ef4444"
-                          emissive="#ef4444"
-                          emissiveIntensity={0.25}
-                          roughness={0.35}
-                        />
-                      </mesh>
-                    </group>
-                  </group>
-                </group>
+                {/* Continuous procedural bullwhip lash */}
+                <mesh geometry={whipGeo} castShadow>
+                  <meshStandardMaterial color="#7c2d12" roughness={0.44} />
+                </mesh>
+                {/* Crimson snapping cracker tip */}
+                <mesh ref={whipCrackerRef}>
+                  <coneGeometry args={[0.007, 0.028, 8]} />
+                  <meshStandardMaterial
+                    color="#ef4444"
+                    emissive="#ef4444"
+                    emissiveIntensity={0.28}
+                    roughness={0.35}
+                  />
+                </mesh>
               </group>
             </group>
 
-            {/* Woody-inspired expressive cartoon cowboy head & jaunty Stetson */}
-            <group ref={riderHeadRef} position={[0, 0.172, 0.004]}>
-              <mesh scale={[0.92, 1.12, 0.96]} castShadow>
-                <sphereGeometry args={[0.058, 16, 14]} />
-                <meshStandardMaterial color="#efc096" roughness={0.46} />
+            {/* Woody's neck */}
+            <mesh position={[0, 0.145, 0.002]}>
+              <cylinderGeometry args={[0.022, 0.025, 0.036, 12]} />
+              <meshStandardMaterial color="#e8be90" roughness={0.46} />
+            </mesh>
+
+            {/* Fierce badass Sheriff Woody head, smoking smirk + wispy smoke & proportional curved Stetson */}
+            <group ref={riderHeadRef} position={[0, 0.194, 0.004]}>
+              <mesh scale={[0.88, 1.14, 0.94]} castShadow>
+                <sphereGeometry args={[0.062, 18, 16]} />
+                <meshStandardMaterial color="#e8be90" roughness={0.46} />
               </mesh>
-              {/* Dark brown hair sides/back */}
-              <mesh position={[0, 0.016, -0.016]} scale={[0.98, 0.95, 0.96]}>
-                <sphereGeometry args={[0.056, 14, 12]} />
-                <meshStandardMaterial color="#3b2314" roughness={0.62} />
-              </mesh>
-              {/* Expressive cartoon eyes */}
+              {/* Small ears */}
               {[-1, 1].map((side) => (
-                <group key={side} position={[side * 0.02, 0.012, 0.048]}>
-                  <mesh scale={[0.92, 1.18, 0.72]}>
-                    <sphereGeometry args={[0.014, 10, 10]} />
-                    <meshStandardMaterial color="#ffffff" roughness={0.18} />
+                <mesh key={`ear-${side}`} position={[side * 0.052, 0.002, -0.004]} scale={[0.5, 0.95, 0.7]}>
+                  <sphereGeometry args={[0.015, 10, 8]} />
+                  <meshStandardMaterial color="#dfb080" roughness={0.48} />
+                </mesh>
+              ))}
+              {/* Sculpted Woody nose */}
+              <mesh position={[0, -0.003, 0.058]} scale={[0.72, 1.08, 1.05]}>
+                <sphereGeometry args={[0.011, 10, 8]} />
+                <meshStandardMaterial color="#dfb080" roughness={0.48} />
+              </mesh>
+              {/* Neat dark-brown hair sides/back */}
+              <mesh position={[0, 0.018, -0.016]} scale={[0.94, 0.98, 0.95]}>
+                <sphereGeometry args={[0.059, 14, 12]} />
+                <meshStandardMaterial color="#3e1f0e" roughness={0.58} />
+              </mesh>
+              {/* Fierce (sangar) half-lidded eyes + sharply furrowed V-eyebrows */}
+              {[-1, 1].map((side) => (
+                <group key={side} position={[side * 0.019, 0.012, 0.05]}>
+                  <mesh scale={[0.92, 1.12, 0.7]}>
+                    <sphereGeometry args={[0.013, 12, 10]} />
+                    <meshStandardMaterial color="#ffffff" roughness={0.14} />
                   </mesh>
-                  <mesh position={[0, 0, 0.0085]}>
-                    <sphereGeometry args={[0.007, 8, 8]} />
-                    <meshStandardMaterial color="#111827" roughness={0.12} />
+                  <mesh position={[0, -0.001, 0.0085]}>
+                    <sphereGeometry args={[0.0068, 8, 8]} />
+                    <meshStandardMaterial color="#2a1509" roughness={0.12} />
+                  </mesh>
+                  <mesh position={[side * 0.002, 0.002, 0.0135]}>
+                    <sphereGeometry args={[0.0022, 6, 6]} />
+                    <meshBasicMaterial color="#ffffff" />
+                  </mesh>
+                  {/* Squinted badass upper eyelid */}
+                  <mesh position={[0, 0.009, 0.0045]} rotation={[0, 0, side * 0.28]}>
+                    <boxGeometry args={[0.025, 0.009, 0.011]} />
+                    <meshStandardMaterial color="#e0b282" roughness={0.48} />
+                  </mesh>
+                  {/* Thick furrowed fierce V-eyebrow */}
+                  <mesh position={[0, 0.0165, 0.0075]} rotation={[0, 0, side * 0.34]}>
+                    <boxGeometry args={[0.025, 0.0062, 0.006]} />
+                    <meshStandardMaterial color="#2a1509" roughness={0.62} />
                   </mesh>
                 </group>
               ))}
-              {/* Cheerful grin */}
-              <mesh position={[0, -0.022, 0.05]} scale={[1.15, 0.55, 0.6]}>
-                <sphereGeometry args={[0.016, 10, 8]} />
-                <meshStandardMaterial color="#ffffff" roughness={0.25} />
+              {/* Cool closed smoking smirk gripping the cigarette (no goofy white teeth blob) */}
+              <mesh position={[-0.002, -0.025, 0.056]} rotation={[0, 0, 0.1]}>
+                <boxGeometry args={[0.024, 0.0042, 0.004]} />
+                <meshStandardMaterial color="#5c3322" roughness={0.55} />
+              </mesh>
+              {/* Subtle lower lip shadow */}
+              <mesh position={[-0.002, -0.031, 0.055]} scale={[1.1, 0.45, 0.5]}>
+                <sphereGeometry args={[0.009, 8, 6]} />
+                <meshStandardMaterial color="#d4a072" roughness={0.52} />
               </mesh>
 
-              {/* Wide-brim Stetson hat tilted jauntily */}
-              <group ref={hatRef} position={[0, 0.048, -0.006]} rotation={[-0.16, 0, 0]}>
-                <mesh scale={[1.05, 1, 1.14]} castShadow>
-                  <cylinderGeometry args={[0.114, 0.118, 0.012, 24]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.56} metalness={0.05} />
+              {/* Lit cigarette tucked cleanly at the corner of Woody's closed smirk */}
+              <group position={[0.014, -0.024, 0.053]} rotation={[0.14, 0.34, 0]}>
+                {/* Orange-tan filter butt */}
+                <mesh position={[0, 0, 0.01]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.004, 0.004, 0.02, 8]} />
+                  <meshStandardMaterial color="#d9822b" roughness={0.55} />
                 </mesh>
-                {/* Rolled side brims */}
-                <mesh position={[0.084, 0.015, 0]} rotation={[0, Math.PI / 2, 0.42]} castShadow>
-                  <torusGeometry args={[0.082, 0.012, 8, 18, Math.PI * 0.72]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.56} />
+                {/* Crisp white cigarette paper */}
+                <mesh position={[0, 0, 0.04]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                  <cylinderGeometry args={[0.0038, 0.0038, 0.04, 8]} />
+                  <meshStandardMaterial color="#f8fafc" roughness={0.5} />
                 </mesh>
-                <mesh position={[-0.084, 0.015, 0]} rotation={[0, -Math.PI / 2, -0.42]} castShadow>
-                  <torusGeometry args={[0.082, 0.012, 8, 18, Math.PI * 0.72]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.56} />
+                {/* Ash ring */}
+                <mesh position={[0, 0, 0.062]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.0036, 0.0038, 0.006, 8]} />
+                  <meshStandardMaterial color="#94a3b8" roughness={0.75} />
                 </mesh>
-                {/* Pinched Stetson crown */}
-                <mesh position={[0, 0.042, 0]} scale={[0.88, 1, 1.06]} castShadow>
-                  <cylinderGeometry args={[0.046, 0.056, 0.07, 18]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.54} />
+                {/* Glowing red-orange ember tip */}
+                <mesh position={[0, 0, 0.066]}>
+                  <sphereGeometry args={[0.004, 8, 8]} />
+                  <meshStandardMaterial
+                    ref={emberMatRef}
+                    color="#ff4500"
+                    emissive="#ff5500"
+                    emissiveIntensity={1.2}
+                    roughness={0.3}
+                  />
                 </mesh>
-                <mesh position={[0.02, 0.076, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                  <capsuleGeometry args={[0.015, 0.042, 6, 10]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.54} />
+              </group>
+
+              {/* Soft wispy camera-facing cigarette smoke sprites emerging directly from ember tip */}
+              <group position={[0.036, -0.033, 0.115]}>
+                {COWBOY_SMOKE_WISPS.map((idx) => (
+                  <sprite
+                    key={`smoke-${idx}`}
+                    ref={(el) => {
+                      smokeSpriteRefs.current[idx] = el
+                    }}
+                  >
+                    <spriteMaterial
+                      ref={(el) => {
+                        smokeMatRefs.current[idx] = el
+                      }}
+                      map={smokeTexture ?? undefined}
+                      color="#eef2f6"
+                      transparent
+                      opacity={0.4}
+                      depthWrite={false}
+                    />
+                  </sprite>
+                ))}
+              </group>
+
+              {/* Proportionally sized Woody Stetson hat with genuine curved brim (no floating horns!) */}
+              <group ref={hatRef} position={[0, 0.052, -0.004]} rotation={[-0.14, 0, 0]}>
+                {/* Smooth curved cowboy Stetson brim */}
+                <mesh geometry={stetsonBrimGeo} castShadow>
+                  <meshStandardMaterial color="#9c4e1c" roughness={0.54} metalness={0.04} />
                 </mesh>
-                <mesh position={[-0.02, 0.076, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                  <capsuleGeometry args={[0.015, 0.042, 6, 10]} />
-                  <meshStandardMaterial color="#8c4a1d" roughness={0.54} />
+                {/* Whip-stitch dashes sitting flush along the curved brim edge */}
+                {HAT_STITCH_ANGLES.map((ang, sIdx) => {
+                  const sx = Math.cos(ang) * 0.083
+                  const sz = Math.sin(ang) * 0.095
+                  const nx = sx / 0.086
+                  const nz = sz / 0.099
+                  const sy = 0.0045 + 0.02 * nx * nx - 0.006 * nz * nz
+                  return (
+                    <mesh key={`stitch-${sIdx}`} position={[sx, sy, sz]} rotation={[0, -ang, 0]}>
+                      <boxGeometry args={[0.009, 0.0038, 0.004]} />
+                      <meshStandardMaterial color="#5c260d" roughness={0.55} />
+                    </mesh>
+                  )
+                })}
+                {/* Snug pinched Stetson crown */}
+                <mesh position={[0, 0.031, 0]} scale={[0.9, 1, 1.06]} castShadow>
+                  <cylinderGeometry args={[0.042, 0.052, 0.054, 18]} />
+                  <meshStandardMaterial color="#9c4e1c" roughness={0.52} />
                 </mesh>
-                {/* Player-colored Stetson band */}
-                <mesh position={[0, 0.014, 0]} scale={[0.9, 1, 1.08]}>
-                  <cylinderGeometry args={[0.056, 0.058, 0.014, 18]} />
-                  <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.35} />
+                <mesh position={[0.017, 0.057, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <capsuleGeometry args={[0.013, 0.036, 6, 10]} />
+                  <meshStandardMaterial color="#9c4e1c" roughness={0.52} />
+                </mesh>
+                <mesh position={[-0.017, 0.057, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <capsuleGeometry args={[0.013, 0.036, 6, 10]} />
+                  <meshStandardMaterial color="#9c4e1c" roughness={0.52} />
+                </mesh>
+                {/* Classic dark leather hatband */}
+                <mesh position={[0, 0.011, 0]} scale={[0.91, 1, 1.08]}>
+                  <cylinderGeometry args={[0.0515, 0.0535, 0.013, 18]} />
+                  <meshStandardMaterial color="#451a03" roughness={0.42} />
                 </mesh>
               </group>
             </group>
