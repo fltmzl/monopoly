@@ -99,5 +99,23 @@ export function TokenIcon({
           <path d="M9.5 18l-2 2.5M14.5 18l2 2.5" />
         </svg>
       )
+    case 'cowboy':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          <path d="M7.5 11L8.8 5.2Q12 6.6 15.2 5.2L16.5 11" />
+          <path d="M7.8 9.2h8.4" />
+          <path d="M3 9.6Q5.5 12.6 12 12.6Q18.5 12.6 21 9.6" />
+          <path d="M8 12.3v1.6a4 4 0 0 0 8 0v-1.6" />
+          <path d="M7.5 16.5L12 21l4.5-4.5z" />
+        </svg>
+      )
   }
 }

@@ -1023,6 +1023,15 @@ function drawTokenIconVector(
         'M9.5 18l-2 2.5M14.5 18l2 2.5',
       ])
       break
+    case 'cowboy':
+      strokeSvgPaths(ctx, [
+        'M7.5 11L8.8 5.2Q12 6.6 15.2 5.2L16.5 11',
+        'M7.8 9.2h8.4',
+        'M3 9.6Q5.5 12.6 12 12.6Q18.5 12.6 21 9.6',
+        'M8 12.3v1.6a4 4 0 0 0 8 0v-1.6',
+        'M7.5 16.5L12 21l4.5-4.5z',
+      ])
+      break
   }
 
   ctx.restore()
