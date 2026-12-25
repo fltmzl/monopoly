@@ -6013,10 +6013,23 @@ function MonkeyTokenModel({
                   <meshStandardMaterial color="#c89b6e" roughness={0.56} />
                 </mesh>
                 {side === -1 && (
-                  <mesh position={[-0.008, 0.014, 0.012]} rotation={[0, 0, 0.55]}>
-                    <boxGeometry args={[0.016, 0.005, 0.012]} />
-                    <meshStandardMaterial color="#991b1b" roughness={0.5} />
-                  </mesh>
+                  <>
+                    <mesh position={[-0.008, 0.014, 0.012]} rotation={[0, 0, 0.55]}>
+                      <boxGeometry args={[0.016, 0.005, 0.012]} />
+                      <meshStandardMaterial color="#991b1b" roughness={0.5} />
+                    </mesh>
+                    {/* Single gleaming golden warrior hoop earring */}
+                    <mesh position={[-0.006, -0.03, 0.006]} rotation={[0, Math.PI / 2, 0]} castShadow>
+                      <torusGeometry args={[0.011, 0.0028, 8, 18]} />
+                      <meshStandardMaterial
+                        color="#facc15"
+                        emissive="#f59e0b"
+                        emissiveIntensity={0.32}
+                        metalness={0.88}
+                        roughness={0.14}
+                      />
+                    </mesh>
+                  </>
                 )}
               </group>
             ))}
