@@ -980,7 +980,35 @@ export function ActionDeck() {
                     (o === currentPlayer.id || isTeammate(game, currentPlayer.id, o)) &&
                     canFreeUpgradeTile(game, currentPlayer.id, Number(tidStr), true),
                 )
-              : true),
+              : activeSkillDef.id === 'body_swap'
+                ? !currentPlayer.inJail &&
+                  game.players.some(
+                    (p) =>
+                      !p.bankrupt &&
+                      !p.inJail &&
+                      p.id !== currentPlayer.id &&
+                      !isTeammate(game, currentPlayer.id, p.id),
+                  )
+                : activeSkillDef.id === 'rent_hijack'
+                  ? Object.entries(game.owners).some(([tidStr, o]) => {
+                      const owner = game.players.find((p) => p.id === o)
+                      return Boolean(
+                        owner &&
+                          !owner.bankrupt &&
+                          o !== currentPlayer.id &&
+                          !isTeammate(game, currentPlayer.id, o) &&
+                          !game.mortgaged[Number(tidStr)],
+                      )
+                    })
+                  : activeSkillDef.id === 'curse_roll'
+                    ? game.players.some(
+                        (p) =>
+                          !p.bankrupt &&
+                          p.id !== currentPlayer.id &&
+                          !isTeammate(game, currentPlayer.id, p.id) &&
+                          !p.cursedLowRoll,
+                      )
+                    : true),
   )
 
   const actionControls =
@@ -1081,6 +1109,16 @@ export function ActionDeck() {
             {currentPlayer.queuedRollParity
               ? `Dadu: ${currentPlayer.queuedRollParity === 'odd' ? 'Ganjil' : 'Genap'}`
               : `Dadu Presisi: ${currentPlayer.queuedRollTotal}`}
+          </GameBadge>
+        )}
+        {currentPlayer.scapegoatBillActive && (
+          <GameBadge tone="amber" className="px-2.5 py-1 text-xs">
+            💸 Lempar Tagihan 50% Aktif
+          </GameBadge>
+        )}
+        {currentPlayer.cursedLowRoll && (
+          <GameBadge tone="rose" className="px-2.5 py-1 text-xs">
+            🎲 Dadu Terkutuk (2–5)
           </GameBadge>
         )}
         {currentPlayer.rentImmunity && (

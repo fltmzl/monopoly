@@ -75,6 +75,38 @@ export const PASSIVE_SKILLS: readonly PassiveSkillDef[] = [
     shortLabel: 'Perisai + $200 Awal',
     description: 'Memulai pertandingan dengan +$200 ekstra & 1 Perisai Anti-Takeover.',
   },
+  {
+    id: 'toll_collector',
+    name: 'Pungli Jalanan',
+    emoji: '🚧',
+    shortLabel: '+$15 Lewat Properti',
+    description:
+      'Setiap kali lawan melewati propertimu tanpa berhenti di sana, kamu tetap memungut uang tol +$15 per properti.',
+  },
+  {
+    id: 'rent_skimmer',
+    name: 'Parasit Sewa',
+    emoji: '🕵️',
+    shortLabel: 'Sedot 10% Sewa Orang',
+    description:
+      'Setiap kali pemain lain membayar sewa ke pemilik properti mana pun (bukan kamu), kamu ikut menyedot komisi gelap 10% ($15–$60).',
+  },
+  {
+    id: 'hush_money',
+    name: 'Uang Tutup Mulut',
+    emoji: '⚖️',
+    shortLabel: '+$100 Lawan Dipenjara',
+    description:
+      'Setiap kali ada lawan masuk Penjara (dari dadu, kartu, jebakan, atau petak Penjara), kamu langsung mendapat +$100.',
+  },
+  {
+    id: 'loan_shark',
+    name: 'Lintah Hipotek',
+    emoji: '🏚️',
+    shortLabel: '+$50 Gadai & +10% Tebus',
+    description:
+      'Setiap kali lawan menggadaikan properti, kamu langsung dapat komisi +$50; biaya tebus gadai mereka juga +10% masuk ke kasmu.',
+  },
 ] as const
 
 export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
@@ -151,6 +183,56 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
     needsTargetModal: true,
     shortLabel: '+1 Bangunan Gratis (Set)',
     description: 'Bangun +1 Rumah/Hotel gratis pada komplek warna lengkapmu (sesuai aturan bangun merata).',
+  },
+  {
+    id: 'body_swap',
+    name: 'Tukar Posisi',
+    emoji: '🔄',
+    cooldown: 6,
+    needsTargetModal: true,
+    shortLabel: 'Tukar Posisi Lawan',
+    description:
+      'Tukar posisi bidakmu di papan secara instan dengan 1 lawan (yang tidak di Penjara) tanpa memicu efek petak.',
+  },
+  {
+    id: 'rent_hijack',
+    name: 'Bajak Sewa',
+    emoji: '🏴‍☠️',
+    cooldown: 5,
+    needsTargetModal: true,
+    shortLabel: 'Bajak 1 Properti (1 Putaran)',
+    description:
+      'Pilih 1 properti milik lawan selama 1 putaran: siapa pun yang mendarat di sana, uang sewanya masuk ke kantongmu!',
+  },
+  {
+    id: 'scapegoat_bill',
+    name: 'Lempar Tagihan',
+    emoji: '💸',
+    cooldown: 5,
+    needsTargetModal: false,
+    shortLabel: '50% Tagihan ke Terkaya',
+    description:
+      'Aktifkan sebelum jalan: jika giliran ini kamu terkena sewa properti atau pajak, 50% tagihan otomatis dibayar pemain terkaya!',
+  },
+  {
+    id: 'curse_roll',
+    name: 'Dadu Terkutuk',
+    emoji: '🎲',
+    cooldown: 5,
+    needsTargetModal: true,
+    shortLabel: 'Kutuk Dadu Lawan (2–5)',
+    description:
+      'Kutuk 1 lawan: lemparan dadu berikutnya dipaksa kecil (total 2–5) dan tidak bisa keluar kembar!',
+  },
+  {
+    id: 'police_trap',
+    name: 'Razia Polisi',
+    emoji: '🚓',
+    cooldown: 6,
+    needsTargetModal: true,
+    shortLabel: 'Pasang Razia Penjara',
+    description:
+      'Pasang 1 jebakan Razia Polisi tersembunyi di petak pilihan (maks 1 aktif). Lawan yang mendarat di sana langsung masuk Penjara!',
   },
 ] as const
 

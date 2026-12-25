@@ -1851,9 +1851,9 @@ describe('Monopoly Fase 1 Engine', () => {
     }
   })
 
-  it('drafts 8 passive + 8 active skills simultaneously before turn-order roll and supports Bot AI', () => {
-    expect(PASSIVE_SKILLS).toHaveLength(8)
-    expect(ACTIVE_SKILLS).toHaveLength(8)
+  it('drafts 12 passive + 13 active skills simultaneously before turn-order roll and supports Bot AI', () => {
+    expect(PASSIVE_SKILLS).toHaveLength(12)
+    expect(ACTIVE_SKILLS).toHaveLength(13)
 
     const initial = createInitialGameState(PLAYERS, {
       config: { rollForOrder: true, skillsEnabled: true, firstRoundSafe: true },
@@ -3432,6 +3432,129 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(teamWin.state.phase).toBe('game_over')
     expect(teamWin.state.winnerTeamId).toBe('team_1')
     expect(teamWin.events.some((e) => e.type === 'GAME_WON' && e.winnerTeamId === 'team_1')).toBe(true)
+  })
+
+  it('executes new sneaky passive & active skills (toll_collector, rent_skimmer, hush_money, loan_shark, body_swap, rent_hijack, scapegoat_bill, curse_roll, police_trap)', () => {
+    const threePlayers = [
+      { id: 'p1', name: 'Alice', isBot: false, color: '#ef4444', token: 'crown' as const },
+      { id: 'p2', name: 'Bob', isBot: false, color: '#3b82f6', token: 'car' as const },
+      { id: 'p3', name: 'Cara', isBot: false, color: '#10b981', token: 'cat' as const },
+    ]
+    const base = createInitialGameState(threePlayers, {
+      config: { ...CLASSIC_CONFIG, skillsEnabled: true, skillDraftMode: 'random', firstRoundSafe: false },
+    })
+
+    // 1) Passive: toll_collector ($15 when opponent passes over owned tile) + hush_money (+$100 on opponent jailed)
+    let state: GameState = {
+      ...base,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll',
+      owners: { 1: 'p2' },
+      players: base.players.map((p) => {
+        if (p.id === 'p1') return { ...p, position: 0, laps: 1, cash: 500, passiveSkill: 'hush_money', activeSkill: 'body_swap', activeSkillCooldown: 0 }
+        if (p.id === 'p2') return { ...p, position: 8, laps: 1, cash: 500, passiveSkill: 'toll_collector', activeSkill: 'curse_roll', activeSkillCooldown: 0 }
+        return { ...p, position: 5, laps: 1, cash: 1000, passiveSkill: 'rent_skimmer', activeSkill: 'rent_hijack', activeSkillCooldown: 0 }
+      }),
+    }
+
+    // p1 rolls 3 (0 -> 3), passing p2's tile #1 -> p2 collects $15 toll_collector
+    const rollToll = gameReducer(state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
+    expect(rollToll.state.players[0].cash).toBe(485)
+    expect(rollToll.state.players[1].cash).toBe(515)
+
+    // 2) Passive: hush_money (+$100 when opponent lands on Go To Jail #30)
+    const jailSetup: GameState = {
+      ...state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      players: state.players.map((p) => (p.id === 'p2' ? { ...p, position: 27 } : p)),
+    }
+    const jailed = gameReducer(jailSetup, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] })
+    expect(jailed.state.players[1].inJail).toBe(true)
+    expect(jailed.state.players[0].cash).toBe(600) // p1 got +$100 hush_money
+
+    // 3) Passive: loan_shark (+$50 on opponent mortgage & +10% fee on opponent unmortgage)
+    const sharkSetup: GameState = {
+      ...state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll',
+      owners: { 1: 'p1' },
+      players: state.players.map((p) => {
+        if (p.id === 'p1') return { ...p, cash: 500 }
+        if (p.id === 'p2') return { ...p, cash: 500, passiveSkill: 'loan_shark' }
+        return p
+      }),
+    }
+    const mort = gameReducer(sharkSetup, { type: 'MORTGAGE_PROPERTY', playerId: 'p1', tileId: 1 })
+    expect(mort.state.players[1].cash).toBe(550) // +$50 loan_shark commission
+    const unmort = gameReducer(mort.state, { type: 'UNMORTGAGE_PROPERTY', playerId: 'p1', tileId: 1 })
+    expect(unmort.state.players[1].cash).toBeGreaterThan(550) // +10% unmortgage shark fee
+
+    // 4) Active: body_swap + curse_roll + police_trap
+    const swapAct = gameReducer(state, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(swapAct.state.pendingCardAction?.kind).toBe('swap_position')
+    const swapDone = gameReducer(swapAct.state, { type: 'RESOLVE_CARD_TARGET', playerId: 'p1', targetPlayerId: 'p2' })
+    expect(swapDone.state.players[0].position).toBe(8)
+    expect(swapDone.state.players[1].position).toBe(0)
+
+    const curseState: GameState = {
+      ...state,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+    }
+    const curseAct = gameReducer(curseState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p2' })
+    expect(curseAct.state.pendingCardAction?.kind).toBe('curse_roll')
+    const curseDone = gameReducer(curseAct.state, { type: 'RESOLVE_CARD_TARGET', playerId: 'p2', targetPlayerId: 'p1' })
+    expect(curseDone.state.players[0].cursedLowRoll).toBe(true)
+    const cursedRoll = gameReducer(
+      { ...curseDone.state, currentPlayerIndex: 0, phase: 'awaiting_roll' },
+      { type: 'ROLL_DICE', playerId: 'p1' },
+    )
+    const [cd1, cd2] = cursedRoll.state.lastDice!
+    expect(cd1 + cd2).toBeGreaterThanOrEqual(2)
+    expect(cd1 + cd2).toBeLessThanOrEqual(5)
+    expect(cursedRoll.state.players[0].cursedLowRoll).toBe(false)
+
+    // 5) Active: rent_hijack + scapegoat_bill + Passive: rent_skimmer
+    const hijackSetup: GameState = {
+      ...state,
+      currentPlayerIndex: 2,
+      phase: 'awaiting_roll',
+      owners: { 3: 'p2' },
+      houses: { 3: 2 },
+      players: state.players.map((p) => {
+        if (p.id === 'p1') return { ...p, position: 0, cash: 500, activeSkill: 'scapegoat_bill', activeSkillCooldown: 0 }
+        if (p.id === 'p2') return { ...p, position: 12, cash: 1200, passiveSkill: 'rent_skimmer' }
+        return { ...p, position: 5, cash: 400, activeSkill: 'rent_hijack', activeSkillCooldown: 0 }
+      }),
+    }
+    const hijAct = gameReducer(hijackSetup, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p3' })
+    expect(hijAct.state.pendingCardAction?.kind).toBe('hijack_property')
+    const hijDone = gameReducer(hijAct.state, { type: 'RESOLVE_CARD_TARGET', playerId: 'p3', targetTileId: 3 })
+    expect(hijDone.state.hijackedProperties?.[3]).toBe('p3')
+
+    // p1 activates scapegoat_bill, then lands on tile #3 (owned by p2, hijacked by p3!)
+    const sgState: GameState = { ...hijDone.state, currentPlayerIndex: 0, phase: 'awaiting_roll' }
+    const sgAct = gameReducer(sgState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(sgAct.state.players[0].scapegoatBillActive).toBe(true)
+    const sgLand = gameReducer(sgAct.state, { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 2] })
+    // p3 (hijacker) received the rent; p2 (richest opponent) paid 50% scapegoat share AND skimmed 10% as rent_skimmer!
+    expect(sgLand.state.players[2].cash).toBeGreaterThan(400)
+    expect(sgLand.state.players[0].scapegoatBillActive).toBe(false)
+
+    // 6) Active: police_trap places jail_trap
+    const polState: GameState = {
+      ...state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll',
+      players: state.players.map((p) =>
+        p.id === 'p1' ? { ...p, activeSkill: 'police_trap', activeSkillCooldown: 0 } : p,
+      ),
+    }
+    const polAct = gameReducer(polState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(polAct.state.pendingCardAction?.kind).toBe('place_trap')
+    const polDone = gameReducer(polAct.state, { type: 'RESOLVE_CARD_TARGET', playerId: 'p1', targetTileId: 6 })
+    expect(polDone.state.hiddenTraps?.some((tr) => tr.tileId === 6 && tr.kind === 'jail_trap')).toBe(true)
   })
 })
 

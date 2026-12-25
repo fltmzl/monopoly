@@ -482,13 +482,27 @@ export function decideBotAction(
         ([tidStr, oId]) =>
           activeOppIds.has(oId) && Boolean(getTileById(Number(tidStr), state.config).group),
       )
+      const hasOppHijackable = Object.entries(state.owners).some(
+        ([tidStr, oId]) => activeOppIds.has(oId) && !state.mortgaged[Number(tidStr)],
+      )
+      const hasSwapOpp =
+        !currentPlayer.inJail &&
+        state.players.some((p) => activeOppIds.has(p.id) && !p.inJail)
+      const hasCurseOpp = state.players.some(
+        (p) => activeOppIds.has(p.id) && !p.cursedLowRoll,
+      )
       const shouldUse =
         (sk === 'instant_cash' && currentPlayer.cash <= 650) ||
         (sk === 'rent_immunity' && oppHasHouseAhead) ||
+        (sk === 'scapegoat_bill' && oppHasHouseAhead) ||
         (sk === 'turbo_boost' && hasHouseOnBoard) ||
         (sk === 'pickpocket' && oppHasCash) ||
         sk === 'deploy_trap' ||
+        sk === 'police_trap' ||
         (sk === 'freeze_rent' && oppHasGroup) ||
+        (sk === 'rent_hijack' && hasOppHijackable) ||
+        (sk === 'body_swap' && hasSwapOpp && oppHasHouseAhead) ||
+        (sk === 'curse_roll' && hasCurseOpp) ||
         (sk === 'quick_upgrade' && canUpgradeAny) ||
         (sk === 'precision_roll' &&
           !currentPlayer.inJail &&
@@ -989,8 +1003,57 @@ export function decideBotAction(
       }
     }
 
+    if (kind === 'hijack_property') {
+      const oppTiles = tiles
+        .filter((t) => {
+          const oId = state.owners[t.id]
+          const owner = state.players.find((p) => p.id === oId)
+          return Boolean(
+            owner &&
+              !owner.bankrupt &&
+              oId !== currentPlayer.id &&
+              !isTeammate(state, currentPlayer.id, oId) &&
+              !state.mortgaged[t.id],
+          )
+        })
+        .sort(
+          (a, b) =>
+            (state.houses[b.id] ?? 0) * 500 + (b.price ?? 0) -
+            ((state.houses[a.id] ?? 0) * 500 + (a.price ?? 0)),
+        )
+      if (oppTiles.length > 0) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: oppTiles[0].id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'curse_roll') {
+      const opps = state.players
+        .filter(
+          (p) =>
+            !p.bankrupt &&
+            p.id !== currentPlayer.id &&
+            !isTeammate(state, currentPlayer.id, p.id) &&
+            !p.cursedLowRoll,
+        )
+        .sort((a, b) => b.cash - a.cash)
+      if (opps.length > 0) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetPlayerId: opps[0].id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
     if (kind === 'place_trap') {
       const isNetSkill = state.pendingCardAction?.sourceSkillId === 'deploy_trap'
+      const isPoliceSkill = state.pendingCardAction?.sourceSkillId === 'police_trap'
       const ownTrapTileIds = new Set(
         (state.hiddenTraps ?? [])
           .filter((tr) => tr.ownerId === currentPlayer.id)
@@ -1042,6 +1105,14 @@ export function decideBotAction(
             playerId: currentPlayer.id,
             targetTileId: bestTileId,
             trapKind: 'net_snare',
+          }
+        }
+        if (isPoliceSkill) {
+          return {
+            type: 'RESOLVE_CARD_TARGET',
+            playerId: currentPlayer.id,
+            targetTileId: bestTileId,
+            trapKind: 'jail_trap',
           }
         }
 

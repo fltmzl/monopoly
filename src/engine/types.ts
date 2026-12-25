@@ -92,6 +92,10 @@ export type PassiveSkillId =
   | 'passport_vip'
   | 'lucky_double'
   | 'sabotage_ward'
+  | 'toll_collector'
+  | 'rent_skimmer'
+  | 'hush_money'
+  | 'loan_shark'
 
 export type ActiveSkillId =
   | 'precision_roll'
@@ -102,6 +106,11 @@ export type ActiveSkillId =
   | 'deploy_trap'
   | 'freeze_rent'
   | 'quick_upgrade'
+  | 'body_swap'
+  | 'rent_hijack'
+  | 'scapegoat_bill'
+  | 'curse_roll'
+  | 'police_trap'
 
 export type CardEffect =
   | { kind: 'cash'; delta: number }
@@ -181,6 +190,8 @@ export interface Player {
   activeSkill?: ActiveSkillId | null
   activeSkillCooldown?: number
   rentImmunity?: boolean
+  scapegoatBillActive?: boolean
+  cursedLowRoll?: boolean
   queuedRollTotal?: number | null
   queuedRollParity?: 'odd' | 'even' | null
   bankrupt: boolean
@@ -255,6 +266,8 @@ export type CardTargetKind =
   | 'place_trap'
   | 'precision_roll'
   | 'pickpocket'
+  | 'hijack_property'
+  | 'curse_roll'
 
 export interface PendingCardAction {
   kind: CardTargetKind
@@ -403,6 +416,7 @@ export interface GameState {
   rentBoostByPlayer: Record<string, boolean>
   skillRentBoostByPlayer?: Record<string, boolean>
   embargoedGroups?: Partial<Record<ColorGroup, string>>
+  hijackedProperties?: Record<number, string>
   reverseRentCasterId?: string | null
   hiddenTraps?: HiddenTrap[]
   bonusRolls?: number

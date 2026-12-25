@@ -1,0 +1,19 @@
+# Force LF line endings for all text files across Windows, macOS, and Linux
+* text=auto eol=lf
+
+# Explicitly mark binary assets so Git never modifies them
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.mp3 binary
+*.wav binary
+*.ogg binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.glb binary
+*.gltf binary

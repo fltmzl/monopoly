@@ -148,6 +148,38 @@ export function CardTargetModal() {
     return getPickpocketCandidates(game.players, cardPlayer.id, Boolean(game.config?.teamMode))
   }, [cardPlayer, game.players, game.config?.teamMode])
 
+  const oppHijackableTiles = useMemo(() => {
+    if (!cardPlayer) return []
+    return boardTiles
+      .filter((t) => {
+        const ownerId = game.owners[t.id]
+        const owner = game.players.find((p) => p.id === ownerId)
+        return Boolean(
+          owner &&
+            !owner.bankrupt &&
+            owner.id !== cardPlayer.id &&
+            !isTeammate(game, cardPlayer.id, owner.id) &&
+            !game.mortgaged[t.id],
+        )
+      })
+      .sort(
+        (a, b) =>
+          (game.houses[b.id] ?? 0) * 500 + (b.price ?? 0) -
+          ((game.houses[a.id] ?? 0) * 500 + (a.price ?? 0)),
+      )
+  }, [boardTiles, cardPlayer, game])
+
+  const curseableOpponents = useMemo(() => {
+    if (!cardPlayer) return []
+    return game.players.filter(
+      (p) =>
+        !p.bankrupt &&
+        p.id !== cardPlayer.id &&
+        !isTeammate(game, cardPlayer.id, p.id) &&
+        !p.cursedLowRoll,
+    )
+  }, [cardPlayer, game])
+
   const oppMortgageableTiles = useMemo(() => {
     if (!cardPlayer) return []
     return boardTiles.filter((t) => {
@@ -245,6 +277,10 @@ export function CardTargetModal() {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'pickpocket') {
       setSelectedTargetPlayerId(pickpocketOpponents.find((c) => c.inRange)?.player.id ?? null)
+    } else if (pendingCard.kind === 'hijack_property') {
+      setSelectedTargetTileId(oppHijackableTiles[0]?.id ?? null)
+    } else if (pendingCard.kind === 'curse_roll') {
+      setSelectedTargetPlayerId(curseableOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'precision_roll') {
       setSelectedRollParity('odd')
     } else if (pendingCard.kind === 'force_mortgage') {
@@ -260,6 +296,13 @@ export function CardTargetModal() {
       setSelectedChoiceOption('risk')
     } else if (pendingCard.kind === 'place_trap') {
       setSelectedTrapKind(pendingCard.sourceSkillId === 'deploy_trap' ? 'net_snare' : 'cash_bomb')
+      setSelectedTrapKind(
+        pendingCard.sourceSkillId === 'deploy_trap'
+          ? 'net_snare'
+          : pendingCard.sourceSkillId === 'police_trap'
+            ? 'jail_trap'
+            : 'cash_bomb',
+      )
       setSelectedTargetTileId(placeTrapTiles[0]?.id ?? null)
     }
   }, [
@@ -270,6 +313,8 @@ export function CardTargetModal() {
     myUpgradeableTiles,
     swappableOpponents,
     pickpocketOpponents,
+    oppHijackableTiles,
+    curseableOpponents,
     oppMortgageableTiles,
     oppDemolishableTiles,
     oppEmbargoGroups,
@@ -499,9 +544,11 @@ export function CardTargetModal() {
     (pendingCard.kind === 'embargo_group' && selectedTargetGroup !== null) ||
     (pendingCard.kind === 'charter_flight' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'place_trap' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'hijack_property' && selectedTargetTileId !== null) ||
     ((pendingCard.kind === 'swap_position' ||
       pendingCard.kind === 'deport_opponent' ||
-      pendingCard.kind === 'pickpocket') &&
+      pendingCard.kind === 'pickpocket' ||
+      pendingCard.kind === 'curse_roll') &&
       selectedTargetPlayerId !== null) ||
     pendingCard.kind === 'precision_roll' ||
     pendingCard.kind === 'risk_choice'
@@ -601,8 +648,14 @@ export function CardTargetModal() {
                                   : pendingCard.kind === 'place_trap'
                                     ? pendingCard.sourceSkillId === 'deploy_trap'
                                       ? 'Pilih 1 petak jaring (maks 1 aktif) — lawan yang berhenti di petak ini atau ±1 di sebelahnya akan ketarik masuk!'
-                                      : 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
-                                    : pendingCard.kind === 'precision_roll'
+                                      : pendingCard.sourceSkillId === 'police_trap'
+                                        ? 'Pilih 1 petak untuk memasang jebakan Razia Polisi tersembunyi (maks 1 aktif) — lawan yang mendarat langsung masuk Penjara!'
+                                        : 'Pilih efek ranjau & petak rahasia (lawan yang lewat/mendarat langsung terkena!):'
+                                    : pendingCard.kind === 'hijack_property'
+                                      ? 'Pilih 1 properti milik lawan — selama 1 putaran penuh, semua uang sewanya masuk ke kantongmu!'
+                                      : pendingCard.kind === 'curse_roll'
+                                        ? 'Pilih 1 lawan — lemparan dadu berikutnya dipaksa kecil (2–5) dan tidak bisa kembar!'
+                                        : pendingCard.kind === 'precision_roll'
                                       ? 'Pilih hasil lemparan dadumu berikutnya harus Ganjil atau Genap:'
                                       : pendingCard.kind === 'pickpocket'
                                         ? `Pilih 1 lawan dalam jarak maks ±${PICKPOCKET_MAX_DISTANCE} petak untuk dicopet 10% uang tunainya ($30–$180):`
@@ -1130,6 +1183,10 @@ export function CardTargetModal() {
                 <strong className="text-white">#6</strong> langsung ketarik ke{' '}
                 <strong className="text-amber-300">#5</strong>! Tidak mencegat pemain yang sekadar lewat.
               </div>
+            ) : pendingCard.sourceSkillId === 'police_trap' ? (
+              <div className="rounded-xl border border-rose-300/40 bg-rose-950/45 px-3 py-2.5 text-xs font-semibold text-rose-100">
+                🚓 <strong>Razia Polisi (Maks 1 Aktif)</strong>: Lawan pertama yang mendarat atau melintasi petak ini langsung dijebloskan ke <strong className="text-amber-300">Penjara</strong>!
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {(
@@ -1317,6 +1374,78 @@ export function CardTargetModal() {
                       )
                     })}
                   </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'hijack_property' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {oppHijackableTiles.map((tile) => {
+              const ownerId = game.owners[tile.id]
+              const owner = game.players.find((p) => p.id === ownerId)
+              const houses = game.houses[tile.id] ?? 0
+              const selected = selectedTargetTileId === tile.id
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => setSelectedTargetTileId(tile.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-sm border border-white/50"
+                      style={{ backgroundColor: getTileColor(tile) }}
+                    />
+                    <span className="truncate">
+                      #{tile.id} {tile.name}
+                    </span>
+                    {houses > 0 && (
+                      <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">
+                        {houses >= 5 ? '🏨 Hotel' : `🏠 ${houses}`}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[11px]" style={{ color: owner?.color }}>
+                    Milik {owner?.name ?? 'Lawan'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'curse_roll' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {curseableOpponents.map((opp) => {
+              const selected = selectedTargetPlayerId === opp.id
+              return (
+                <button
+                  key={opp.id}
+                  type="button"
+                  onClick={() => setSelectedTargetPlayerId(opp.id)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-rose-300 bg-rose-500/20 text-white shadow'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-white/60"
+                      style={{ backgroundColor: opp.color }}
+                    />
+                    <span className="truncate">{opp.name}</span>
+                  </span>
+                  <span className="shrink-0 text-[11px] text-slate-300">
+                    Petak #{opp.position} • Kas ${opp.cash.toLocaleString()}
+                  </span>
                 </button>
               )
             })}
