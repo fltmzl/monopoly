@@ -117,5 +117,23 @@ export function TokenIcon({
           <path d="M7.5 16.5L12 21l4.5-4.5z" />
         </svg>
       )
+    case 'barbie':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          <circle cx="12" cy="7.5" r="3.2" />
+          <path d="M15 6.5c2.2-.8 4.2.5 4.2 2.8 0 1.6-.9 2.7-1.6 3.5" />
+          <path d="M9.5 11.5L12 13l2.5-1.5" />
+          <path d="M9.5 12.5L7 20.5h10l-2.5-8" />
+          <path d="M8.5 5l1.5 1M15.5 5L14 6" />
+        </svg>
+      )
   }
 }

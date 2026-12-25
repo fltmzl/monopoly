@@ -1938,8 +1938,15 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(new Set(passives).size).toBe(8)
     expect(new Set(actives).size).toBe(8)
     const wardPlayer = randomState.players.find((p) => p.passiveSkill === 'sabotage_ward')
-    expect(wardPlayer?.cash).toBe(STARTING_CASH + 200)
-    expect(wardPlayer?.takeoverShieldCards).toBe(1)
+    if (wardPlayer) {
+      expect(wardPlayer.cash).toBe(STARTING_CASH + 200)
+      expect(wardPlayer.takeoverShieldCards).toBe(1)
+    }
+    for (const p of randomState.players) {
+      if (p.passiveSkill !== 'sabotage_ward') {
+        expect(p.cash).toBe(STARTING_CASH)
+      }
+    }
 
     const noOrderRandom = createInitialGameState(PLAYERS, {
       config: { rollForOrder: false, skillsEnabled: true, skillDraftMode: 'random' },

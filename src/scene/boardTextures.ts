@@ -1071,6 +1071,14 @@ function drawTokenIconVector(
         'M7.5 16.5L12 21l4.5-4.5z',
       ])
       break
+    case 'barbie':
+      drawCircle(ctx, 12, 7.5, 3.2)
+      strokeSvgPaths(ctx, [
+        'M15 6.5c2.2-.8 4.2.5 4.2 2.8 0 1.6-.9 2.7-1.6 3.5',
+        'M9.5 11.5L12 13l2.5-1.5',
+        'M9.5 12.5L7 20.5h10l-2.5-8',
+      ])
+      break
   }
 
   ctx.restore()
