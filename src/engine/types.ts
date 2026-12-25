@@ -160,6 +160,16 @@ export type CardEffect =
       fallbackCash: number
     }
   | { kind: 'pay_all_players'; amountPerPlayer: number }
+  | { kind: 'shuffle_positions' }
+  | { kind: 'reverse_dice_walk' }
+  | { kind: 'typhoon_downgrade' }
+  | { kind: 'rent_mirror'; percent: number; maxAmount: number; fallbackCash: number }
+  | { kind: 'transfer_mistake'; percent: number; minAmount: number; finderBonus: number }
+  | { kind: 'steal_saved_card'; fallbackCash: number }
+  | { kind: 'yeet_opponent' }
+  | { kind: 'fly_best_unowned'; fallbackCash: number }
+  | { kind: 'double_go_salary_card' }
+  | { kind: 'tax_free_refund'; amountPerRicherOpponent: number; fallbackCash: number }
 
 export interface GameCard {
   id: string
@@ -196,6 +206,7 @@ export interface Player {
   rentImmunity?: boolean
   scapegoatBillActive?: boolean
   cursedLowRoll?: boolean
+  doubleGoSalary?: boolean
   queuedRollTotal?: number | null
   queuedRollParity?: 'odd' | 'even' | null
   bankrupt: boolean
@@ -266,6 +277,7 @@ export type CardTargetKind =
   | 'demolish_house'
   | 'embargo_group'
   | 'deport_opponent'
+  | 'yeet_opponent'
   | 'risk_choice'
   | 'place_trap'
   | 'precision_roll'

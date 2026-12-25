@@ -883,7 +883,7 @@ export function decideBotAction(
       return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
     }
 
-    if (kind === 'deport_opponent') {
+    if (kind === 'deport_opponent' || kind === 'yeet_opponent') {
       const candidates = state.players.filter(
         (p) =>
           !p.bankrupt &&

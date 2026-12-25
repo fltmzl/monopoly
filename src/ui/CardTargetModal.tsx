@@ -273,7 +273,11 @@ export function CardTargetModal() {
       setSelectedTargetTileId(oppNonHotelTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'free_upgrade') {
       setSelectedTargetTileId(myUpgradeableTiles[0]?.id ?? null)
-    } else if (pendingCard.kind === 'swap_position' || pendingCard.kind === 'deport_opponent') {
+    } else if (
+      pendingCard.kind === 'swap_position' ||
+      pendingCard.kind === 'deport_opponent' ||
+      pendingCard.kind === 'yeet_opponent'
+    ) {
       setSelectedTargetPlayerId(swappableOpponents[0]?.id ?? null)
     } else if (pendingCard.kind === 'pickpocket') {
       setSelectedTargetPlayerId(pickpocketOpponents.find((c) => c.inRange)?.player.id ?? null)
@@ -523,6 +527,8 @@ export function CardTargetModal() {
       <Ban className="h-5 w-5" />
     ) : pendingCard.kind === 'deport_opponent' ? (
       <ShieldAlert className="h-5 w-5" />
+    ) : pendingCard.kind === 'yeet_opponent' ? (
+      <Plane className="h-5 w-5" />
     ) : pendingCard.kind === 'charter_flight' ? (
       <Plane className="h-5 w-5" />
     ) : pendingCard.kind === 'risk_choice' ? (
@@ -547,6 +553,7 @@ export function CardTargetModal() {
     (pendingCard.kind === 'hijack_property' && selectedTargetTileId !== null) ||
     ((pendingCard.kind === 'swap_position' ||
       pendingCard.kind === 'deport_opponent' ||
+      pendingCard.kind === 'yeet_opponent' ||
       pendingCard.kind === 'pickpocket' ||
       pendingCard.kind === 'curse_roll') &&
       selectedTargetPlayerId !== null) ||
@@ -641,7 +648,9 @@ export function CardTargetModal() {
                             ? 'Pilih 1 grup negara milik lawan — seluruh sewanya jadi $0 selama 1 putaran:'
                             : pendingCard.kind === 'deport_opponent'
                               ? 'Pilih 1 lawan untuk langsung dideportasi masuk Penjara:'
-                              : pendingCard.kind === 'charter_flight'
+                              : pendingCard.kind === 'yeet_opponent'
+                                ? 'Pilih 1 lawan untuk langsung dilempar ke petak acak di papan (Overbooked Flight!):'
+                                : pendingCard.kind === 'charter_flight'
                                 ? 'Pilih petak tujuan mana saja di papan untuk langsung terbang sekarang:'
                                 : pendingCard.kind === 'risk_choice'
                                   ? 'Ambil uang aman atau bertaruh lemparan dadu untuk hadiah berlipat:'
@@ -1048,7 +1057,7 @@ export function CardTargetModal() {
           </div>
         )}
 
-        {pendingCard.kind === 'deport_opponent' && (
+        {(pendingCard.kind === 'deport_opponent' || pendingCard.kind === 'yeet_opponent') && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {swappableOpponents.map((opp) => {
               const oppTile = getTileById(opp.position, game.config)
