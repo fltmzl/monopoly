@@ -1,4 +1,5 @@
-import type { GameCard } from './types'
+import type { BoardPreset, GameCard, GameConfig } from './types'
+import { getBoardPreset } from './boardData'
 
 export const CHANCE_CARDS: GameCard[] = [
   // Indices 0..13 kept stable for deterministic test fixtures and core classics
@@ -890,3 +891,172 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     effect: { kind: 'tax_free_refund', amountPerRicherOpponent: 50, fallbackCash: 120 },
   },
 ]
+
+const JATENG_CARD_TEXT_OVERRIDES: Record<string, { title: string; description: string }> = {
+  'chance-marinabay': {
+    title: 'Undangan VIP Baturraden',
+    description: 'Meluncur menuju Baturraden Purwokerto (#55). Lewat MULAI tetap dapat $200!',
+  },
+  'chance-singapore': {
+    title: 'Liburan ke Purwokerto',
+    description: 'Maju ke Kota Purwokerto (#52). Jika melewati MULAI, terima $200.',
+  },
+  'chance-railroad': {
+    title: 'Stasiun / Bandara Terdekat',
+    description: 'Melaju cepat ke Stasiun atau Bandara terdekat di Jawa Tengah!',
+  },
+  'chance-dividend': {
+    title: 'Dividen Pariwisata Jawa Tengah',
+    description: 'Investasi wisata Jateng laris manis! Bank membayar dividen sebesar $150.',
+  },
+  'chance-festival': {
+    title: 'Festival Budaya Jawa Tengah (2× Sewa)',
+    description: 'Semua propertimu di Jateng mendapat tarif sewa 2× lipat hingga giliranmu berikutnya!',
+  },
+  'chance-transit-bebas': {
+    title: 'Meluncur ke Transit Bebas',
+    description: 'Langsung menuju Transit Bebas (#28) untuk ambil Pot atau Teleport ke mana saja!',
+  },
+  'chance-raja-ampat': {
+    title: 'Kunjungan Museum Kretek',
+    description: 'Menuju Museum Kretek Kudus (#27). Jika melewati MULAI, terima gaji $200!',
+  },
+  'chance-fuji': {
+    title: 'Wisata Candi Mendut',
+    description: 'Menuju Candi Mendut Magelang (#32). Jika melewati MULAI, tetap terima gaji $200!',
+  },
+  'chance-shibuya': {
+    title: 'Belanja di Jalan Malioboro',
+    description: 'Mampir belanja ke Jalan Malioboro (#49). Lewat MULAI tetap dapat $200!',
+  },
+  'chance-greatwall': {
+    title: 'Mampir ke Candi Borobudur',
+    description: 'Rombongan tur membawamu ke Candi Borobudur (#31). Lewat MULAI terima $200!',
+  },
+  'chance-changi': {
+    title: 'Transit Bandara Ahmad Yani',
+    description: 'Penerbangan langsung ke Bandara Ahmad Yani (#19). Lewat MULAI terima $200!',
+  },
+  'chance-influencer-100': {
+    title: 'Bonus Konten Wisata Jateng',
+    description: 'Konten kuliner & wisata Jateng-mu viral! Terima bayaran sponsor $100.',
+  },
+  'chance-embargo': {
+    title: 'Embargo Wisata Daerah!',
+    description: 'Pilih 1 kota/daerah milik lawan — semua sewanya jadi $0 hingga giliranmu berikutnya!',
+  },
+  'chance-risk-highstakes': {
+    title: 'Taruhan Pasar Saham Jateng',
+    description: 'Ambil untung pasti $100, ATAU uji hoki (5–6 dapat $480, selain itu setor $140 ke Pot)!',
+  },
+  'chance-summon-all': {
+    title: 'Kirab Budaya Jateng! (Tarik Semua)',
+    description: 'Seluruh lawan terseret ke posisimu sekarang dan menyetor $35 biaya kirab ke kamu!',
+  },
+  'chance-asian-typhoon': {
+    title: '🌪️ Badai Angin Gunung Slamet!',
+    description: 'Angin kencang menghantam raja properti! 1 bangunan acak milik pemain berbangunan terbanyak roboh -1 level!',
+  },
+  'chest-bonus': {
+    title: 'Cashback Tiket Kereta & Pesawat',
+    description: 'Promo wisata Jawa Tengah! Kamu mendapat pengembalian dana $200.',
+  },
+  'chest-contest': {
+    title: 'Juara Foto Kuliner Jateng',
+    description: 'Foto mendoan & gudeg-mu viral! Menangkan hadiah utama sebesar $100.',
+  },
+  'chest-indonesia': {
+    title: 'Festival Budaya Yogyakarta',
+    description: 'Meluncur langsung ke Kota Yogyakarta (#48). Lewat MULAI dapat $200!',
+  },
+  'chest-tax-leader': {
+    title: 'Pajak Sultan Jawa Tengah',
+    description: 'Pemain dengan kas terbanyak wajib mentransfer 15% uang tunainya langsung kepadamu!',
+  },
+  'chest-festival': {
+    title: 'Festival Kuliner Jawa Tengah (2× Sewa)',
+    description: 'Seluruh propertimu menarik tarif sewa 2× lipat hingga giliranmu berikutnya!',
+  },
+  'chest-roaming': {
+    title: 'Tagihan e-Toll & Kuota Mudik',
+    description: 'Lupa isi saldo e-Toll saat melintasi Tol Trans-Jawa! Bayar tagihan $60.',
+  },
+  'chest-quarantine': {
+    title: 'Biaya Retribusi & Surat Jalan',
+    description: 'Pengurusan izin rombongan wisata lintas kabupaten memakan biaya $150.',
+  },
+  'chest-transit-bebas': {
+    title: 'Liburan Mendadak ke Transit Bebas',
+    description: 'Langsung menuju Transit Bebas (#28) untuk ambil Pot atau Teleport!',
+  },
+  'chest-petronas': {
+    title: 'Kunjungan ke Lawang Sewu',
+    description: 'Berangkat ke Lawang Sewu Semarang (#38). Jika melewati MULAI, terima gaji $200!',
+  },
+  'chest-gyeongbok': {
+    title: 'Tour Keraton Surakarta',
+    description: 'Menikmati sejarah di Keraton Surakarta Solo (#44). Lewat MULAI dapat $200!',
+  },
+  'chest-halong': {
+    title: 'Mampir ke Telaga Renjeng',
+    description: 'Jalan-jalan ke Telaga Renjeng Brebes (#3). Jika melewati MULAI, terima gaji $200!',
+  },
+  'chest-phiphi': {
+    title: 'Menyusuri Pantai Menganti',
+    description: 'Menuju pantai eksotis Pantai Menganti Kebumen (#21). Lewat MULAI dapat $200!',
+  },
+  'chest-nearest-railroad': {
+    title: 'Stasiun / Bandara Terdekat',
+    description: 'Melaju cepat menuju Stasiun atau Bandara terdekat dari posisimu sekarang!',
+  },
+  'chest-embargo': {
+    title: 'Boikot Pariwisata Daerah!',
+    description: 'Pilih 1 kota/daerah lawan — seluruh sewanya dibekukan jadi $0 hingga giliranmu berikutnya!',
+  },
+  'chest-embargo-2': {
+    title: 'Penutupan Jalur Wisata!',
+    description: 'Tutup sementara akses wisata ke 1 grup warna pilihanmu ($0 sewa selama 1 putaran penuh)!',
+  },
+  'chance-overstay': {
+    title: 'Kena Razia Jalur Pantura!',
+    description: 'Surat jalanmu bermasalah di pos pemeriksaan. Langsung masuk Penjara tanpa melewati MULAI!',
+  },
+  'chance-deport-opponent': {
+    title: 'Surat Panggilan Petugas!',
+    description: 'Pilih 1 pemain lawan untuk langsung dijebloskan ke Penjara sekarang juga!',
+  },
+  'chest-jail': {
+    title: 'Kena Tilang Wisata!',
+    description: 'Petugas menahan perjalananmu di pos pemeriksaan. Langsung masuk Penjara!',
+  },
+  'chest-jailfree': {
+    title: 'Surat Sakti Keraton',
+    description: 'Kartu Bebas Penjara! Simpan untuk keluar gratis atau tawarkan saat Trade.',
+  },
+  'chest-jailfree-2': {
+    title: 'Surat Sakti Bupati',
+    description: 'Simpan untuk keluar gratis dari Penjara atau tukar saat negosiasi Trade!',
+  },
+  'chest-deport-opponent': {
+    title: 'Laporan Razia Lawan!',
+    description: 'Pilih 1 pemain lawan yang bebas untuk langsung dimasukkan ke Penjara!',
+  },
+}
+
+export function localizeCardForBoard(
+  card: GameCard,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): GameCard {
+  if (getBoardPreset(configOrPreset) !== 'jateng_56') {
+    return card
+  }
+  const override = JATENG_CARD_TEXT_OVERRIDES[card.id]
+  if (override) {
+    return {
+      ...card,
+      title: override.title,
+      description: override.description,
+    }
+  }
+  return card
+}

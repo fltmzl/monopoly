@@ -136,10 +136,10 @@ const BOARD_PRESET_CARDS: {
 }[] = [
   {
     preset: 'standard_40',
-    title: 'Klasik • 40 Petak',
+    title: 'Klasik • 40',
     shortBadge: '10×10',
     previewSrc: '/maps/40x-map.webp',
-    subtitle: 'Modal $1.500',
+    subtitle: '$1.500',
     startBonusLabel: 'Start $200',
     activeBorderClass:
       'border-amber-300 ring-2 ring-amber-300/45 shadow-[0_0_18px_rgba(251,191,36,0.32)]',
@@ -147,14 +147,25 @@ const BOARD_PRESET_CARDS: {
   },
   {
     preset: 'mega_56',
-    title: 'Tropical • 56 Petak',
+    title: 'Tropical • 56',
     shortBadge: 'MEGA',
     previewSrc: '/maps/56x-map.webp',
-    subtitle: 'Modal $2.000',
+    subtitle: '$2.000',
     startBonusLabel: 'Start $400',
     activeBorderClass:
       'border-emerald-300 ring-2 ring-emerald-300/45 shadow-[0_0_18px_rgba(52,211,153,0.32)]',
     activeBadgeClass: 'bg-emerald-400 text-slate-950',
+  },
+  {
+    preset: 'jateng_56',
+    title: 'Jawa Tengah',
+    shortBadge: 'JATENG',
+    previewSrc: '/maps/jateng-56-map.png',
+    subtitle: '$2.000',
+    startBonusLabel: 'Start $400',
+    activeBorderClass:
+      'border-amber-400 ring-2 ring-amber-400/50 shadow-[0_0_18px_rgba(245,158,11,0.38)]',
+    activeBadgeClass: 'bg-amber-400 text-slate-950',
   },
 ]
 
@@ -169,6 +180,7 @@ export function BoardPresetSelector({
   compact?: boolean
   onSelect: (preset: BoardPreset) => void
 }) {
+  const isJatengBoard = boardPreset === 'jateng_56'
   const isMegaBoard = boardPreset === 'mega_56'
 
   return (
@@ -194,17 +206,19 @@ export function BoardPresetSelector({
         ) : (
           <span
             className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
-              isMegaBoard
-                ? 'bg-emerald-500/20 text-emerald-200'
-                : 'bg-amber-400/20 text-amber-200'
+              isJatengBoard
+                ? 'bg-rose-500/20 text-rose-200'
+                : isMegaBoard
+                  ? 'bg-emerald-500/20 text-emerald-200'
+                  : 'bg-amber-400/20 text-amber-200'
             }`}
           >
-            {isMegaBoard ? 'Tropical 56 Aktif' : 'Klasik 40 Aktif'}
+            {isJatengBoard ? 'Jawa Tengah 56 Aktif' : isMegaBoard ? 'Tropical 56 Aktif' : 'Klasik 40 Aktif'}
           </span>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
+      <div className="grid grid-cols-3 gap-1.5 md:gap-2">
         {BOARD_PRESET_CARDS.map((card) => {
           const isSelected = boardPreset === card.preset
           return (

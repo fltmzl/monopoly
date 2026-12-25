@@ -23,7 +23,7 @@ import {
   pickUnusedColor,
   resolveCardTargetTileId,
 } from './boardData'
-import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
+import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS, localizeCardForBoard } from './cards'
 import { normalizeDiceSkinId } from './diceCatalog'
 import {
   ACTIVE_SKILLS,
@@ -3838,10 +3838,11 @@ function drawCardFromDeck(
     deck === 'chance' ? state.chanceCursor : state.communityChestCursor
   const startPos = cursor > 0 && cursor < order.length ? cursor : 0
   const idx = order[startPos]
-  const card = cards[idx]
-  if (!card) {
+  const rawCard = cards[idx]
+  if (!rawCard) {
     return { card: null, cardIndex: -1, state }
   }
+  const card = localizeCardForBoard(rawCard, state.config)
 
   const remaining = [...order.slice(0, startPos), ...order.slice(startPos + 1)]
   // Held cards stay out of the stack until played; normal cards return to the bottom

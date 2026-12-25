@@ -12,6 +12,7 @@ import {
 import { useGameStore } from '../store/gameStore'
 import { getBankVaultWorldPos } from './boardLayout'
 import { TropicalResort3D } from './TropicalResort3D'
+import { JatengKeratonResort3D } from './JatengKeratonResort3D'
 import {
   getBoardAOShadowTexture,
   getFeltMatTexture,
@@ -641,15 +642,67 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
   )
 })
 
+let cachedBatikKeratonMatTex: THREE.CanvasTexture | null = null
+function getBatikKeratonMatTexture(): THREE.CanvasTexture {
+  if (cachedBatikKeratonMatTex) return cachedBatikKeratonMatTex
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')!
+
+  // Rich royal Keraton sogan-brown base
+  ctx.fillStyle = '#3b1d0e'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Classic Javanese Batik Kawung geometric golden-sogan motif
+  const step = 64
+  for (let gx = 0; gx <= 512; gx += step) {
+    for (let gy = 0; gy <= 512; gy += step) {
+      ctx.fillStyle = 'rgba(217, 119, 6, 0.24)'
+      for (const [dx, dy] of [
+        [-16, -16],
+        [16, -16],
+        [-16, 16],
+        [16, 16],
+      ]) {
+        ctx.beginPath()
+        ctx.ellipse(gx + dx, gy + dy, 13, 8, Math.atan2(dy, dx), 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)'
+      ctx.beginPath()
+      ctx.arc(gx, gy, 4.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Ornate double royal gold Keraton border frame
+  ctx.strokeStyle = '#f59e0b'
+  ctx.lineWidth = 10
+  ctx.strokeRect(14, 14, 484, 484)
+  ctx.strokeStyle = '#fde047'
+  ctx.lineWidth = 3
+  ctx.strokeRect(28, 28, 456, 456)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  cachedBatikKeratonMatTex = tex
+  return tex
+}
+
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const teakDeckTex = useMemo(() => getSunlitTeakDeckTexture(), [])
   const oceanTex = useMemo(() => getTropicalOceanTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
   const tropicalMatTex = useMemo(() => getTropicalMatTexture(), [])
+  const batikKeratonMatTex = useMemo(() => getBatikKeratonMatTexture(), [])
   const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const boardSize = getBoardSize(boardPreset)
+  const isJateng = boardPreset === 'jateng_56'
+  const isTropical = boardPreset === 'mega_56'
   const isMega = boardSize >= 56
   const propOffset = isMega ? 2.05 : 0
   const feltSize = isMega ? 21.8 : 17.8
@@ -657,14 +710,16 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const cornerCoord = feltSize / 2 - 0.55
 
   useFrame((_, delta) => {
-    if (!isMega) return
+    if (!isTropical) return
     oceanTex.offset.x = (oceanTex.offset.x + delta * 0.014) % 1
     oceanTex.offset.y = (oceanTex.offset.y + delta * 0.007) % 1
   })
 
   return (
     <group>
-      {isMega ? (
+      {isJateng ? (
+        <JatengKeratonResort3D deckHalf={15.5} />
+      ) : isTropical ? (
         <>
           {/* Shimmering turquoise tropical lagoon extending continuously to the sunset horizon */}
           <mesh position={[0, -0.34, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -691,10 +746,13 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
         </mesh>
       )}
 
-      {/* Gaming Mat underneath the board: Classic Teal Felt vs Coastal Lagoon & Gold Mat */}
+      {/* Gaming Mat underneath the board: Batik Kawung Keraton (Jateng) vs Coastal Lagoon (Mega) vs Classic Teal */}
       <mesh position={[0, -0.19, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[feltSize, feltSize]} />
-        <meshStandardMaterial map={isMega ? tropicalMatTex : feltTex} roughness={0.86} />
+        <meshStandardMaterial
+          map={isJateng ? batikKeratonMatTex : isTropical ? tropicalMatTex : feltTex}
+          roughness={0.86}
+        />
       </mesh>
 
       {/* Soft Ambient Occlusion contact shadow directly under the board frame */}

@@ -108,15 +108,38 @@ type SfxKey =
   | 'turnAlert'
   | 'diceMorph'
 
+export type SoundTheme = 'default' | 'keraton'
+
+// Authentic Javanese Pelog pentatonic scale frequencies (Hz) for Gamelan Keraton Jogja!
+const PELOG_NOTES = [293.66, 311.13, 392.0, 440.0, 523.25, 587.33, 622.25, 783.99, 880.0]
+
+function buildGamelanNote(
+  freq: number,
+  start: number,
+  duration: number,
+  volume = 0.22,
+): NoteStep[] {
+  // Dual-detuned bronze "ombak" shimmer + warm metallic overtone characteristic of Javanese Gamelan!
+  return [
+    { freq, start, duration, wave: 'sine', volume },
+    { freq: freq * 1.006, start, duration: duration * 0.92, wave: 'sine', volume: volume * 0.72 },
+    { freq: freq * 2.01, start, duration: duration * 0.42, wave: 'triangle', volume: volume * 0.24 },
+  ]
+}
+
 class SoundManager {
   private muted = false
   private bgmMuted = false
   private bgmStarted = false
   private initialized = false
+  private theme: SoundTheme = 'default'
   private lastSocialSfxAt = 0
   private sfx: Partial<Record<SfxKey, Howl>> = {}
+  private keratonSfx: Partial<Record<SfxKey, Howl>> = {}
   private hopSfx: Howl[] = []
+  private keratonHopSfx: Howl[] = []
   private bgm: Howl | null = null
+  private keratonBgm: Howl | null = null
 
   private ensureInit() {
     if (this.initialized || typeof window === 'undefined' || typeof btoa === 'undefined') return
@@ -236,12 +259,140 @@ class SoundManager {
       loop: true,
       volume: 0.28,
     })
+
+    // Authentic Javanese Keraton Jogja Gamelan SFX & Looping Pelog BGM!
+    this.keratonSfx = {
+      diceRoll: makeHowl(0.46, [
+        // Kendang wooden hand-drum rolls
+        { freq: 185, endFreq: 115, start: 0, duration: 0.07, wave: 'triangle', volume: 0.3 },
+        { freq: 245, endFreq: 160, start: 0.08, duration: 0.06, wave: 'triangle', volume: 0.28 },
+        { freq: 195, endFreq: 120, start: 0.16, duration: 0.07, wave: 'triangle', volume: 0.28 },
+        { freq: 265, endFreq: 170, start: 0.24, duration: 0.06, wave: 'triangle', volume: 0.26 },
+        ...buildGamelanNote(392.0, 0.31, 0.14, 0.2),
+      ]),
+      diceImpact: makeHowl(0.11, [
+        { freq: 170, endFreq: 95, start: 0, duration: 0.08, wave: 'triangle', volume: 0.28 },
+      ]),
+      coinGain: makeHowl(0.42, [
+        ...buildGamelanNote(587.33, 0, 0.18, 0.22),
+        ...buildGamelanNote(783.99, 0.09, 0.3, 0.24),
+      ]),
+      coinLoss: makeHowl(0.42, [
+        ...buildGamelanNote(311.13, 0, 0.18, 0.22),
+        ...buildGamelanNote(220.0, 0.1, 0.3, 0.24),
+      ]),
+      cashRegister: makeHowl(0.55, [
+        ...buildGamelanNote(440.0, 0, 0.16, 0.2),
+        ...buildGamelanNote(587.33, 0.09, 0.18, 0.22),
+        ...buildGamelanNote(880.0, 0.18, 0.34, 0.24),
+      ]),
+      heavyRentLoss: makeHowl(0.7, [
+        { freq: 110.0, endFreq: 102.0, start: 0, duration: 0.65, wave: 'sine', volume: 0.3 },
+        ...buildGamelanNote(220.0, 0.06, 0.5, 0.2),
+      ]),
+      buyProperty: makeHowl(0.54, [
+        ...buildGamelanNote(293.66, 0, 0.18, 0.22),
+        ...buildGamelanNote(392.0, 0.09, 0.2, 0.22),
+        ...buildGamelanNote(587.33, 0.18, 0.34, 0.25),
+      ]),
+      double: makeHowl(0.56, [
+        ...buildGamelanNote(440.0, 0, 0.16, 0.22),
+        ...buildGamelanNote(587.33, 0.09, 0.18, 0.22),
+        ...buildGamelanNote(880.0, 0.18, 0.35, 0.26),
+      ]),
+      win: makeHowl(1.25, [
+        { freq: 110.0, start: 0, duration: 1.2, wave: 'sine', volume: 0.28 },
+        ...buildGamelanNote(293.66, 0.05, 0.3, 0.2),
+        ...buildGamelanNote(392.0, 0.18, 0.3, 0.22),
+        ...buildGamelanNote(523.25, 0.32, 0.32, 0.24),
+        ...buildGamelanNote(587.33, 0.48, 0.68, 0.28),
+      ]),
+      cardDraw: makeHowl(0.38, [
+        ...buildGamelanNote(523.25, 0, 0.16, 0.22),
+        ...buildGamelanNote(622.25, 0.1, 0.24, 0.22),
+      ]),
+      buildHouse: makeHowl(0.42, [
+        ...buildGamelanNote(392.0, 0, 0.16, 0.22),
+        ...buildGamelanNote(523.25, 0.1, 0.28, 0.24),
+      ]),
+      buildHotel: makeHowl(0.85, [
+        { freq: 110.0, start: 0, duration: 0.8, wave: 'sine', volume: 0.26 },
+        ...buildGamelanNote(392.0, 0.05, 0.22, 0.22),
+        ...buildGamelanNote(523.25, 0.16, 0.24, 0.22),
+        ...buildGamelanNote(783.99, 0.28, 0.5, 0.25),
+      ]),
+      auctionBid: makeHowl(0.28, [
+        ...buildGamelanNote(587.33, 0, 0.12, 0.22),
+        ...buildGamelanNote(783.99, 0.07, 0.18, 0.22),
+      ]),
+      uiDeny: makeHowl(0.28, [
+        { freq: 165, endFreq: 120, start: 0, duration: 0.22, wave: 'triangle', volume: 0.24 },
+      ]),
+      chatPop: makeHowl(0.22, [
+        ...buildGamelanNote(622.25, 0, 0.18, 0.18),
+      ]),
+      taunt: makeHowl(0.35, [
+        ...buildGamelanNote(440.0, 0, 0.12, 0.2),
+        ...buildGamelanNote(311.13, 0.1, 0.12, 0.2),
+        ...buildGamelanNote(587.33, 0.2, 0.14, 0.2),
+      ]),
+      turnAlert: makeHowl(
+        0.65,
+        [
+          { freq: 146.83, start: 0, duration: 0.58, wave: 'sine', volume: 0.24 },
+          ...buildGamelanNote(440.0, 0.06, 0.24, 0.24),
+          ...buildGamelanNote(587.33, 0.18, 0.42, 0.26),
+        ],
+        0.78,
+      ),
+      diceMorph: makeHowl(
+        0.54,
+        [
+          ...buildGamelanNote(587.33, 0, 0.16, 0.2),
+          ...buildGamelanNote(783.99, 0.1, 0.18, 0.22),
+          ...buildGamelanNote(880.0, 0.2, 0.3, 0.24),
+        ],
+        0.65,
+      ),
+    }
+
+    this.keratonHopSfx = Array.from({ length: 11 }, (_, idx) => {
+      const freq = PELOG_NOTES[idx % PELOG_NOTES.length] ?? 293.66
+      return makeHowl(0.16, buildGamelanNote(freq, 0, 0.14, 0.22), 0.58)
+    })
+
+    this.keratonBgm = new Howl({
+      src: ['/audio/keraton-gamelan.ogg'],
+      format: ['ogg'],
+      loop: true,
+      volume: 0.44,
+    })
+  }
+
+  private getActiveBgm(): Howl | null {
+    return this.theme === 'keraton' ? this.keratonBgm : this.bgm
+  }
+
+  setTheme(nextTheme: SoundTheme) {
+    if (this.theme === nextTheme) return
+    const prevBgm = this.getActiveBgm()
+    const wasPlaying = Boolean(prevBgm?.playing())
+    this.theme = nextTheme
+    if (!this.initialized) return
+    // Always stop both tracks first so map audio can never leak or overlap when exiting a match
+    this.bgm?.stop()
+    this.keratonBgm?.stop()
+    const nextBgm = this.getActiveBgm()
+    if ((this.bgmStarted || wasPlaying) && !this.bgmMuted && nextBgm && !nextBgm.playing()) {
+      nextBgm.play()
+    }
   }
 
   private playKey(key: SfxKey) {
     if (this.muted) return
     this.ensureInit()
-    this.sfx[key]?.play()
+    const bank = this.theme === 'keraton' ? this.keratonSfx : this.sfx
+    ;(bank[key] ?? this.sfx[key])?.play()
   }
 
   setMuted(muted: boolean) {
@@ -256,11 +407,13 @@ class SoundManager {
   setBgmMuted(muted: boolean) {
     this.bgmMuted = muted
     Howler.mute(this.muted && this.bgmMuted)
-    if (!this.bgm) return
+    const active = this.getActiveBgm()
+    if (!active) return
     if (muted) {
-      this.bgm.pause()
-    } else if (this.bgmStarted && !this.bgm.playing()) {
-      this.bgm.play()
+      this.bgm?.pause()
+      this.keratonBgm?.pause()
+    } else if (this.bgmStarted && !active.playing()) {
+      active.play()
     }
   }
 
@@ -271,8 +424,9 @@ class SoundManager {
   startBgm() {
     this.ensureInit()
     this.bgmStarted = true
-    if (this.bgm && !this.bgmMuted && !this.bgm.playing()) {
-      this.bgm.play()
+    const active = this.getActiveBgm()
+    if (active && !this.bgmMuted && !active.playing()) {
+      active.play()
     }
   }
 
@@ -283,7 +437,8 @@ class SoundManager {
   playDiceImpact(intensity = 0.7) {
     if (this.muted) return
     this.ensureInit()
-    const h = this.sfx.diceImpact
+    const bank = this.theme === 'keraton' ? this.keratonSfx : this.sfx
+    const h = bank.diceImpact ?? this.sfx.diceImpact
     if (!h) return
     h.volume(Math.max(0.15, Math.min(0.65, intensity * 0.6)))
     h.play()
@@ -292,8 +447,9 @@ class SoundManager {
   playHop(stepIndex = 0) {
     if (this.muted) return
     this.ensureInit()
-    const idx = Math.max(0, Math.min(this.hopSfx.length - 1, stepIndex))
-    this.hopSfx[idx]?.play()
+    const hops = this.theme === 'keraton' ? this.keratonHopSfx : this.hopSfx
+    const idx = Math.max(0, Math.min(hops.length - 1, stepIndex))
+    hops[idx]?.play()
   }
 
   playCoinGain() {

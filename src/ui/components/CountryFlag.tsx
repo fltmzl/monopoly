@@ -7,6 +7,16 @@ export function CountryFlag({
   code: AsianCountryCode
   className?: string
 }) {
+  if (code.startsWith('jt_')) {
+    return (
+      <img
+        src={`/logos/jateng/${code}.png`}
+        alt={code.toUpperCase()}
+        className={`shrink-0 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] ${className}`}
+      />
+    )
+  }
+
   return (
     <svg
       viewBox="0 0 30 20"

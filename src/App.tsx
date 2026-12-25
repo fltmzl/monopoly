@@ -37,6 +37,7 @@ import { GameButton } from './ui/components'
 
 export function App() {
   const screen = useGameStore((s) => s.screen)
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const onlinePausedByHost = useGameStore((s) => s.onlinePausedByHost)
@@ -67,6 +68,13 @@ export function App() {
   const amnestyResponder = pendingAmnesty
     ? players.find((p) => p.id === pendingAmnesty.responderId)
     : null
+
+  // Map-specific BGM (Keraton Gamelan on Jawa Tengah) only plays while actively inside a match;
+  // leaving/exiting back to the lobby always resets cleanly to the main default soundtrack.
+  useEffect(() => {
+    const shouldPlayKeraton = screen === 'playing' && boardPreset === 'jateng_56'
+    soundFX.setTheme(shouldPlayKeraton ? 'keraton' : 'default')
+  }, [screen, boardPreset])
 
   // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, incoming trade, or amnesty)
   useEffect(() => {
