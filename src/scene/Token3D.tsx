@@ -5087,6 +5087,124 @@ function getMonkeyTailGeometry(): THREE.TubeGeometry {
   return cachedMonkeyTailGeo
 }
 
+let cachedMonkeyTorsoGeo: THREE.LatheGeometry | null = null
+function getMonkeyTorsoGeometry(): THREE.LatheGeometry {
+  if (cachedMonkeyTorsoGeo) return cachedMonkeyTorsoGeo
+  // Single seamless V-tapered warrior ape torso: narrow athletic waist -> broad heroic chest -> traps -> neck!
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.008, 0.0),
+    new THREE.Vector2(0.056, 0.012),
+    new THREE.Vector2(0.062, 0.036),
+    new THREE.Vector2(0.054, 0.066), // tight athletic waist
+    new THREE.Vector2(0.066, 0.104), // lats widening
+    new THREE.Vector2(0.084, 0.144), // broad heroic chest
+    new THREE.Vector2(0.082, 0.166), // upper chest
+    new THREE.Vector2(0.064, 0.186), // sloping traps
+    new THREE.Vector2(0.044, 0.204), // strong neck
+    new THREE.Vector2(0.036, 0.222), // neck top inside head
+    new THREE.Vector2(0.006, 0.226),
+  ]
+  // phiStart = Math.PI puts u = 0.5 dead center on the +Z front chest (no front seam!)
+  const geo = new THREE.LatheGeometry(pts, 28, Math.PI, Math.PI * 2)
+  geo.computeVertexNormals()
+  cachedMonkeyTorsoGeo = geo
+  return geo
+}
+
+let cachedMonkeyTorsoTex: THREE.CanvasTexture | null = null
+function getMonkeyTorsoTexture(): THREE.CanvasTexture {
+  if (cachedMonkeyTorsoTex) return cachedMonkeyTorsoTex
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')
+  if (ctx) {
+    // Base rich dark warrior ape fur
+    ctx.fillStyle = '#54341d'
+    ctx.fillRect(0, 0, 512, 512)
+
+    // Subtle darker back/side muscle contour shading
+    const sideGrad = ctx.createLinearGradient(0, 0, 512, 0)
+    sideGrad.addColorStop(0, 'rgba(30, 16, 6, 0.35)')
+    sideGrad.addColorStop(0.28, 'rgba(30, 16, 6, 0.0)')
+    sideGrad.addColorStop(0.72, 'rgba(30, 16, 6, 0.0)')
+    sideGrad.addColorStop(1, 'rgba(30, 16, 6, 0.35)')
+    ctx.fillStyle = sideGrad
+    ctx.fillRect(0, 0, 512, 512)
+
+    // Sculpted V-shaped tan chest & abs area centered at u = 0.5 (x = 256)
+    ctx.save()
+    ctx.fillStyle = '#c49363'
+    ctx.beginPath()
+    ctx.moveTo(192, 148)
+    ctx.quadraticCurveTo(256, 128, 320, 148)
+    ctx.quadraticCurveTo(332, 215, 304, 288)
+    ctx.quadraticCurveTo(294, 348, 282, 392)
+    ctx.quadraticCurveTo(256, 405, 230, 392)
+    ctx.quadraticCurveTo(218, 348, 208, 288)
+    ctx.quadraticCurveTo(180, 215, 192, 148)
+    ctx.closePath()
+    ctx.fill()
+
+    // Crisp painted pectoral muscle shading (defined chest without bubbly spheres!)
+    ctx.strokeStyle = 'rgba(84, 52, 29, 0.52)'
+    ctx.lineCap = 'round'
+    ctx.lineWidth = 6
+    ctx.beginPath()
+    ctx.moveTo(202, 232)
+    ctx.quadraticCurveTo(228, 244, 252, 232)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(310, 232)
+    ctx.quadraticCurveTo(284, 244, 260, 232)
+    ctx.stroke()
+
+    // Center sternum & subtle sculpted 4-pack abs lines
+    ctx.lineWidth = 4
+    ctx.strokeStyle = 'rgba(84, 52, 29, 0.38)'
+    ctx.beginPath()
+    ctx.moveTo(256, 166)
+    ctx.lineTo(256, 376)
+    ctx.stroke()
+    for (const ay of [276, 316, 354]) {
+      ctx.beginPath()
+      ctx.moveTo(224, ay)
+      ctx.quadraticCurveTo(256, ay + 8, 288, ay)
+      ctx.stroke()
+    }
+
+    // Diagonal crimson battle scar + white stitches flush across the sculpted chest!
+    ctx.strokeStyle = '#7f1d1d'
+    ctx.lineWidth = 11
+    ctx.beginPath()
+    ctx.moveTo(216, 202)
+    ctx.lineTo(298, 296)
+    ctx.stroke()
+    ctx.strokeStyle = '#dc2626'
+    ctx.lineWidth = 5
+    ctx.beginPath()
+    ctx.moveTo(219, 205)
+    ctx.lineTo(295, 293)
+    ctx.stroke()
+    ctx.strokeStyle = '#f8fafc'
+    ctx.lineWidth = 4
+    for (const f of [0.24, 0.5, 0.76]) {
+      const sx = 216 + (298 - 216) * f
+      const sy = 202 + (296 - 202) * f
+      ctx.beginPath()
+      ctx.moveTo(sx - 10, sy + 8)
+      ctx.lineTo(sx + 10, sy - 8)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  cachedMonkeyTorsoTex = tex
+  return tex
+}
+
 // Suave, Charismatic Stylized Lion token with glossy crimson-auburn sweeping pompadour & flowing teardrop chest mane,
 // warm terracotta-orange feline body, cream-toed paws, proud swagger & mighty roar!
 function LionTokenModel({
@@ -5416,9 +5534,64 @@ function LionTokenModel({
   )
 }
 
-// Fierce Battle-Scarred Monkey token (Monyet Sangar Penuh Bekas Luka!)
-// Connected hips & continuous curly tail, articulated elbows that actually pound his scarred chest,
-// and authentic four-legged knuckle-running primate leap when moving on the board!
+// Reusable Sun Go Kong Magic Staff (Ruyi Jingu Bang / Tongkat Sakti)
+function SunGoKongStaffMesh() {
+  return (
+    <group>
+      {/* Glossy crimson-red enchanted shaft */}
+      <mesh castShadow>
+        <cylinderGeometry args={[0.0115, 0.0115, 0.34, 14]} />
+        <meshStandardMaterial color="#b91c1c" roughness={0.26} metalness={0.28} />
+      </mesh>
+      {/* Center golden grip band */}
+      <mesh>
+        <cylinderGeometry args={[0.0132, 0.0132, 0.048, 14]} />
+        <meshStandardMaterial
+          color="#facc15"
+          emissive="#f59e0b"
+          emissiveIntensity={0.28}
+          metalness={0.82}
+          roughness={0.18}
+        />
+      </mesh>
+      {/* Ornate gleaming golden end-caps + decorative rings + lotus tips on both ends */}
+      {[-1, 1].map((dir) => (
+        <group key={`staff-end-${dir}`} position={[0, dir * 0.195, 0]}>
+          {/* Gold end sleeve */}
+          <mesh castShadow>
+            <cylinderGeometry args={[0.0145, 0.0145, 0.072, 14]} />
+            <meshStandardMaterial
+              color="#facc15"
+              emissive="#f59e0b"
+              emissiveIntensity={0.35}
+              metalness={0.85}
+              roughness={0.16}
+            />
+          </mesh>
+          {/* Twin raised ornate gold rings */}
+          <mesh position={[0, -dir * 0.032, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.0155, 0.0038, 8, 18]} />
+            <meshStandardMaterial color="#fde047" emissive="#f59e0b" emissiveIntensity={0.45} metalness={0.88} roughness={0.14} />
+          </mesh>
+          <mesh position={[0, dir * 0.022, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.0165, 0.004, 8, 18]} />
+            <meshStandardMaterial color="#fde047" emissive="#f59e0b" emissiveIntensity={0.45} metalness={0.88} roughness={0.14} />
+          </mesh>
+          {/* Rounded golden finial cap */}
+          <mesh position={[0, dir * 0.038, 0]} scale={[1.05, 0.85, 1.05]}>
+            <sphereGeometry args={[0.0155, 12, 10]} />
+            <meshStandardMaterial color="#fef08a" emissive="#f59e0b" emissiveIntensity={0.48} metalness={0.88} roughness={0.14} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+// Fierce Battle-Scarred Monkey Warrior (Monyet Sangar + Tongkat Sakti Sun Go Kong!)
+// Carries his glowing crimson-and-gold Ruyi Jingu Bang diagonally across his back,
+// draws & twirls the magic staff like Sun Go Kong / beats his scarred chest when idle,
+// and sprints on all fours like an authentic primate when moving across the Monopoly board!
 function MonkeyTokenModel({
   color,
   motionRef,
@@ -5437,11 +5610,18 @@ function MonkeyTokenModel({
   const leftLegRef = useRef<THREE.Group>(null)
   const rightLegRef = useRef<THREE.Group>(null)
   const tailRef = useRef<THREE.Group>(null)
+  const backStaffRef = useRef<THREE.Group>(null)
+  const handStaffRef = useRef<THREE.Group>(null)
+  const handStaffSpinRef = useRef<THREE.Group>(null)
+  const staffAuraRef = useRef<THREE.Mesh>(null)
 
   const yawRef = useRef(0.32)
   const runPhaseRef = useRef(0)
   const tailPhaseRef = useRef(0)
+  const staffSpinRef = useRef(0)
   const tailGeo = useMemo(() => getMonkeyTailGeometry(), [])
+  const torsoGeo = useMemo(() => getMonkeyTorsoGeometry(), [])
+  const torsoTex = useMemo(() => getMonkeyTorsoTexture(), [])
 
   useFrame((state, delta) => {
     const body = bodyRef.current
@@ -5457,10 +5637,13 @@ function MonkeyTokenModel({
     const bankrupt = m?.bankrupt ?? false
 
     if (bankrupt) {
+      body.rotation.order = 'YXZ'
       body.position.set(0, 0.05, 0)
       body.rotation.set(0.24, yawRef.current, Math.PI * 0.44)
       if (headRef.current) headRef.current.rotation.set(0.3, 0, 0)
       if (jawRef.current) jawRef.current.rotation.set(0, 0, 0)
+      if (backStaffRef.current) backStaffRef.current.visible = true
+      if (handStaffRef.current) handStaffRef.current.visible = false
       return
     }
 
@@ -5468,7 +5651,7 @@ function MonkeyTokenModel({
       const targetYaw = Math.atan2(m.dx, m.dz)
       yawRef.current = lerpAngle(yawRef.current, targetYaw, 1 - Math.exp(-14 * dt))
     } else {
-      yawRef.current = lerpAngle(yawRef.current, 0.32, 1 - Math.exp(-4 * dt))
+      yawRef.current = lerpAngle(yawRef.current, 0.32, 1 - Math.exp(-5 * dt))
     }
 
     runPhaseRef.current += dt * (3.0 + blend * 11.8)
@@ -5476,29 +5659,59 @@ function MonkeyTokenModel({
     const rp = runPhaseRef.current + seed
     const tp = tailPhaseRef.current + seed
 
-    // Intimidating chest-beating rage snarl when idle / on turn!
-    const rageCycle = (t * 0.8 + seed) % 4.0
-    const canRage = !inJail && blend < 0.12 && (isTurn ? rageCycle < 1.65 : rageCycle < 1.25)
-    const rage = canRage ? Math.sin((rageCycle / (isTurn ? 1.65 : 1.25)) * Math.PI) : 0
+    // 7.6s fierce idle cycle (disabled in jail or while moving):
+    // 0.0 - 1.7s: Fierce chest-beating rage snarl (staff strapped on back)
+    // 1.7 - 2.6s: Pause / battle stance
+    // 2.6 - 3.2s: Right arm reaches over shoulder to draw Tongkat Sakti
+    // 3.2 - 5.9s: Sun Go Kong rapid staff-twirl showcase + glowing golden aura ring!
+    // 5.9 - 6.6s: Reach back to stow Tongkat Sakti on back
+    // 6.6 - 7.6s: Battle stance ready for next loop
+    const idleAct = !inJail && blend < 0.12 ? 1 - THREE.MathUtils.smoothstep(blend, 0.0, 0.12) : 0
+    const cycle = (t + seed * 1.7) % 7.6
+
+    const rageWindow = cycle < 1.65 ? Math.sin((cycle / 1.65) * Math.PI) : 0
+    const rage = rageWindow * idleAct
     const poundWave = Math.sin(t * 17 + seed)
 
+    const reachDraw =
+      (THREE.MathUtils.smoothstep(cycle, 2.55, 2.95) * (1 - THREE.MathUtils.smoothstep(cycle, 3.05, 3.35)) +
+        THREE.MathUtils.smoothstep(cycle, 5.85, 6.15) * (1 - THREE.MathUtils.smoothstep(cycle, 6.25, 6.6))) *
+      idleAct
+    const staffTwirl =
+      THREE.MathUtils.smoothstep(cycle, 3.1, 3.45) *
+      (1 - THREE.MathUtils.smoothstep(cycle, 5.6, 5.95)) *
+      idleAct
+
+    const staffDrawn = idleAct > 0.35 && cycle > 3.0 && cycle < 6.18
+    if (backStaffRef.current) backStaffRef.current.visible = !staffDrawn
+    if (handStaffRef.current) handStaffRef.current.visible = staffDrawn
+
+    staffSpinRef.current += dt * (1.2 + staffTwirl * 16.5)
+    if (handStaffSpinRef.current) {
+      handStaffSpinRef.current.rotation.x = staffSpinRef.current
+    }
+    if (staffAuraRef.current) {
+      staffAuraRef.current.visible = staffDrawn && staffTwirl > 0.25
+      const auraPulse = 0.92 + Math.sin(t * 18 + seed) * 0.12
+      staffAuraRef.current.scale.setScalar(auraPulse * Math.max(0.01, staffTwirl))
+    }
+
     const idleBreath = Math.sin(t * (inJail ? 1.5 : 2.6) + seed) * (inJail ? 0.003 : 0.007)
-    // Authentic monkey bounding gallop: crouched launch + springy primate hops!
     const monkeyBound = (0.5 - 0.5 * Math.cos(rp * 2)) * 0.095 * blend
     const crouchDrop = -0.032 * blend
-    const rageHop = rage * 0.018
+    const rageHop = rage * 0.018 + staffTwirl * 0.012
 
+    body.rotation.order = 'YXZ'
     body.position.set(0, idleBreath * (1 - blend) + crouchDrop + monkeyBound + rageHop, 0)
     body.rotation.set(0, yawRef.current, Math.sin(rp) * 0.09 * blend)
 
     if (torsoRef.current) {
-      // Hunched forward into authentic 4-legged primate knuckle-run when moving; puffs chest up when chest-beating!
       const walkPitch = 0.72 * blend + Math.cos(rp) * 0.16 * blend
-      const idlePitch = 0.12 * (1 - blend) - rage * 0.24
-      torsoRef.current.rotation.set(idlePitch + walkPitch, 0, 0)
+      const idlePitch = 0.1 * (1 - blend) - rage * 0.22 - staffTwirl * 0.08
+      torsoRef.current.rotation.set(idlePitch + walkPitch, staffTwirl * 0.22, 0)
     }
 
-    // Agile primate hind legs tuck & spring forward in sync with bounding gallop
+    // Agile primate hind legs
     const legDrive = Math.sin(rp + Math.PI)
     if (leftLegRef.current) {
       leftLegRef.current.rotation.x = (-0.25 + legDrive * 0.78) * blend
@@ -5507,9 +5720,7 @@ function MonkeyTokenModel({
       rightLegRef.current.rotation.x = (-0.25 + Math.sin(rp + Math.PI + 0.55) * 0.78) * blend
     }
 
-    // Articulated upper arms + bent elbows:
-    // - Rage idle: elbows bend sharply inward so fists literally POUND his scarred chest alternately!
-    // - Moving: long arms reach down & forward in authentic monkey knuckle-walking / bounding gallop!
+    // Articulated arms: chest-beating, Sun Go Kong staff-draw & spin, and 4-legged primate knuckle-run!
     const lPound = Math.max(0, poundWave)
     const rPound = Math.max(0, -poundWave)
 
@@ -5517,24 +5728,27 @@ function MonkeyTokenModel({
       const idleX = -0.16
       const rageX = -0.78 - lPound * 0.28
       const runX = -1.05 + Math.sin(rp) * 0.72
+      let ax = THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend)
+      ax = THREE.MathUtils.lerp(ax, -0.42, staffTwirl)
+
       const idleZ = 0.2
       const rageZ = 0.52 - lPound * 0.22
       const runZ = 0.12
-      leftArmRef.current.rotation.set(
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend),
-        THREE.MathUtils.lerp(0, 0.35 * rage, 1 - blend),
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend),
-      )
+      let az = THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend)
+      az = THREE.MathUtils.lerp(az, 0.48, staffTwirl)
+
+      leftArmRef.current.rotation.set(ax, THREE.MathUtils.lerp(0, 0.35 * rage, 1 - blend), az)
     }
     if (leftElbowRef.current) {
-      // Bend forearm sharply inward onto his chest during rage pounding!
       const rageBendX = -1.45 - lPound * 0.35
       const rageBendZ = -0.85 - lPound * 0.35
       const runBendX = -0.22 * blend
+      let ex = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend)
+      ex = THREE.MathUtils.lerp(ex, -0.65, staffTwirl)
       leftElbowRef.current.rotation.set(
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend),
+        ex,
         0,
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.08, rageBendZ, rage), 0, blend),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.08, rageBendZ, rage), 0, Math.max(blend, staffTwirl)),
       )
     }
 
@@ -5542,48 +5756,57 @@ function MonkeyTokenModel({
       const idleX = -0.16
       const rageX = -0.78 - rPound * 0.28
       const runX = -1.05 + Math.sin(rp + 0.6) * 0.72
+      let ax = THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend)
+      ax = THREE.MathUtils.lerp(ax, -2.55, reachDraw)
+      ax = THREE.MathUtils.lerp(ax, -1.18 + Math.sin(t * 7 + seed) * 0.1, staffTwirl)
+
       const idleZ = -0.2
       const rageZ = -0.52 + rPound * 0.22
       const runZ = -0.12
-      rightArmRef.current.rotation.set(
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend),
-        THREE.MathUtils.lerp(0, -0.35 * rage, 1 - blend),
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend),
-      )
+      let az = THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend)
+      az = THREE.MathUtils.lerp(az, -0.35, reachDraw)
+      az = THREE.MathUtils.lerp(az, -0.45, staffTwirl)
+
+      rightArmRef.current.rotation.set(ax, THREE.MathUtils.lerp(0, -0.35 * rage, 1 - blend), az)
     }
     if (rightElbowRef.current) {
       const rageBendX = -1.45 - rPound * 0.35
       const rageBendZ = 0.85 + rPound * 0.35
       const runBendX = -0.22 * blend
+      let ex = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend)
+      ex = THREE.MathUtils.lerp(ex, -0.85, reachDraw)
+      ex = THREE.MathUtils.lerp(ex, -0.35, staffTwirl)
       rightElbowRef.current.rotation.set(
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend),
+        ex,
         0,
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.08, rageBendZ, rage), 0, blend),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.08, rageBendZ, rage), 0, Math.max(blend, reachDraw, staffTwirl)),
       )
     }
 
-    // Head lifts up to look forward during hunched monkey knuckle-sprint!
     if (headRef.current) {
-      const headPitch = inJail ? 0.26 : -0.58 * blend - rage * 0.12
+      const headPitch = inJail ? 0.26 : -0.58 * blend - rage * 0.12 - staffTwirl * 0.08
       const headYaw = inJail
         ? 0
-        : Math.sin(t * (rage > 0.2 ? 6.0 : 1.5) + seed) * (rage > 0.2 ? 0.2 : isTurn ? 0.18 : 0.09) * (1 - blend)
+        : Math.sin(t * (rage > 0.2 ? 6.0 : 1.8) + seed) *
+          (rage > 0.2 ? 0.2 : staffTwirl > 0.2 ? 0.16 : isTurn ? 0.18 : 0.09) *
+          (1 - blend)
       headRef.current.rotation.set(headPitch, headYaw, 0)
     }
 
     if (jawRef.current) {
-      jawRef.current.rotation.x = 0.12 + rage * 0.38 + Math.abs(Math.sin(rp)) * 0.18 * blend
+      jawRef.current.rotation.x =
+        0.04 + rage * 0.42 + staffTwirl * 0.18 + Math.abs(Math.sin(rp)) * 0.18 * blend
     }
 
     if (tailRef.current) {
-      const tailWhip = Math.sin(tp) * (0.24 + 0.35 * blend + 0.22 * rage)
+      const tailWhip = Math.sin(tp) * (0.24 + 0.35 * blend + 0.22 * rage + 0.3 * staffTwirl)
       tailRef.current.rotation.set(-0.22 * blend + 0.14 * rage, tailWhip * 0.55, tailWhip * 0.65)
     }
   })
 
   return (
     <group>
-      {/* Rugged dark-slate & jungle-bark pedestal */}
+      {/* Clean compact dark-slate warrior pedestal (never blocks other players on the board!) */}
       <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.214, 0.232, 0.044, 30]} />
         <meshStandardMaterial color="#292524" roughness={0.72} metalness={0.12} />
@@ -5604,129 +5827,175 @@ function MonkeyTokenModel({
       </mesh>
 
       <group ref={bodyRef}>
-        {/* Agile muscular monkey legs firmly anchored into the pelvis/hips (ZERO gap!) */}
+        {/* Sleek tapered athletic monkey warrior legs (zero stacked spheres!) */}
         {[
-          { ref: leftLegRef, x: 0.048 },
-          { ref: rightLegRef, x: -0.048 },
+          { ref: leftLegRef, x: 0.044 },
+          { ref: rightLegRef, x: -0.044 },
         ].map((leg, idx) => (
-          <group key={idx} ref={leg.ref} position={[leg.x, 0.215, 0]}>
-            {/* Hip socket joint */}
-            <mesh>
-              <sphereGeometry args={[0.028, 10, 8]} />
+          <group key={idx} ref={leg.ref} position={[leg.x, 0.212, 0]}>
+            {/* Tapered thigh -> lean calf */}
+            <mesh position={[0, -0.064, 0]} castShadow>
+              <cylinderGeometry args={[0.028, 0.019, 0.132, 12]} />
               <meshStandardMaterial color="#4a2e19" roughness={0.65} />
             </mesh>
-            <mesh position={[0, -0.068, 0]} castShadow>
-              <capsuleGeometry args={[0.024, 0.095, 8, 12]} />
-              <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+            {/* Golden Sun Wukong ankle wrap */}
+            <mesh position={[0, -0.116, 0]}>
+              <cylinderGeometry args={[0.021, 0.021, 0.018, 12]} />
+              <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.22} />
             </mesh>
-            <mesh position={[0, -0.136, 0.016]} scale={[1.05, 0.62, 1.38]} castShadow>
-              <sphereGeometry args={[0.025, 10, 8]} />
-              <meshStandardMaterial color="#b38458" roughness={0.58} />
-            </mesh>
+            {/* Sculpted rounded primate foot with toes (not boxy!) */}
+            <group position={[0, -0.135, 0.014]}>
+              <mesh rotation={[Math.PI / 2, 0, 0]} scale={[1.05, 1.0, 0.56]} castShadow>
+                <capsuleGeometry args={[0.02, 0.024, 6, 10]} />
+                <meshStandardMaterial color="#b38458" roughness={0.56} />
+              </mesh>
+              {[-0.012, 0, 0.012].map((tx, tIdx) => (
+                <mesh key={`mtoe-${tIdx}`} position={[tx, -0.004, 0.024]} scale={[0.9, 0.72, 1.15]}>
+                  <sphereGeometry args={[0.0068, 8, 6]} />
+                  <meshStandardMaterial color="#c49363" roughness={0.56} />
+                </mesh>
+              ))}
+            </group>
           </group>
         ))}
 
-        {/* Hunched Muscular Monkey Torso anchored directly onto the hips */}
-        <group ref={torsoRef} position={[0, 0.195, 0]}>
-          {/* Pelvis / lower torso */}
-          <mesh position={[0, 0.025, 0]} scale={[1.05, 0.85, 0.95]} castShadow>
-            <sphereGeometry args={[0.068, 16, 12]} />
-            <meshStandardMaterial color="#4a2e19" roughness={0.66} />
-          </mesh>
-          {/* Main muscular torso */}
-          <mesh position={[0, 0.105, 0]} scale={[1.08, 1.15, 0.96]} castShadow>
-            <sphereGeometry args={[0.082, 18, 16]} />
-            <meshStandardMaterial color="#54341d" roughness={0.66} />
-          </mesh>
-          {/* Broad muscular shoulders */}
-          <mesh position={[0, 0.168, 0.008]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <capsuleGeometry args={[0.04, 0.092, 8, 12]} />
-            <meshStandardMaterial color="#4a2e19" roughness={0.66} />
-          </mesh>
-          {/* Tan chest patch */}
-          <mesh position={[0, 0.108, 0.056]} scale={[0.92, 1.05, 0.55]}>
-            <sphereGeometry args={[0.062, 14, 12]} />
-            <meshStandardMaterial color="#b38458" roughness={0.58} />
+        {/* Single Seamless Sculpted V-Tapered Warrior Torso (LatheGeometry + Painted Muscles/Scar!) */}
+        <group ref={torsoRef} position={[0, 0.192, 0]}>
+          <mesh geometry={torsoGeo} scale={[1.08, 1.0, 0.82]} castShadow>
+            <meshStandardMaterial map={torsoTex} roughness={0.62} />
           </mesh>
 
-          {/* Deep jagged diagonal battle scar across monkey's chest + stitch marks! */}
-          <mesh position={[0.004, 0.115, 0.09]} rotation={[0, 0, -0.68]}>
-            <capsuleGeometry args={[0.0055, 0.088, 6, 8]} />
-            <meshStandardMaterial color="#991b1b" roughness={0.48} />
+          {/* Sun Go Kong Crimson & Gold Warrior Belt + Front Loincloth Tabard! */}
+          <mesh position={[0, 0.052, 0]} scale={[1.1, 1.0, 0.86]} castShadow>
+            <cylinderGeometry args={[0.058, 0.06, 0.024, 18]} />
+            <meshStandardMaterial color="#991b1b" roughness={0.42} />
           </mesh>
-          <mesh position={[0.004, 0.115, 0.092]} rotation={[0, 0, -0.68]}>
-            <capsuleGeometry args={[0.0025, 0.078, 4, 8]} />
-            <meshStandardMaterial color="#ef4444" roughness={0.42} />
+          {/* Gleaming gold belt buckle plaque */}
+          <mesh position={[0, 0.052, 0.052]} castShadow>
+            <boxGeometry args={[0.036, 0.028, 0.012]} />
+            <meshStandardMaterial
+              color="#facc15"
+              emissive="#f59e0b"
+              emissiveIntensity={0.25}
+              metalness={0.82}
+              roughness={0.18}
+            />
           </mesh>
-          {[-0.025, 0, 0.025].map((off, sIdx) => (
-            <mesh
-              key={`cstitch-${sIdx}`}
-              position={[0.004 + off * 0.62, 0.115 - off * 0.78, 0.093]}
-              rotation={[0, 0, 0.88]}
-            >
-              <boxGeometry args={[0.018, 0.0032, 0.003]} />
-              <meshStandardMaterial color="#f5e6d3" roughness={0.5} />
-            </mesh>
-          ))}
+          {/* Sleek crimson-and-gold front warrior tabard draping cleanly over pelvis */}
+          <mesh position={[0, 0.012, 0.054]} rotation={[-0.08, 0, 0]} castShadow>
+            <boxGeometry args={[0.048, 0.068, 0.008]} />
+            <meshStandardMaterial color="#b91c1c" roughness={0.45} />
+          </mesh>
+          <mesh position={[0, 0.012, 0.056]} rotation={[-0.08, 0, 0]}>
+            <boxGeometry args={[0.054, 0.01, 0.008]} />
+            <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
+          </mesh>
+
+          {/* Sun Go Kong's Magic Staff (Ruyi Jingu Bang / Tongkat Sakti) strapped diagonally across his back! */}
+          <group ref={backStaffRef} position={[0, 0.128, -0.076]} rotation={[0.08, 0, -0.58]}>
+            <SunGoKongStaffMesh />
+          </group>
+          {/* Sleek diagonal leather back-strap */}
+          <mesh position={[0, 0.12, 0.0]} rotation={[0, 0, -0.58]} scale={[1.08, 1.04, 0.86]}>
+            <torusGeometry args={[0.082, 0.006, 6, 22]} />
+            <meshStandardMaterial color="#3b1d0c" roughness={0.7} />
+          </mesh>
 
           {/* Seamless continuous curled prehensile monkey tail anchored inside lower back! */}
-          <group ref={tailRef} position={[0, 0.032, -0.058]}>
+          <group ref={tailRef} position={[0, 0.032, -0.052]}>
             <mesh geometry={tailGeo} castShadow>
               <meshStandardMaterial color="#4a2e19" roughness={0.64} />
             </mesh>
           </group>
 
-          {/* Left articulated arm (upper arm + elbow + forearm + fist) with player-colored warrior wrap */}
-          <group ref={leftArmRef} position={[0.092, 0.166, 0.008]} rotation={[-0.16, 0, 0.2]}>
-            <mesh position={[0, -0.04, 0]} castShadow>
-              <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+          {/* Left Sleek Tapered Warrior Arm + Sharp Golden Sun Wukong Pauldron + Bracer! */}
+          <group ref={leftArmRef} position={[0.084, 0.16, 0.004]} rotation={[-0.16, 0, 0.2]}>
+            {/* Sharp stylized golden-trimmed shoulder pauldron (replaces round shoulder ball!) */}
+            <mesh position={[0.008, 0.012, 0]} rotation={[0, 0, -0.32]} scale={[1.1, 0.55, 1.05]} castShadow>
+              <cylinderGeometry args={[0.022, 0.034, 0.034, 8]} />
+              <meshStandardMaterial
+                color="#facc15"
+                emissive="#f59e0b"
+                emissiveIntensity={0.2}
+                metalness={0.82}
+                roughness={0.2}
+              />
+            </mesh>
+            {/* Sleek tapered upper arm */}
+            <mesh position={[0, -0.046, 0]} castShadow>
+              <cylinderGeometry args={[0.024, 0.02, 0.092, 12]} />
               <meshStandardMaterial color="#4a2e19" roughness={0.65} />
             </mesh>
-            <mesh position={[0, -0.038, 0]}>
-              <cylinderGeometry args={[0.0245, 0.0245, 0.024, 12]} />
-              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.42} />
+            {/* Player-colored warrior bicep wrap */}
+            <mesh position={[0, -0.044, 0]}>
+              <cylinderGeometry args={[0.025, 0.0235, 0.022, 12]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.4} />
             </mesh>
-            {/* Articulated elbow joint -> forearm & clenched fist */}
-            <group ref={leftElbowRef} position={[0, -0.08, 0]}>
-              <mesh>
-                <sphereGeometry args={[0.021, 8, 8]} />
+            {/* Articulated elbow -> tapered forearm + golden wrist bracer + fist */}
+            <group ref={leftElbowRef} position={[0, -0.092, 0]}>
+              <mesh position={[0, -0.044, 0]} castShadow>
+                <cylinderGeometry args={[0.02, 0.0165, 0.09, 12]} />
                 <meshStandardMaterial color="#4a2e19" roughness={0.65} />
               </mesh>
-              <mesh position={[0, -0.04, 0]} castShadow>
-                <capsuleGeometry args={[0.02, 0.056, 8, 12]} />
-                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              {/* Golden Sun Wukong wrist bracer */}
+              <mesh position={[0, -0.068, 0]} castShadow>
+                <cylinderGeometry args={[0.02, 0.0185, 0.026, 10]} />
+                <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
               </mesh>
-              <mesh position={[0, -0.082, 0.006]} castShadow>
-                <sphereGeometry args={[0.025, 10, 10]} />
+              <mesh position={[0, -0.094, 0.005]} castShadow>
+                <sphereGeometry args={[0.023, 10, 10]} />
                 <meshStandardMaterial color="#b38458" roughness={0.58} />
               </mesh>
             </group>
           </group>
 
-          {/* Right articulated arm (upper arm + elbow + forearm + fist) */}
-          <group ref={rightArmRef} position={[-0.092, 0.166, 0.008]} rotation={[-0.16, 0, -0.2]}>
-            <mesh position={[0, -0.04, 0]} castShadow>
-              <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+          {/* Right Sleek Tapered Warrior Arm + Sharp Golden Pauldron + Spinning Magic Staff! */}
+          <group ref={rightArmRef} position={[-0.084, 0.16, 0.004]} rotation={[-0.16, 0, -0.2]}>
+            {/* Sharp stylized golden-trimmed shoulder pauldron */}
+            <mesh position={[-0.008, 0.012, 0]} rotation={[0, 0, 0.32]} scale={[1.1, 0.55, 1.05]} castShadow>
+              <cylinderGeometry args={[0.022, 0.034, 0.034, 8]} />
+              <meshStandardMaterial
+                color="#facc15"
+                emissive="#f59e0b"
+                emissiveIntensity={0.2}
+                metalness={0.82}
+                roughness={0.2}
+              />
+            </mesh>
+            {/* Sleek tapered upper arm */}
+            <mesh position={[0, -0.046, 0]} castShadow>
+              <cylinderGeometry args={[0.024, 0.02, 0.092, 12]} />
               <meshStandardMaterial color="#4a2e19" roughness={0.65} />
             </mesh>
-            <group ref={rightElbowRef} position={[0, -0.08, 0]}>
-              <mesh>
-                <sphereGeometry args={[0.021, 8, 8]} />
+            <group ref={rightElbowRef} position={[0, -0.092, 0]}>
+              <mesh position={[0, -0.044, 0]} castShadow>
+                <cylinderGeometry args={[0.02, 0.0165, 0.09, 12]} />
                 <meshStandardMaterial color="#4a2e19" roughness={0.65} />
               </mesh>
-              <mesh position={[0, -0.04, 0]} castShadow>
-                <capsuleGeometry args={[0.02, 0.056, 8, 12]} />
-                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              {/* Golden Sun Wukong wrist bracer */}
+              <mesh position={[0, -0.068, 0]} castShadow>
+                <cylinderGeometry args={[0.02, 0.0185, 0.026, 10]} />
+                <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
               </mesh>
-              <mesh position={[0, -0.082, 0.006]} castShadow>
-                <sphereGeometry args={[0.025, 10, 10]} />
+              <mesh position={[0, -0.094, 0.005]} castShadow>
+                <sphereGeometry args={[0.023, 10, 10]} />
                 <meshStandardMaterial color="#b38458" roughness={0.58} />
               </mesh>
+              {/* Spinning Sun Go Kong Magic Staff + golden spin aura ring when drawn in hand! */}
+              <group ref={handStaffRef} position={[-0.018, -0.096, 0.015]} visible={false}>
+                <group ref={handStaffSpinRef}>
+                  <SunGoKongStaffMesh />
+                </group>
+                <mesh ref={staffAuraRef} rotation={[0, Math.PI / 2, 0]} visible={false}>
+                  <torusGeometry args={[0.205, 0.009, 8, 30]} />
+                  <meshBasicMaterial color="#fde047" transparent opacity={0.42} />
+                </mesh>
+              </group>
             </group>
           </group>
 
-          {/* Fierce Battle-Scarred Monkey Head with Claw Scars, Blinded Eye, Bandana & Bared Fangs */}
-          <group ref={headRef} position={[0, 0.262, 0.02]}>
+          {/* Fierce Battle-Scarred Monkey Head nestled cleanly on his sculpted V-tapered neck! */}
+          <group ref={headRef} position={[0, 0.244, 0.018]}>
             <mesh scale={[1.04, 1.0, 1.02]} castShadow>
               <sphereGeometry args={[0.076, 18, 16]} />
               <meshStandardMaterial color="#54341d" roughness={0.64} />
@@ -5848,37 +6117,68 @@ function MonkeyTokenModel({
               <meshStandardMaterial color="#f5e6d3" roughness={0.62} />
             </mesh>
 
-            {/* Protruding fierce monkey snout + nostrils + sharp upper fangs */}
-            <mesh position={[0, -0.022, 0.064]} scale={[1.18, 0.78, 0.92]} castShadow>
-              <sphereGeometry args={[0.042, 16, 12]} />
-              <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+            {/* Sculpted expressive monkey upper muzzle, sleek nostrils, inner mouth cavity & neat upper teeth */}
+            <mesh position={[0, -0.017, 0.062]} scale={[1.22, 0.56, 0.88]} castShadow>
+              <sphereGeometry args={[0.04, 18, 14]} />
+              <meshStandardMaterial color="#c89b6e" roughness={0.54} />
             </mesh>
+            {/* Subtle upper lip ridge & dark mouth roof cavity */}
+            <mesh position={[0, -0.027, 0.072]} scale={[1.12, 0.28, 0.78]}>
+              <sphereGeometry args={[0.035, 14, 10]} />
+              <meshStandardMaterial color="#b98b5e" roughness={0.56} />
+            </mesh>
+            <mesh position={[0, -0.031, 0.066]} scale={[0.96, 0.34, 0.72]}>
+              <sphereGeometry args={[0.032, 12, 10]} />
+              <meshStandardMaterial color="#450a0a" roughness={0.48} />
+            </mesh>
+            {/* Sleek angled monkey nostrils */}
             {[-1, 1].map((side) => (
-              <mesh key={`mnos-${side}`} position={[side * 0.012, -0.012, 0.098]}>
-                <sphereGeometry args={[0.0052, 8, 8]} />
+              <mesh
+                key={`mnos-${side}`}
+                position={[side * 0.011, -0.01, 0.095]}
+                rotation={[0, side * 0.28, side * -0.22]}
+                scale={[1.15, 0.6, 0.65]}
+              >
+                <sphereGeometry args={[0.0045, 8, 8]} />
                 <meshStandardMaterial color="#3b2110" roughness={0.5} />
               </mesh>
             ))}
+            {/* Neat curved upper teeth row + tucked sharp canines */}
+            <mesh position={[0, -0.031, 0.088]} scale={[1.05, 0.34, 0.42]}>
+              <cylinderGeometry args={[0.024, 0.022, 0.018, 12, 1, false, -Math.PI * 0.42, Math.PI * 0.84]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.22} />
+            </mesh>
             {[-1, 1].map((side) => (
-              <mesh key={`mufang-${side}`} position={[side * 0.022, -0.04, 0.09]} rotation={[Math.PI, 0, 0]}>
-                <coneGeometry args={[0.0052, 0.016, 6]} />
+              <mesh key={`mufang-${side}`} position={[side * 0.019, -0.035, 0.089]} rotation={[Math.PI, 0, side * -0.1]}>
+                <coneGeometry args={[0.0042, 0.012, 6]} />
                 <meshStandardMaterial color="#ffffff" roughness={0.18} />
               </mesh>
             ))}
 
-            {/* Articulated snarling lower jaw + sharp bared lower fangs */}
-            <group ref={jawRef} position={[0, -0.036, 0.048]}>
-              <mesh position={[0, -0.014, 0.028]} scale={[1.18, 0.68, 0.92]} castShadow>
-                <sphereGeometry args={[0.034, 14, 10]} />
-                <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+            {/* Clean articulated lower jaw with tongue, lower teeth & sculpted chin (closes flush!) */}
+            <group ref={jawRef} position={[0, -0.031, 0.048]}>
+              {/* Sculpted lower jaw & chin */}
+              <mesh position={[0, -0.014, 0.026]} scale={[1.12, 0.52, 0.88]} castShadow>
+                <sphereGeometry args={[0.033, 16, 12]} />
+                <meshStandardMaterial color="#c89b6e" roughness={0.54} />
               </mesh>
-              <mesh position={[0, -0.004, 0.026]} scale={[0.98, 0.45, 0.85]}>
+              {/* Dark inner lower mouth + pink tongue */}
+              <mesh position={[0, -0.004, 0.024]} scale={[0.92, 0.28, 0.76]}>
                 <sphereGeometry args={[0.028, 12, 8]} />
-                <meshStandardMaterial color="#7f1d1d" roughness={0.45} />
+                <meshStandardMaterial color="#450a0a" roughness={0.48} />
+              </mesh>
+              <mesh position={[0, -0.005, 0.031]} scale={[0.76, 0.24, 0.86]}>
+                <sphereGeometry args={[0.02, 10, 8]} />
+                <meshStandardMaterial color="#e11d48" roughness={0.38} />
+              </mesh>
+              {/* Neat lower teeth + tucked lower canines */}
+              <mesh position={[0, -0.002, 0.038]} scale={[0.98, 0.28, 0.38]}>
+                <cylinderGeometry args={[0.021, 0.022, 0.016, 12, 1, false, -Math.PI * 0.4, Math.PI * 0.8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.22} />
               </mesh>
               {[-1, 1].map((side) => (
-                <mesh key={`mlfang-${side}`} position={[side * 0.018, 0.005, 0.046]}>
-                  <coneGeometry args={[0.0046, 0.015, 6]} />
+                <mesh key={`mlfang-${side}`} position={[side * 0.016, 0.003, 0.041]} rotation={[0, 0, side * 0.1]}>
+                  <coneGeometry args={[0.0038, 0.011, 6]} />
                   <meshStandardMaterial color="#ffffff" roughness={0.18} />
                 </mesh>
               ))}
