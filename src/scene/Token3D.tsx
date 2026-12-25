@@ -45,6 +45,8 @@ const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
   'caping',
   'cowboy',
   'barbie',
+  'lion',
+  'monkey',
 ])
 
 function PlaneTokenModel({
@@ -5035,6 +5037,858 @@ function BarbieTokenModel({
   )
 }
 
+let cachedLionTailGeo: THREE.TubeGeometry | null = null
+function getLionTailGeometry(): THREE.TubeGeometry {
+  if (cachedLionTailGeo) return cachedLionTailGeo
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0.015),
+    new THREE.Vector3(0, -0.012, -0.05),
+    new THREE.Vector3(0, 0.01, -0.105),
+    new THREE.Vector3(0, 0.052, -0.142),
+  ])
+  cachedLionTailGeo = new THREE.TubeGeometry(curve, 16, 0.0085, 8, false)
+  return cachedLionTailGeo
+}
+
+let cachedLionChestManeGeo: THREE.LatheGeometry | null = null
+function getLionChestManeGeometry(): THREE.LatheGeometry {
+  if (cachedLionChestManeGeo) return cachedLionChestManeGeo
+  // Clean teardrop flowing chest mane sitting strictly behind the face & draping down the chest
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.004, -0.145),
+    new THREE.Vector2(0.034, -0.128),
+    new THREE.Vector2(0.064, -0.092),
+    new THREE.Vector2(0.084, -0.038),
+    new THREE.Vector2(0.088, 0.015),
+    new THREE.Vector2(0.078, 0.058),
+    new THREE.Vector2(0.048, 0.08),
+    new THREE.Vector2(0.008, 0.086),
+  ]
+  const geo = new THREE.LatheGeometry(pts, 28)
+  geo.computeVertexNormals()
+  cachedLionChestManeGeo = geo
+  return geo
+}
+
+let cachedMonkeyTailGeo: THREE.TubeGeometry | null = null
+function getMonkeyTailGeometry(): THREE.TubeGeometry {
+  if (cachedMonkeyTailGeo) return cachedMonkeyTailGeo
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0.025),
+    new THREE.Vector3(0, -0.005, -0.045),
+    new THREE.Vector3(0, 0.035, -0.095),
+    new THREE.Vector3(0, 0.105, -0.115),
+    new THREE.Vector3(0, 0.148, -0.088),
+    new THREE.Vector3(0, 0.135, -0.058),
+    new THREE.Vector3(0, 0.108, -0.07),
+  ])
+  cachedMonkeyTailGeo = new THREE.TubeGeometry(curve, 24, 0.011, 8, false)
+  return cachedMonkeyTailGeo
+}
+
+// Suave, Charismatic Stylized Lion token with glossy crimson-auburn sweeping pompadour & flowing teardrop chest mane,
+// warm terracotta-orange feline body, cream-toed paws, proud swagger & mighty roar!
+function LionTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const torsoRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const jawRef = useRef<THREE.Group>(null)
+  const roarRingRef = useRef<THREE.Mesh>(null)
+  const tailRef = useRef<THREE.Group>(null)
+  const flLegRef = useRef<THREE.Group>(null)
+  const frLegRef = useRef<THREE.Group>(null)
+  const blLegRef = useRef<THREE.Group>(null)
+  const brLegRef = useRef<THREE.Group>(null)
+
+  const yawRef = useRef(0.32)
+  const runPhaseRef = useRef(0)
+  const tailPhaseRef = useRef(0)
+  const tailGeo = useMemo(() => getLionTailGeometry(), [])
+  const chestManeGeo = useMemo(() => getLionChestManeGeometry(), [])
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    if (!body) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.05)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.06, 0)
+      body.rotation.set(0.18, yawRef.current, Math.PI * 0.44)
+      if (headRef.current) headRef.current.rotation.set(0.3, 0, 0)
+      if (jawRef.current) jawRef.current.rotation.set(0, 0, 0)
+      if (roarRingRef.current) roarRingRef.current.visible = false
+      return
+    }
+
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      yawRef.current = lerpAngle(yawRef.current, targetYaw, 1 - Math.exp(-14 * dt))
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.32, 1 - Math.exp(-4 * dt))
+    }
+
+    runPhaseRef.current += dt * (2.5 + blend * 10.5)
+    tailPhaseRef.current += dt * (2.6 + blend * 7.5)
+    const rp = runPhaseRef.current + seed
+    const tp = tailPhaseRef.current + seed
+
+    // Charismatic lion roar & proud hair-toss cycle during turn or periodically when idle
+    const roarCycle = (t * 0.75 + seed) % 4.4
+    const canRoar = !inJail && blend < 0.15 && (isTurn ? roarCycle < 1.35 : roarCycle < 0.95)
+    const roar = canRoar ? Math.sin((roarCycle / (isTurn ? 1.35 : 0.95)) * Math.PI) : 0
+
+    const idleBreath = Math.sin(t * (inJail ? 1.4 : 2.3) + seed) * (inJail ? 0.003 : 0.007)
+    const boundWave = 0.5 - 0.5 * Math.cos(rp * 2)
+    const runBounce = boundWave * 0.075 * blend
+    const runPitch = Math.sin(rp) * 0.22 * blend
+    const roarRear = -roar * 0.16
+
+    body.position.set(0, idleBreath * (1 - blend) + runBounce + roar * 0.016, 0)
+    body.rotation.set(0, yawRef.current, 0)
+
+    if (torsoRef.current) {
+      torsoRef.current.rotation.set(runPitch + roarRear, 0, Math.sin(rp * 0.5) * 0.04 * blend)
+    }
+
+    const flSwing = Math.sin(rp)
+    const frSwing = Math.sin(rp + 0.55)
+    const blSwing = Math.sin(rp + Math.PI)
+    const brSwing = Math.sin(rp + Math.PI + 0.55)
+
+    // Playful suave front-paw lift during idle pose or bounding big-cat stride when moving
+    if (flLegRef.current) flLegRef.current.rotation.x = flSwing * 0.72 * blend - roar * 0.35
+    if (frLegRef.current) frLegRef.current.rotation.x = frSwing * 0.72 * blend - roar * 0.12
+    if (blLegRef.current) blLegRef.current.rotation.x = blSwing * 0.7 * blend + roar * 0.1
+    if (brLegRef.current) brLegRef.current.rotation.x = brSwing * 0.7 * blend + roar * 0.1
+
+    if (headRef.current) {
+      const headPitch = inJail ? 0.28 : -roar * 0.22 + Math.cos(rp) * 0.1 * blend
+      const headYaw = inJail ? 0 : Math.sin(t * 1.2 + seed) * (isTurn ? 0.22 : 0.1) * (1 - blend) * (1 - roar)
+      const headTilt = inJail ? 0 : Math.sin(t * 1.5 + seed) * 0.06 * (1 - blend)
+      headRef.current.rotation.set(headPitch, headYaw, headTilt)
+    }
+
+    if (jawRef.current) {
+      jawRef.current.rotation.x = roar * 0.48 + Math.max(0, Math.sin(rp)) * 0.1 * blend
+    }
+
+    if (roarRingRef.current) {
+      const showRing = roar > 0.2
+      roarRingRef.current.visible = showRing
+      if (showRing) {
+        const p = (roarCycle * 1.6) % 1
+        roarRingRef.current.position.set(0, -0.02, 0.13 + p * 0.14)
+        roarRingRef.current.scale.setScalar(0.5 + p * 1.35)
+        const mat = roarRingRef.current.material as THREE.MeshBasicMaterial
+        mat.opacity = (1 - p) * 0.55 * roar
+      }
+    }
+
+    if (tailRef.current) {
+      const tailSwing = Math.sin(tp) * (0.22 + 0.26 * blend + 0.18 * roar)
+      tailRef.current.rotation.set(0.18 * blend + 0.12 * roar, tailSwing * 0.65, tailSwing * 0.5)
+    }
+  })
+
+  return (
+    <group>
+      {/* Savanna jungle-stone & gold pedestal */}
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.222, 0.24, 0.044, 30]} />
+        <meshStandardMaterial color="#3f2d1d" roughness={0.62} metalness={0.08} />
+      </mesh>
+      <mesh position={[0, 0.046, 0]} receiveShadow>
+        <cylinderGeometry args={[0.204, 0.212, 0.011, 30]} />
+        <meshStandardMaterial color="#d6a354" roughness={0.72} metalness={0.05} />
+      </mesh>
+      <mesh position={[0, 0.042, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.222, 0.016, 10, 34]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.28}
+          roughness={0.24}
+          metalness={0.4}
+        />
+      </mesh>
+
+      <group ref={bodyRef}>
+        <group ref={torsoRef}>
+          {/* Warm terracotta-orange sleek athletic feline body */}
+          <mesh position={[0, 0.242, -0.01]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.062, 0.168, 12, 20]} />
+            <meshStandardMaterial color="#df762c" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, 0.25, 0.056]} scale={[0.98, 1.0, 0.92]} castShadow>
+            <sphereGeometry args={[0.064, 18, 14]} />
+            <meshStandardMaterial color="#df762c" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, 0.244, -0.086]} scale={[0.94, 0.98, 1.04]} castShadow>
+            <sphereGeometry args={[0.065, 16, 14]} />
+            <meshStandardMaterial color="#df762c" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, 0.205, 0.002]} scale={[0.72, 0.5, 1.3]}>
+            <sphereGeometry args={[0.056, 14, 10]} />
+            <meshStandardMaterial color="#f5dec0" roughness={0.54} />
+          </mesh>
+
+          {/* 4 Sleek terracotta lion legs with cute sculpted cream-toed paws */}
+          {[
+            { ref: flLegRef, pos: [0.048, 0.21, 0.084] as [number, number, number] },
+            { ref: frLegRef, pos: [-0.048, 0.21, 0.084] as [number, number, number] },
+            { ref: blLegRef, pos: [0.048, 0.21, -0.086] as [number, number, number] },
+            { ref: brLegRef, pos: [-0.048, 0.21, -0.086] as [number, number, number] },
+          ].map((leg, idx) => (
+            <group key={idx} ref={leg.ref} position={leg.pos}>
+              <mesh position={[0, -0.068, 0]} castShadow>
+                <capsuleGeometry args={[0.02, 0.102, 8, 12]} />
+                <meshStandardMaterial color="#df762c" roughness={0.5} />
+              </mesh>
+              <mesh position={[0, -0.136, 0.012]} scale={[1.15, 0.62, 1.25]} castShadow>
+                <sphereGeometry args={[0.022, 12, 10]} />
+                <meshStandardMaterial color="#df762c" roughness={0.5} />
+              </mesh>
+              {/* 3 cute sculpted cream paw toes */}
+              {[-0.012, 0, 0.012].map((tx, tIdx) => (
+                <mesh key={`toe-${tIdx}`} position={[tx, -0.141, 0.032]} scale={[0.9, 0.78, 1.1]}>
+                  <sphereGeometry args={[0.0085, 8, 6]} />
+                  <meshStandardMaterial color="#f5dec0" roughness={0.48} />
+                </mesh>
+              ))}
+            </group>
+          ))}
+
+          {/* Seamless continuous curved lion tail + PLAYER-COLORED flame tuft (only tail changes color!) */}
+          <group ref={tailRef} position={[0, 0.255, -0.136]}>
+            <mesh geometry={tailGeo} castShadow>
+              <meshStandardMaterial color="#df762c" roughness={0.5} />
+            </mesh>
+            <group position={[0, 0.052, -0.142]} rotation={[-0.78, 0, 0]}>
+              <mesh castShadow>
+                <sphereGeometry args={[0.019, 10, 8]} />
+                <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.4} />
+              </mesh>
+              <mesh position={[0, 0.02, 0]} castShadow>
+                <coneGeometry args={[0.018, 0.044, 10]} />
+                <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.38} />
+              </mesh>
+            </group>
+          </group>
+
+          {/* Fierce Handsome Lion Head — orange face 100% clear in front, glossy auburn mane & crest behind! */}
+          <group ref={headRef} position={[0, 0.352, 0.128]}>
+            {/* Lush teardrop crimson-auburn mane draping cleanly over the chest without clipping */}
+            <mesh
+              geometry={chestManeGeo}
+              position={[0, -0.016, -0.012]}
+              rotation={[-0.2, 0, 0]}
+              scale={[1.08, 1.02, 0.7]}
+              castShadow
+            >
+              <meshPhysicalMaterial
+                color="#a82814"
+                roughness={0.36}
+                metalness={0.04}
+                clearcoat={0.28}
+                clearcoatRoughness={0.32}
+              />
+            </mesh>
+
+            {/* Sleek sculpted swept-back crimson-auburn pompadour hair crest hugging the top of the head */}
+            <mesh position={[-0.008, 0.074, 0.002]} rotation={[0.18, 0.12, 0.28]} scale={[0.92, 1.15, 1.25]} castShadow>
+              <sphereGeometry args={[0.04, 16, 14]} />
+              <meshPhysicalMaterial color="#c43518" roughness={0.3} clearcoat={0.35} />
+            </mesh>
+            <mesh position={[-0.036, 0.058, 0.018]} rotation={[0.22, -0.2, 0.58]} scale={[0.78, 1.2, 0.85]} castShadow>
+              <capsuleGeometry args={[0.022, 0.045, 10, 14]} />
+              <meshPhysicalMaterial color="#b82f16" roughness={0.32} clearcoat={0.32} />
+            </mesh>
+            <mesh position={[0.034, 0.062, -0.006]} rotation={[0.16, 0.2, -0.45]} scale={[0.85, 1.05, 0.95]} castShadow>
+              <capsuleGeometry args={[0.022, 0.038, 10, 14]} />
+              <meshPhysicalMaterial color="#982210" roughness={0.34} clearcoat={0.28} />
+            </mesh>
+
+            {/* Clean warm terracotta-orange lion head positioned proudly IN FRONT of the mane! */}
+            <mesh position={[0, 0.004, 0.018]} scale={[0.96, 0.96, 1.02]} castShadow>
+              <sphereGeometry args={[0.064, 20, 16]} />
+              <meshStandardMaterial color="#e88438" roughness={0.46} />
+            </mesh>
+            {/* Rounded orange lion ears peeking cleanly on top */}
+            {[-1, 1].map((side) => (
+              <group key={`ear-${side}`} position={[side * 0.052, 0.058, 0.004]}>
+                <mesh castShadow>
+                  <sphereGeometry args={[0.019, 12, 10]} />
+                  <meshStandardMaterial color="#df762c" roughness={0.5} />
+                </mesh>
+                <mesh position={[0, 0, 0.01]} scale={[0.6, 0.6, 0.4]}>
+                  <sphereGeometry args={[0.015, 10, 8]} />
+                  <meshStandardMaterial color="#f5dec0" roughness={0.5} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* FIERCE (SANGAR) glowing amber-gold lion eyes + sharply angled V-brows! */}
+            {[-1, 1].map((side) => (
+              <group key={`eye-${side}`} position={[side * 0.025, 0.018, 0.072]}>
+                <mesh scale={[1.08, 0.92, 0.65]}>
+                  <sphereGeometry args={[0.0145, 14, 12]} />
+                  <meshStandardMaterial color="#fef08a" emissive="#f59e0b" emissiveIntensity={0.25} roughness={0.12} />
+                </mesh>
+                <mesh position={[0, -0.001, 0.0085]}>
+                  <sphereGeometry args={[0.0078, 10, 8]} />
+                  <meshStandardMaterial color="#0f172a" roughness={0.08} />
+                </mesh>
+                <mesh position={[side * 0.0028, 0.003, 0.014]}>
+                  <sphereGeometry args={[0.0026, 6, 6]} />
+                  <meshBasicMaterial color="#ffffff" />
+                </mesh>
+                {/* Fierce slanted upper eyelid + thick angry V-eyebrow */}
+                <mesh position={[0, 0.009, 0.004]} rotation={[0, 0, side * 0.3]}>
+                  <boxGeometry args={[0.028, 0.009, 0.01]} />
+                  <meshStandardMaterial color="#d46b28" roughness={0.48} />
+                </mesh>
+                <mesh position={[0, 0.0165, 0.007]} rotation={[0, 0, side * 0.36]}>
+                  <boxGeometry args={[0.03, 0.0068, 0.007]} />
+                  <meshStandardMaterial color="#4a1608" roughness={0.5} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* Sculpted noble lion snout bridge + cream muzzle pads + deep burgundy nose + fangs */}
+            <mesh position={[0, 0.002, 0.074]} rotation={[0.2, 0, 0]} scale={[0.82, 0.72, 1.1]} castShadow>
+              <sphereGeometry args={[0.025, 14, 12]} />
+              <meshStandardMaterial color="#e88438" roughness={0.46} />
+            </mesh>
+            <mesh position={[0.021, -0.016, 0.086]} scale={[1.15, 0.76, 0.85]} castShadow>
+              <sphereGeometry args={[0.022, 14, 10]} />
+              <meshStandardMaterial color="#f5dec0" roughness={0.48} />
+            </mesh>
+            <mesh position={[-0.021, -0.016, 0.086]} scale={[1.15, 0.76, 0.85]} castShadow>
+              <sphereGeometry args={[0.022, 14, 10]} />
+              <meshStandardMaterial color="#f5dec0" roughness={0.48} />
+            </mesh>
+            <mesh position={[0, -0.001, 0.106]} rotation={[Math.PI, 0, 0]} scale={[1.3, 0.85, 0.75]}>
+              <coneGeometry args={[0.015, 0.017, 3]} />
+              <meshStandardMaterial color="#4a0f0f" roughness={0.3} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={`ufang-${side}`} position={[side * 0.016, -0.03, 0.094]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.0044, 0.013, 6]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.18} />
+              </mesh>
+            ))}
+
+            {/* Clean sculpted lion lower jaw (tucked neatly under muzzle, no weird floating beard ball!) */}
+            <group ref={jawRef} position={[0, -0.028, 0.062]}>
+              <mesh position={[0, -0.012, 0.022]} scale={[1.05, 0.65, 0.95]} castShadow>
+                <sphereGeometry args={[0.022, 14, 10]} />
+                <meshStandardMaterial color="#f5dec0" roughness={0.48} />
+              </mesh>
+              <mesh position={[0, -0.003, 0.022]} scale={[0.92, 0.35, 0.82]}>
+                <sphereGeometry args={[0.019, 10, 8]} />
+                <meshStandardMaterial color="#7f1d1d" roughness={0.42} />
+              </mesh>
+            </group>
+
+            <mesh ref={roarRingRef} position={[0, -0.02, 0.15]} visible={false}>
+              <torusGeometry args={[0.055, 0.0065, 8, 24]} />
+              <meshBasicMaterial color="#fde047" transparent opacity={0.45} />
+            </mesh>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
+// Fierce Battle-Scarred Monkey token (Monyet Sangar Penuh Bekas Luka!)
+// Connected hips & continuous curly tail, articulated elbows that actually pound his scarred chest,
+// and authentic four-legged knuckle-running primate leap when moving on the board!
+function MonkeyTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bodyRef = useRef<THREE.Group>(null)
+  const torsoRef = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const jawRef = useRef<THREE.Group>(null)
+  const leftArmRef = useRef<THREE.Group>(null)
+  const rightArmRef = useRef<THREE.Group>(null)
+  const leftElbowRef = useRef<THREE.Group>(null)
+  const rightElbowRef = useRef<THREE.Group>(null)
+  const leftLegRef = useRef<THREE.Group>(null)
+  const rightLegRef = useRef<THREE.Group>(null)
+  const tailRef = useRef<THREE.Group>(null)
+
+  const yawRef = useRef(0.32)
+  const runPhaseRef = useRef(0)
+  const tailPhaseRef = useRef(0)
+  const tailGeo = useMemo(() => getMonkeyTailGeometry(), [])
+
+  useFrame((state, delta) => {
+    const body = bodyRef.current
+    if (!body) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.05)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      body.position.set(0, 0.05, 0)
+      body.rotation.set(0.24, yawRef.current, Math.PI * 0.44)
+      if (headRef.current) headRef.current.rotation.set(0.3, 0, 0)
+      if (jawRef.current) jawRef.current.rotation.set(0, 0, 0)
+      return
+    }
+
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      yawRef.current = lerpAngle(yawRef.current, targetYaw, 1 - Math.exp(-14 * dt))
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.32, 1 - Math.exp(-4 * dt))
+    }
+
+    runPhaseRef.current += dt * (3.0 + blend * 11.8)
+    tailPhaseRef.current += dt * (3.2 + blend * 8.5)
+    const rp = runPhaseRef.current + seed
+    const tp = tailPhaseRef.current + seed
+
+    // Intimidating chest-beating rage snarl when idle / on turn!
+    const rageCycle = (t * 0.8 + seed) % 4.0
+    const canRage = !inJail && blend < 0.12 && (isTurn ? rageCycle < 1.65 : rageCycle < 1.25)
+    const rage = canRage ? Math.sin((rageCycle / (isTurn ? 1.65 : 1.25)) * Math.PI) : 0
+    const poundWave = Math.sin(t * 17 + seed)
+
+    const idleBreath = Math.sin(t * (inJail ? 1.5 : 2.6) + seed) * (inJail ? 0.003 : 0.007)
+    // Authentic monkey bounding gallop: crouched launch + springy primate hops!
+    const monkeyBound = (0.5 - 0.5 * Math.cos(rp * 2)) * 0.095 * blend
+    const crouchDrop = -0.032 * blend
+    const rageHop = rage * 0.018
+
+    body.position.set(0, idleBreath * (1 - blend) + crouchDrop + monkeyBound + rageHop, 0)
+    body.rotation.set(0, yawRef.current, Math.sin(rp) * 0.09 * blend)
+
+    if (torsoRef.current) {
+      // Hunched forward into authentic 4-legged primate knuckle-run when moving; puffs chest up when chest-beating!
+      const walkPitch = 0.72 * blend + Math.cos(rp) * 0.16 * blend
+      const idlePitch = 0.12 * (1 - blend) - rage * 0.24
+      torsoRef.current.rotation.set(idlePitch + walkPitch, 0, 0)
+    }
+
+    // Agile primate hind legs tuck & spring forward in sync with bounding gallop
+    const legDrive = Math.sin(rp + Math.PI)
+    if (leftLegRef.current) {
+      leftLegRef.current.rotation.x = (-0.25 + legDrive * 0.78) * blend
+    }
+    if (rightLegRef.current) {
+      rightLegRef.current.rotation.x = (-0.25 + Math.sin(rp + Math.PI + 0.55) * 0.78) * blend
+    }
+
+    // Articulated upper arms + bent elbows:
+    // - Rage idle: elbows bend sharply inward so fists literally POUND his scarred chest alternately!
+    // - Moving: long arms reach down & forward in authentic monkey knuckle-walking / bounding gallop!
+    const lPound = Math.max(0, poundWave)
+    const rPound = Math.max(0, -poundWave)
+
+    if (leftArmRef.current) {
+      const idleX = -0.16
+      const rageX = -0.78 - lPound * 0.28
+      const runX = -1.05 + Math.sin(rp) * 0.72
+      const idleZ = 0.2
+      const rageZ = 0.52 - lPound * 0.22
+      const runZ = 0.12
+      leftArmRef.current.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend),
+        THREE.MathUtils.lerp(0, 0.35 * rage, 1 - blend),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend),
+      )
+    }
+    if (leftElbowRef.current) {
+      // Bend forearm sharply inward onto his chest during rage pounding!
+      const rageBendX = -1.45 - lPound * 0.35
+      const rageBendZ = -0.85 - lPound * 0.35
+      const runBendX = -0.22 * blend
+      leftElbowRef.current.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend),
+        0,
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.08, rageBendZ, rage), 0, blend),
+      )
+    }
+
+    if (rightArmRef.current) {
+      const idleX = -0.16
+      const rageX = -0.78 - rPound * 0.28
+      const runX = -1.05 + Math.sin(rp + 0.6) * 0.72
+      const idleZ = -0.2
+      const rageZ = -0.52 + rPound * 0.22
+      const runZ = -0.12
+      rightArmRef.current.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleX, rageX, rage), runX, blend),
+        THREE.MathUtils.lerp(0, -0.35 * rage, 1 - blend),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(idleZ, rageZ, rage), runZ, blend),
+      )
+    }
+    if (rightElbowRef.current) {
+      const rageBendX = -1.45 - rPound * 0.35
+      const rageBendZ = 0.85 + rPound * 0.35
+      const runBendX = -0.22 * blend
+      rightElbowRef.current.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.18, rageBendX, rage), runBendX, blend),
+        0,
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.08, rageBendZ, rage), 0, blend),
+      )
+    }
+
+    // Head lifts up to look forward during hunched monkey knuckle-sprint!
+    if (headRef.current) {
+      const headPitch = inJail ? 0.26 : -0.58 * blend - rage * 0.12
+      const headYaw = inJail
+        ? 0
+        : Math.sin(t * (rage > 0.2 ? 6.0 : 1.5) + seed) * (rage > 0.2 ? 0.2 : isTurn ? 0.18 : 0.09) * (1 - blend)
+      headRef.current.rotation.set(headPitch, headYaw, 0)
+    }
+
+    if (jawRef.current) {
+      jawRef.current.rotation.x = 0.12 + rage * 0.38 + Math.abs(Math.sin(rp)) * 0.18 * blend
+    }
+
+    if (tailRef.current) {
+      const tailWhip = Math.sin(tp) * (0.24 + 0.35 * blend + 0.22 * rage)
+      tailRef.current.rotation.set(-0.22 * blend + 0.14 * rage, tailWhip * 0.55, tailWhip * 0.65)
+    }
+  })
+
+  return (
+    <group>
+      {/* Rugged dark-slate & jungle-bark pedestal */}
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.214, 0.232, 0.044, 30]} />
+        <meshStandardMaterial color="#292524" roughness={0.72} metalness={0.12} />
+      </mesh>
+      <mesh position={[0, 0.046, 0]} receiveShadow>
+        <cylinderGeometry args={[0.196, 0.204, 0.011, 30]} />
+        <meshStandardMaterial color="#57534e" roughness={0.8} metalness={0.06} />
+      </mesh>
+      <mesh position={[0, 0.042, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.214, 0.015, 10, 34]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.3}
+          roughness={0.24}
+          metalness={0.4}
+        />
+      </mesh>
+
+      <group ref={bodyRef}>
+        {/* Agile muscular monkey legs firmly anchored into the pelvis/hips (ZERO gap!) */}
+        {[
+          { ref: leftLegRef, x: 0.048 },
+          { ref: rightLegRef, x: -0.048 },
+        ].map((leg, idx) => (
+          <group key={idx} ref={leg.ref} position={[leg.x, 0.215, 0]}>
+            {/* Hip socket joint */}
+            <mesh>
+              <sphereGeometry args={[0.028, 10, 8]} />
+              <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+            </mesh>
+            <mesh position={[0, -0.068, 0]} castShadow>
+              <capsuleGeometry args={[0.024, 0.095, 8, 12]} />
+              <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+            </mesh>
+            <mesh position={[0, -0.136, 0.016]} scale={[1.05, 0.62, 1.38]} castShadow>
+              <sphereGeometry args={[0.025, 10, 8]} />
+              <meshStandardMaterial color="#b38458" roughness={0.58} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Hunched Muscular Monkey Torso anchored directly onto the hips */}
+        <group ref={torsoRef} position={[0, 0.195, 0]}>
+          {/* Pelvis / lower torso */}
+          <mesh position={[0, 0.025, 0]} scale={[1.05, 0.85, 0.95]} castShadow>
+            <sphereGeometry args={[0.068, 16, 12]} />
+            <meshStandardMaterial color="#4a2e19" roughness={0.66} />
+          </mesh>
+          {/* Main muscular torso */}
+          <mesh position={[0, 0.105, 0]} scale={[1.08, 1.15, 0.96]} castShadow>
+            <sphereGeometry args={[0.082, 18, 16]} />
+            <meshStandardMaterial color="#54341d" roughness={0.66} />
+          </mesh>
+          {/* Broad muscular shoulders */}
+          <mesh position={[0, 0.168, 0.008]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <capsuleGeometry args={[0.04, 0.092, 8, 12]} />
+            <meshStandardMaterial color="#4a2e19" roughness={0.66} />
+          </mesh>
+          {/* Tan chest patch */}
+          <mesh position={[0, 0.108, 0.056]} scale={[0.92, 1.05, 0.55]}>
+            <sphereGeometry args={[0.062, 14, 12]} />
+            <meshStandardMaterial color="#b38458" roughness={0.58} />
+          </mesh>
+
+          {/* Deep jagged diagonal battle scar across monkey's chest + stitch marks! */}
+          <mesh position={[0.004, 0.115, 0.09]} rotation={[0, 0, -0.68]}>
+            <capsuleGeometry args={[0.0055, 0.088, 6, 8]} />
+            <meshStandardMaterial color="#991b1b" roughness={0.48} />
+          </mesh>
+          <mesh position={[0.004, 0.115, 0.092]} rotation={[0, 0, -0.68]}>
+            <capsuleGeometry args={[0.0025, 0.078, 4, 8]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.42} />
+          </mesh>
+          {[-0.025, 0, 0.025].map((off, sIdx) => (
+            <mesh
+              key={`cstitch-${sIdx}`}
+              position={[0.004 + off * 0.62, 0.115 - off * 0.78, 0.093]}
+              rotation={[0, 0, 0.88]}
+            >
+              <boxGeometry args={[0.018, 0.0032, 0.003]} />
+              <meshStandardMaterial color="#f5e6d3" roughness={0.5} />
+            </mesh>
+          ))}
+
+          {/* Seamless continuous curled prehensile monkey tail anchored inside lower back! */}
+          <group ref={tailRef} position={[0, 0.032, -0.058]}>
+            <mesh geometry={tailGeo} castShadow>
+              <meshStandardMaterial color="#4a2e19" roughness={0.64} />
+            </mesh>
+          </group>
+
+          {/* Left articulated arm (upper arm + elbow + forearm + fist) with player-colored warrior wrap */}
+          <group ref={leftArmRef} position={[0.092, 0.166, 0.008]} rotation={[-0.16, 0, 0.2]}>
+            <mesh position={[0, -0.04, 0]} castShadow>
+              <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+              <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+            </mesh>
+            <mesh position={[0, -0.038, 0]}>
+              <cylinderGeometry args={[0.0245, 0.0245, 0.024, 12]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.42} />
+            </mesh>
+            {/* Articulated elbow joint -> forearm & clenched fist */}
+            <group ref={leftElbowRef} position={[0, -0.08, 0]}>
+              <mesh>
+                <sphereGeometry args={[0.021, 8, 8]} />
+                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, -0.04, 0]} castShadow>
+                <capsuleGeometry args={[0.02, 0.056, 8, 12]} />
+                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, -0.082, 0.006]} castShadow>
+                <sphereGeometry args={[0.025, 10, 10]} />
+                <meshStandardMaterial color="#b38458" roughness={0.58} />
+              </mesh>
+            </group>
+          </group>
+
+          {/* Right articulated arm (upper arm + elbow + forearm + fist) */}
+          <group ref={rightArmRef} position={[-0.092, 0.166, 0.008]} rotation={[-0.16, 0, -0.2]}>
+            <mesh position={[0, -0.04, 0]} castShadow>
+              <capsuleGeometry args={[0.022, 0.056, 8, 12]} />
+              <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+            </mesh>
+            <group ref={rightElbowRef} position={[0, -0.08, 0]}>
+              <mesh>
+                <sphereGeometry args={[0.021, 8, 8]} />
+                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, -0.04, 0]} castShadow>
+                <capsuleGeometry args={[0.02, 0.056, 8, 12]} />
+                <meshStandardMaterial color="#4a2e19" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, -0.082, 0.006]} castShadow>
+                <sphereGeometry args={[0.025, 10, 10]} />
+                <meshStandardMaterial color="#b38458" roughness={0.58} />
+              </mesh>
+            </group>
+          </group>
+
+          {/* Fierce Battle-Scarred Monkey Head with Claw Scars, Blinded Eye, Bandana & Bared Fangs */}
+          <group ref={headRef} position={[0, 0.262, 0.02]}>
+            <mesh scale={[1.04, 1.0, 1.02]} castShadow>
+              <sphereGeometry args={[0.076, 18, 16]} />
+              <meshStandardMaterial color="#54341d" roughness={0.64} />
+            </mesh>
+
+            {/* Wide monkey ears (right ear has a battle-scar notch!) */}
+            {[-1, 1].map((side) => (
+              <group key={`mear-${side}`} position={[side * 0.082, 0.004, -0.004]}>
+                <mesh scale={[0.52, 1.0, 0.72]} castShadow>
+                  <sphereGeometry args={[0.032, 12, 10]} />
+                  <meshStandardMaterial color="#54341d" roughness={0.64} />
+                </mesh>
+                <mesh position={[0, 0, 0.01]} scale={[0.42, 0.76, 0.4]}>
+                  <sphereGeometry args={[0.026, 10, 8]} />
+                  <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+                </mesh>
+                {side === -1 && (
+                  <mesh position={[-0.008, 0.014, 0.012]} rotation={[0, 0, 0.55]}>
+                    <boxGeometry args={[0.016, 0.005, 0.012]} />
+                    <meshStandardMaterial color="#991b1b" roughness={0.5} />
+                  </mesh>
+                )}
+              </group>
+            ))}
+
+            {/* Torn player-colored warrior headband + streaming bandana tails */}
+            <mesh position={[0, 0.044, -0.002]} rotation={[Math.PI / 2 - 0.16, 0, 0]} scale={[1.05, 1.04, 1]}>
+              <torusGeometry args={[0.071, 0.013, 8, 24]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.22} roughness={0.4} />
+            </mesh>
+            <mesh position={[0.018, 0.036, -0.088]} rotation={[-0.55, 0.25, 0.15]}>
+              <coneGeometry args={[0.016, 0.068, 4]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.42} />
+            </mesh>
+            <mesh position={[-0.016, 0.028, -0.086]} rotation={[-0.78, -0.25, -0.18]}>
+              <coneGeometry args={[0.014, 0.056, 4]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.2} roughness={0.42} />
+            </mesh>
+
+            {/* Tan upper face mask */}
+            <mesh position={[0, 0.005, 0.054]} scale={[1.18, 0.82, 0.55]}>
+              <sphereGeometry args={[0.048, 14, 12]} />
+              <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+            </mesh>
+
+            {/* Left eye (+X): SCARRED / BLINDED milky-pale eye with 3 deep crimson claw slashes! */}
+            <group position={[0.026, 0.012, 0.068]}>
+              <mesh scale={[1.0, 0.85, 0.65]}>
+                <sphereGeometry args={[0.015, 12, 10]} />
+                <meshStandardMaterial color="#e2e8f0" roughness={0.25} />
+              </mesh>
+              <mesh position={[0, 0, 0.0085]}>
+                <sphereGeometry args={[0.007, 10, 8]} />
+                <meshStandardMaterial color="#94a3b8" roughness={0.3} />
+              </mesh>
+              {[-0.007, 0, 0.007].map((sOff, cIdx) => (
+                <mesh
+                  key={`eyescar-${cIdx}`}
+                  position={[sOff, -0.004, 0.011]}
+                  rotation={[0, 0, -0.35]}
+                >
+                  <capsuleGeometry args={[0.0024, 0.046 - Math.abs(cIdx - 1) * 0.01, 4, 6]} />
+                  <meshStandardMaterial color="#b91c1c" emissive="#7f1d1d" emissiveIntensity={0.25} roughness={0.42} />
+                </mesh>
+              ))}
+            </group>
+
+            {/* Right eye (-X): FIERCE GLOWING AMBER-RED PREDATOR EYE! */}
+            <group position={[-0.026, 0.012, 0.068]}>
+              <mesh scale={[1.0, 0.88, 0.65]}>
+                <sphereGeometry args={[0.015, 12, 10]} />
+                <meshStandardMaterial color="#fef3c7" roughness={0.14} />
+              </mesh>
+              <mesh position={[0, 0, 0.0075]}>
+                <sphereGeometry args={[0.0098, 10, 8]} />
+                <meshStandardMaterial
+                  color="#f59e0b"
+                  emissive="#ef4444"
+                  emissiveIntensity={0.55}
+                  roughness={0.12}
+                />
+              </mesh>
+              <mesh position={[0, 0, 0.0135]}>
+                <sphereGeometry args={[0.0048, 8, 8]} />
+                <meshStandardMaterial color="#0f172a" roughness={0.08} />
+              </mesh>
+              <mesh position={[-0.0025, 0.003, 0.0168]}>
+                <sphereGeometry args={[0.0022, 6, 6]} />
+                <meshBasicMaterial color="#ffffff" />
+              </mesh>
+            </group>
+
+            {/* Heavy angry V-shaped furrowed brow ridge */}
+            {[-1, 1].map((side) => (
+              <mesh
+                key={`mbrow-${side}`}
+                position={[side * 0.026, 0.027, 0.072]}
+                rotation={[0, 0, side * 0.36]}
+                castShadow
+              >
+                <boxGeometry args={[0.036, 0.012, 0.018]} />
+                <meshStandardMaterial color="#3b2110" roughness={0.65} />
+              </mesh>
+            ))}
+
+            {/* Cross-shaped battle scar (X) on right cheek + nose bandage strip */}
+            <group position={[-0.044, -0.016, 0.062]} rotation={[0, -0.45, 0]}>
+              <mesh rotation={[0, 0, 0.72]}>
+                <capsuleGeometry args={[0.0026, 0.022, 4, 6]} />
+                <meshStandardMaterial color="#991b1b" roughness={0.45} />
+              </mesh>
+              <mesh rotation={[0, 0, -0.72]}>
+                <capsuleGeometry args={[0.0026, 0.022, 4, 6]} />
+                <meshStandardMaterial color="#991b1b" roughness={0.45} />
+              </mesh>
+            </group>
+            <mesh position={[0, -0.004, 0.084]} rotation={[0, 0, 0.22]}>
+              <boxGeometry args={[0.026, 0.0085, 0.004]} />
+              <meshStandardMaterial color="#f5e6d3" roughness={0.62} />
+            </mesh>
+
+            {/* Protruding fierce monkey snout + nostrils + sharp upper fangs */}
+            <mesh position={[0, -0.022, 0.064]} scale={[1.18, 0.78, 0.92]} castShadow>
+              <sphereGeometry args={[0.042, 16, 12]} />
+              <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={`mnos-${side}`} position={[side * 0.012, -0.012, 0.098]}>
+                <sphereGeometry args={[0.0052, 8, 8]} />
+                <meshStandardMaterial color="#3b2110" roughness={0.5} />
+              </mesh>
+            ))}
+            {[-1, 1].map((side) => (
+              <mesh key={`mufang-${side}`} position={[side * 0.022, -0.04, 0.09]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.0052, 0.016, 6]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.18} />
+              </mesh>
+            ))}
+
+            {/* Articulated snarling lower jaw + sharp bared lower fangs */}
+            <group ref={jawRef} position={[0, -0.036, 0.048]}>
+              <mesh position={[0, -0.014, 0.028]} scale={[1.18, 0.68, 0.92]} castShadow>
+                <sphereGeometry args={[0.034, 14, 10]} />
+                <meshStandardMaterial color="#c89b6e" roughness={0.56} />
+              </mesh>
+              <mesh position={[0, -0.004, 0.026]} scale={[0.98, 0.45, 0.85]}>
+                <sphereGeometry args={[0.028, 12, 8]} />
+                <meshStandardMaterial color="#7f1d1d" roughness={0.45} />
+              </mesh>
+              {[-1, 1].map((side) => (
+                <mesh key={`mlfang-${side}`} position={[side * 0.018, 0.005, 0.046]}>
+                  <coneGeometry args={[0.0046, 0.015, 6]} />
+                  <meshStandardMaterial color="#ffffff" roughness={0.18} />
+                </mesh>
+              ))}
+            </group>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
 export function TokenModel({
   shape,
   color,
@@ -5094,6 +5948,14 @@ export function TokenModel({
 
   if (shape === 'barbie') {
     return <BarbieTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'lion') {
+    return <LionTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'monkey') {
+    return <MonkeyTokenModel color={color} motionRef={motionRef} />
   }
 
   // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)

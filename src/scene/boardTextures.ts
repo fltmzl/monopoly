@@ -1079,6 +1079,23 @@ function drawTokenIconVector(
         'M9.5 12.5L7 20.5h10l-2.5-8',
       ])
       break
+    case 'lion':
+      drawCircle(ctx, 12, 12, 5)
+      strokeSvgPaths(ctx, [
+        'M12 3l1.8 2.4L16.5 4l.3 3 2.8 1.2-1.2 2.8 2 2.2-2.4 1.8.2 3-3 .2L13.5 21 12 19.2 10.5 21l-1.7-2.8-3-.2.2-3-2.4-1.8 2-2.2L4.4 8.2 7.2 7l.3-3 2.7 1.4z',
+        'M10.5 13.5h3l-1.5 1.8z',
+      ])
+      break
+    case 'monkey':
+      drawCircle(ctx, 12, 12, 6)
+      drawCircle(ctx, 4.5, 11.5, 2.2)
+      drawCircle(ctx, 19.5, 11.5, 2.2)
+      strokeSvgPaths(ctx, [
+        'M8.5 9.5l2 1.2M15.5 9.5l-2 1.2',
+        'M14.5 7.5l2 4',
+        'M9 15.2c1.5 1.2 4.5 1.2 6 0',
+      ])
+      break
   }
 
   ctx.restore()
