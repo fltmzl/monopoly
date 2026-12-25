@@ -1110,7 +1110,6 @@ const SHARED_CHAMPION_STAR_MAT = new THREE.MeshBasicMaterial({
   blending: THREE.AdditiveBlending,
   toneMapped: false,
 })
-const SHARED_CHAMPION_HALO_GEO = new THREE.TorusGeometry(0.32, 0.018, 10, 36)
 const CHAMPION_GLINT_COLORS = ['#fef08a', '#fde047', '#facc15', '#ffffff'] as const
 
 const SHARED_FORGE_SPARK_GEO = new THREE.BoxGeometry(1, 1, 1)
@@ -1565,8 +1564,8 @@ interface ChampionGlintSpec {
 }
 
 /**
- * Royal golden starburst glints & floating champion halo for the 1st Place die.
- * Renders via a single InstancedMesh + shared TorusGeometry halo without dynamic lights.
+ * Royal golden starburst glints for the 1st Place die.
+ * Renders via a single InstancedMesh without dynamic lights or obstructing halo rings.
  */
 export function FirstPlaceCrownFX({
   active,
@@ -1584,7 +1583,6 @@ export function FirstPlaceCrownFX({
   seed?: number
 }) {
   const instRef = useRef<THREE.InstancedMesh>(null)
-  const haloRef = useRef<THREE.Mesh>(null)
   const dummy = useMemo(() => new THREE.Object3D(), [])
 
   const glints = useMemo<ChampionGlintSpec[]>(() => {
@@ -1620,15 +1618,12 @@ export function FirstPlaceCrownFX({
 
   useFrame((state) => {
     const inst = instRef.current
-    const halo = haloRef.current
-    if (!inst || !halo) return
+    if (!inst) return
     if (!active) {
       inst.visible = false
-      halo.visible = false
       return
     }
     inst.visible = true
-    halo.visible = true
 
     const t = state.clock.elapsedTime
     const targetObj = targetRef?.current
@@ -1654,31 +1649,15 @@ export function FirstPlaceCrownFX({
       inst.setMatrixAt(i, dummy.matrix)
     }
     inst.instanceMatrix.needsUpdate = true
-
-    halo.position.set(ox, oy + (0.43 + Math.sin(t * 2.4) * 0.03) * scaleFactor, oz)
-    halo.rotation.set(Math.PI / 2 + Math.sin(t * 1.6) * 0.14, Math.cos(t * 1.3) * 0.14, t * 0.95)
-    halo.scale.setScalar(scaleFactor)
   })
 
   return (
-    <group>
-      <instancedMesh
-        ref={instRef}
-        args={[SHARED_CHAMPION_STAR_GEO, SHARED_CHAMPION_STAR_MAT, glints.length]}
-        frustumCulled={false}
-        dispose={null}
-      />
-      <mesh ref={haloRef} geometry={SHARED_CHAMPION_HALO_GEO} dispose={null}>
-        <meshBasicMaterial
-          color="#fde047"
-          transparent
-          opacity={0.78}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-          toneMapped={false}
-        />
-      </mesh>
-    </group>
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_CHAMPION_STAR_GEO, SHARED_CHAMPION_STAR_MAT, glints.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
   )
 }
 
