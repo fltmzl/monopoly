@@ -6291,6 +6291,23 @@ function getSupraRearFairingGeometry(): THREE.ExtrudeGeometry {
   return geo
 }
 
+const cachedSupraRiderLegGeos: Partial<Record<-1 | 1, THREE.TubeGeometry>> = {}
+function getSupraRiderLegGeometry(side: -1 | 1): THREE.TubeGeometry {
+  const existing = cachedSupraRiderLegGeos[side]
+  if (existing) return existing
+  // One continuous, seamless bent denim jeans leg from hip -> smooth knee bend -> ankle (ZERO round joints or caps!)
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.012, 0),
+    new THREE.Vector3(side * 0.008, -0.01, 0.036),
+    new THREE.Vector3(side * 0.015, -0.038, 0.062),
+    new THREE.Vector3(side * 0.017, -0.092, 0.065),
+    new THREE.Vector3(side * 0.017, -0.142, 0.072),
+  ])
+  const geo = new THREE.TubeGeometry(curve, 22, 0.017, 12, false)
+  cachedSupraRiderLegGeos[side] = geo
+  return geo
+}
+
 // Iconic "Supra Geter" sleek underbone motorbike with smooth CAD-sculpted glossy fairing,
 // authentic high-frequency Supra body rattle ("geter!"), kribo rider holding an alcohol bottle with tipsy drunk animation,
 // spinning 17-inch wheels, exhaust smoke & mini-wheelie! Only the motorbike body panels change with player color.
@@ -6322,6 +6339,8 @@ function SupraGeterTokenModel({
   const smokeTexture = useMemo(() => getSmokeTexture(), [])
   const supraFrontGeo = useMemo(() => getSupraFrontFairingGeometry(), [])
   const supraRearGeo = useMemo(() => getSupraRearFairingGeometry(), [])
+  const riderLeftLegGeo = useMemo(() => getSupraRiderLegGeometry(1), [])
+  const riderRightLegGeo = useMemo(() => getSupraRiderLegGeometry(-1), [])
 
   useFrame((state, delta) => {
     const bikeRoot = bikeRootRef.current
@@ -6733,41 +6752,24 @@ function SupraGeterTokenModel({
 
           {/* === RIDER SUPRA GETER (RAMBUT KRIBO, KACAMATA KOTAK, PEGANG BOTOL & ANIMASI MABOK!) === */}
           <group ref={riderRef} position={[0, 0.305, -0.048]}>
-            {/* Connected dark shorts pelvis bridging torso and both thighs seamlessly (ZERO hip gap!) */}
-            <mesh position={[0, 0.006, 0.004]} scale={[1.18, 0.85, 1.05]} castShadow>
-              <sphereGeometry args={[0.046, 14, 12]} />
-              <meshStandardMaterial color="#27272a" roughness={0.62} />
+            {/* Sleek classic blue denim jeans waistband/pelvis (contrasts cleanly with black tee & seat!) */}
+            <mesh position={[0, 0.01, 0.004]} scale={[1.02, 1.0, 0.88]} castShadow>
+              <cylinderGeometry args={[0.044, 0.044, 0.038, 16]} />
+              <meshStandardMaterial color="#1d4ed8" roughness={0.68} />
             </mesh>
 
-            {/* Seamlessly connected legs: hip -> thigh -> knee -> shin -> white sneaker on footpeg! */}
-            {[-1, 1].map((side) => (
-              <group key={`wleg-${side}`} position={[side * 0.042, 0.0, 0.006]}>
-                {/* Hip joint tucked cleanly inside pelvis */}
-                <mesh>
-                  <sphereGeometry args={[0.022, 10, 8]} />
-                  <meshStandardMaterial color="#27272a" roughness={0.62} />
-                </mesh>
-                {/* Thigh reaching forward & slightly down to knee */}
-                <mesh position={[side * 0.008, -0.022, 0.032]} rotation={[1.18, side * 0.14, 0]} castShadow>
-                  <capsuleGeometry args={[0.021, 0.064, 8, 12]} />
-                  <meshStandardMaterial color="#27272a" roughness={0.62} />
-                </mesh>
-                {/* Rounded knee joint connecting thigh & lower shin (ZERO knee gap!) */}
-                <mesh position={[side * 0.015, -0.044, 0.062]}>
-                  <sphereGeometry args={[0.02, 10, 8]} />
-                  <meshStandardMaterial color="#27272a" roughness={0.62} />
-                </mesh>
-                {/* Lower shin dropping cleanly from knee down to footpeg */}
-                <mesh position={[side * 0.018, -0.096, 0.064]} rotation={[-0.04, 0, 0]} castShadow>
-                  <capsuleGeometry args={[0.016, 0.078, 8, 12]} />
-                  <meshStandardMaterial color="#e5b48a" roughness={0.5} />
+            {/* Continuous 1-piece bent blue denim jeans legs from hip -> knee -> sneaker (ZERO round balls or seams!) */}
+            {([-1, 1] as const).map((side) => (
+              <group key={`wleg-${side}`} position={[side * 0.034, 0.0, 0.004]}>
+                <mesh geometry={side === 1 ? riderLeftLegGeo : riderRightLegGeo} castShadow>
+                  <meshStandardMaterial color="#2563eb" roughness={0.68} />
                 </mesh>
                 {/* Sneaker resting cleanly on footpeg */}
-                <mesh position={[side * 0.018, -0.144, 0.074]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                <mesh position={[side * 0.017, -0.144, 0.074]} rotation={[Math.PI / 2, 0, 0]} castShadow>
                   <capsuleGeometry args={[0.0155, 0.03, 8, 12]} />
                   <meshStandardMaterial color="#f8fafc" roughness={0.42} />
                 </mesh>
-                <mesh position={[side * 0.018, -0.155, 0.074]}>
+                <mesh position={[side * 0.017, -0.155, 0.074]}>
                   <boxGeometry args={[0.03, 0.006, 0.048]} />
                   <meshStandardMaterial color="#18181b" roughness={0.6} />
                 </mesh>
