@@ -1096,6 +1096,15 @@ function drawTokenIconVector(
         'M9 15.2c1.5 1.2 4.5 1.2 6 0',
       ])
       break
+    case 'supra':
+      drawCircle(ctx, 6.5, 17.5, 3)
+      drawCircle(ctx, 17.5, 17.5, 3)
+      drawCircle(ctx, 11.5, 7, 2.2)
+      strokeSvgPaths(ctx, [
+        'M6.5 17.5L10 12h4.5l3 5.5',
+        'M14.5 12l1.8-4.5H19',
+      ])
+      break
   }
 
   ctx.restore()

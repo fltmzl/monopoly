@@ -47,6 +47,7 @@ const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
   'barbie',
   'lion',
   'monkey',
+  'supra',
 ])
 
 function PlaneTokenModel({
@@ -5889,6 +5890,594 @@ function MonkeyTokenModel({
   )
 }
 
+const SUPRA_EXHAUST_WISPS = [0, 1, 2, 3, 4]
+
+// Iconic Bang Windah Basudara riding a Honda Supra Bapak (underbone bebek) with half-face helmet,
+// signature black square glasses, black streaming t-shirt, spinning wheels, exhaust smoke & mini-wheelie!
+// Only the motorbike body panels change with player color.
+function SupraWindahTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const bikeRootRef = useRef<THREE.Group>(null)
+  const chassisRef = useRef<THREE.Group>(null)
+  const frontWheelRef = useRef<THREE.Group>(null)
+  const rearWheelRef = useRef<THREE.Group>(null)
+  const riderRef = useRef<THREE.Group>(null)
+  const riderHeadRef = useRef<THREE.Group>(null)
+  const exhaustSpriteRefs = useRef<(THREE.Sprite | null)[]>([])
+  const exhaustMatRefs = useRef<(THREE.SpriteMaterial | null)[]>([])
+
+  const yawRef = useRef(0.35)
+  const wheelSpinRef = useRef(0)
+  const smokePhaseRef = useRef(0)
+  const wasMovingRef = useRef(false)
+  const launchWheelieRef = useRef(0)
+
+  const smokeTexture = useMemo(() => getSmokeTexture(), [])
+
+  useFrame((state, delta) => {
+    const bikeRoot = bikeRootRef.current
+    const chassis = chassisRef.current
+    if (!bikeRoot || !chassis) return
+
+    const m = motionRef?.current
+    const dt = Math.min(delta, 0.05)
+    const t = state.clock.elapsedTime
+    const seed = m?.slotSeed ?? 0
+    const blend = m?.moveBlend ?? 0
+    const isTurn = m?.isCurrentTurn ?? false
+    const inJail = m?.inJail ?? false
+    const bankrupt = m?.bankrupt ?? false
+
+    if (bankrupt) {
+      bikeRoot.position.set(0, 0.04, 0)
+      bikeRoot.rotation.set(0.12, yawRef.current, Math.PI * 0.44)
+      chassis.position.set(0, 0, 0)
+      chassis.rotation.set(0, 0, 0)
+      for (const sp of exhaustSpriteRefs.current) {
+        if (sp) sp.visible = false
+      }
+      return
+    }
+
+    let yawDiff = 0
+    if (m && m.dist > 0.06) {
+      const targetYaw = Math.atan2(m.dx, m.dz)
+      const alpha = 1 - Math.exp(-14 * dt)
+      yawDiff = shortestAngleDiff(yawRef.current, targetYaw) * alpha
+      yawRef.current += yawDiff
+    } else {
+      yawRef.current = lerpAngle(yawRef.current, 0.35, 1 - Math.exp(-4 * dt))
+    }
+
+    // Playful mini-wheelie on launch when starting to ride!
+    const isMovingNow = Boolean(m?.isMoving)
+    if (isMovingNow && !wasMovingRef.current) {
+      launchWheelieRef.current = 1
+    }
+    wasMovingRef.current = isMovingNow
+    if (launchWheelieRef.current > 0) {
+      launchWheelieRef.current = Math.max(0, launchWheelieRef.current - dt * 2.4)
+    }
+
+    // Iconic Supra Bapak rev/bleyer + mini-wheelie on turn while idle
+    const revCycle = (t * 0.85 + seed) % 3.8
+    const bleyer =
+      isTurn && !inJail && blend < 0.15 && revCycle < 1.15
+        ? Math.sin((revCycle / 1.15) * Math.PI)
+        : 0
+
+    // Classic Supra Bapak engine vibration + road suspension bounce + cornering lean
+    const engineVib = inJail ? 0 : Math.sin(t * 36 + seed) * (0.0022 + bleyer * 0.0025)
+    const roadBounce = Math.sin(t * 15 + seed) * 0.012 * blend
+    const wheeliePitch = -(bleyer * 0.22 + launchWheelieRef.current * 0.28)
+    const cornerLean = THREE.MathUtils.clamp(-yawDiff * 3.2, -0.32, 0.32) * blend + Math.sin(t * 4.5 + seed) * 0.06 * blend
+
+    bikeRoot.position.set(0, 0, 0)
+    bikeRoot.rotation.set(0, yawRef.current, 0)
+
+    chassis.position.set(0, engineVib + roadBounce + (bleyer + launchWheelieRef.current) * 0.022, 0)
+    chassis.rotation.set(wheeliePitch, 0, cornerLean)
+
+    // Both wheels spin forward smoothly (around local X axis since bike faces +Z)
+    if (blend > 0.005) {
+      wheelSpinRef.current += dt * (4.0 + blend * 22.0) * blend
+    }
+    if (frontWheelRef.current) frontWheelRef.current.rotation.x = wheelSpinRef.current
+    if (rearWheelRef.current) rearWheelRef.current.rotation.x = wheelSpinRef.current
+
+    // Bang Windah leans forward slightly when speeding & nods cheerfully!
+    if (riderRef.current) {
+      riderRef.current.rotation.set(0.08 + 0.14 * blend - bleyer * 0.1, 0, -cornerLean * 0.25)
+    }
+    if (riderHeadRef.current) {
+      const headYaw = inJail ? 0 : Math.sin(t * 1.5 + seed) * (isTurn ? 0.2 : 0.09) * (1 - blend)
+      const headNod = inJail ? 0.2 : Math.sin(t * 6.5 + seed) * 0.07 * bleyer - 0.06 * blend
+      riderHeadRef.current.rotation.set(headNod, headYaw, 0)
+    }
+
+    // Soft wispy Supra exhaust smoke puffing from rear chrome muffler
+    smokePhaseRef.current += dt * (0.6 + blend * 0.85 + bleyer * 0.65)
+    const spBase = smokePhaseRef.current + seed * 0.19
+    const showSmoke = !inJail
+    for (let i = 0; i < SUPRA_EXHAUST_WISPS.length; i++) {
+      const sp = exhaustSpriteRefs.current[i]
+      const mat = exhaustMatRefs.current[i]
+      if (!sp || !mat) continue
+      sp.visible = showSmoke
+      if (!showSmoke) continue
+      const phase = (spBase + i / SUPRA_EXHAUST_WISPS.length) % 1
+      const backZ = -phase * (0.09 + blend * 0.18 + bleyer * 0.08)
+      const riseY = phase * (0.07 + (1 - blend) * 0.06)
+      const swayX = Math.sin(phase * 5 + i) * 0.015
+      const sz = 0.022 + phase * (0.065 + blend * 0.03)
+      sp.position.set(swayX, riseY, backZ)
+      sp.scale.set(sz, sz, 1)
+      mat.rotation = phase * 1.5 + i
+      mat.opacity = Math.min(1, phase * 5) * Math.pow(1 - phase, 1.5) * (0.32 + blend * 0.16 + bleyer * 0.15)
+    }
+  })
+
+  return (
+    <group>
+      {/* Asphalt road pedestal with player-colored ring */}
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.236, 0.252, 0.044, 34]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.72} metalness={0.1} />
+      </mesh>
+      <mesh position={[0, 0.045, 0]} receiveShadow>
+        <cylinderGeometry args={[0.218, 0.224, 0.01, 34]} />
+        <meshStandardMaterial color="#334155" roughness={0.8} />
+      </mesh>
+      {/* White asphalt road lane dash */}
+      <mesh position={[0, 0.051, 0]}>
+        <boxGeometry args={[0.026, 0.002, 0.14]} />
+        <meshStandardMaterial color="#e2e8f0" roughness={0.65} />
+      </mesh>
+      <mesh position={[0, 0.042, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.236, 0.015, 10, 36]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.28}
+          roughness={0.24}
+          metalness={0.4}
+        />
+      </mesh>
+
+      <group ref={bikeRootRef}>
+        <group ref={chassisRef}>
+          {/* === SLEEK, SLIM HONDA SUPRA X 125 (ONLY PAINTED BODY PANELS CHANGE WITH PLAYER COLOR!) === */}
+
+          {/* Large, slim 17-inch bebek wheels (radius 0.092, seated cleanly at y=0.144 -> bottom at y=0.052) */}
+          {[
+            { ref: frontWheelRef, z: 0.195, hasDisc: true },
+            { ref: rearWheelRef, z: -0.165, hasDisc: false },
+          ].map((w, wIdx) => (
+            <group key={`wheel-${wIdx}`} position={[0, 0.144, w.z]}>
+              <group ref={w.ref}>
+                {/* Slim black rubber tire */}
+                <mesh rotation={[0, Math.PI / 2, 0]} castShadow>
+                  <torusGeometry args={[0.076, 0.0155, 14, 28]} />
+                  <meshStandardMaterial color="#111827" roughness={0.82} />
+                </mesh>
+                {/* Sleek dark-gunmetal 5-spoke Supra alloy rim */}
+                <mesh rotation={[0, Math.PI / 2, 0]}>
+                  <torusGeometry args={[0.062, 0.005, 8, 24]} />
+                  <meshStandardMaterial color="#334155" metalness={0.78} roughness={0.25} />
+                </mesh>
+                {[0, 1, 2, 3, 4].map((sIdx) => (
+                  <mesh key={`sp-${sIdx}`} rotation={[(sIdx * Math.PI * 2) / 5, 0, 0]}>
+                    <boxGeometry args={[0.01, 0.122, 0.007]} />
+                    <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.28} />
+                  </mesh>
+                ))}
+                {/* Shiny silver front brake disc */}
+                {w.hasDisc && (
+                  <mesh position={[0.014, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+                    <cylinderGeometry args={[0.036, 0.036, 0.003, 18]} />
+                    <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.18} />
+                  </mesh>
+                )}
+                {/* Center axle hub */}
+                <mesh rotation={[0, 0, Math.PI / 2]}>
+                  <cylinderGeometry args={[0.015, 0.015, 0.032, 12]} />
+                  <meshStandardMaterial color="#94a3b8" metalness={0.82} roughness={0.22} />
+                </mesh>
+              </group>
+            </group>
+          ))}
+
+          {/* Long angled front telescopic forks connecting axle to sleek steering head */}
+          {[-0.022, 0.022].map((fx, fIdx) => (
+            <mesh key={`fork-${fIdx}`} position={[fx, 0.242, 0.156]} rotation={[-0.36, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.0075, 0.009, 0.225, 10]} />
+              <meshStandardMaterial color="#334155" metalness={0.78} roughness={0.24} />
+            </mesh>
+          ))}
+
+          {/* Sharp pointed Supra X 125 front beak fender (black/dark-sporty) */}
+          <mesh position={[0, 0.246, 0.205]} rotation={[0.28, 0, 0]} scale={[0.72, 0.22, 1.45]} castShadow>
+            <coneGeometry args={[0.044, 0.11, 10]} />
+            <meshStandardMaterial color="#18181b" roughness={0.34} metalness={0.2} />
+          </mesh>
+
+          {/* SLIM, SHARP, ANGLED SUPRA X FRONT SHIELD & V-WING FAIRING (player color!) */}
+          <mesh position={[0, 0.278, 0.125]} rotation={[-0.42, 0, 0]} scale={[0.72, 1.0, 0.65]} castShadow>
+            <cylinderGeometry args={[0.044, 0.06, 0.145, 14]} />
+            <meshPhysicalMaterial color={color} roughness={0.22} clearcoat={0.55} />
+          </mesh>
+          {/* Slim swept-back side fairing wings (sayap ramping khas Supra X!) */}
+          {[-1, 1].map((side) => (
+            <mesh
+              key={`wing-${side}`}
+              position={[side * 0.036, 0.225, 0.092]}
+              rotation={[-0.46, side * 0.26, -side * 0.12]}
+              castShadow
+            >
+              <boxGeometry args={[0.018, 0.155, 0.054]} />
+              <meshPhysicalMaterial color={color} roughness={0.22} clearcoat={0.55} />
+            </mesh>
+          ))}
+          {/* Sleek angled V-shaped turn signal/DRL eyes on front fairing */}
+          {[-1, 1].map((side) => (
+            <mesh
+              key={`fsig-${side}`}
+              position={[side * 0.024, 0.285, 0.156]}
+              rotation={[-0.36, side * 0.35, side * 0.28]}
+            >
+              <boxGeometry args={[0.026, 0.011, 0.01]} />
+              <meshStandardMaterial color="#fef3c7" emissive="#fbbf24" emissiveIntensity={0.65} roughness={0.14} />
+            </mesh>
+          ))}
+          {/* Slim black front license plate right below handlebar */}
+          <mesh position={[0, 0.322, 0.146]} rotation={[-0.32, 0, 0]}>
+            <boxGeometry args={[0.048, 0.017, 0.005]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.322, 0.149]} rotation={[-0.32, 0, 0]}>
+            <boxGeometry args={[0.036, 0.006, 0.002]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+          </mesh>
+
+          {/* Deep slim underbone step-through spine & dark engine crankcase */}
+          <mesh position={[0, 0.168, 0.015]} rotation={[0.15, 0, 0]} castShadow>
+            <boxGeometry args={[0.05, 0.068, 0.165]} />
+            <meshStandardMaterial color="#18181b" roughness={0.55} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.148, 0.018]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.03, 0.03, 0.072, 14]} />
+            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.3} />
+          </mesh>
+          {/* Rider footpeg bar */}
+          <mesh position={[0, 0.138, 0.022]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.0065, 0.0065, 0.165, 8]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+
+          {/* SLIM, TAPERED SUPRA X REAR TAIL FAIRING (meruncing sporty ke belakang!) */}
+          <mesh position={[0, 0.244, -0.095]} rotation={[0.22, 0, 0]} scale={[0.72, 0.68, 1.0]} castShadow>
+            <boxGeometry args={[0.096, 0.088, 0.21]} />
+            <meshPhysicalMaterial color={color} roughness={0.22} clearcoat={0.55} />
+          </mesh>
+          {/* Dark matte-black lower side belly cowling + crisp white racing stripes */}
+          <mesh position={[0, 0.206, -0.078]} rotation={[0.16, 0, 0]}>
+            <boxGeometry args={[0.062, 0.048, 0.17]} />
+            <meshStandardMaterial color="#18181b" roughness={0.5} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={`stripe-${side}`} position={[side * 0.037, 0.246, -0.095]} rotation={[0.22, 0, 0]}>
+              <boxGeometry args={[0.003, 0.012, 0.15]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.25} />
+            </mesh>
+          ))}
+
+          {/* Twin dark rear shocks & swingarm */}
+          {[-0.036, 0.036].map((sx, sIdx) => (
+            <group key={`shock-${sIdx}`}>
+              <mesh position={[sx, 0.195, -0.145]} rotation={[0.22, 0, 0]}>
+                <cylinderGeometry args={[0.0065, 0.0065, 0.115, 8]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
+              </mesh>
+              <mesh position={[sx, 0.148, -0.092]} rotation={[Math.PI / 2, 0, 0]}>
+                <boxGeometry args={[0.01, 0.145, 0.014]} />
+                <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+
+          {/* Sleek Contoured Black Bebek Seat (Jok Ramping) + Sporty Rear Grab Rail */}
+          <mesh position={[0, 0.286, -0.072]} rotation={[0.1, 0, 0]} scale={[0.88, 0.85, 1.0]} castShadow>
+            <capsuleGeometry args={[0.036, 0.155, 8, 12]} />
+            <meshStandardMaterial color="#18181b" roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 0.296, -0.185]} rotation={[Math.PI / 2 + 0.15, 0, 0]}>
+            <torusGeometry args={[0.036, 0.007, 8, 18, Math.PI]} />
+            <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.22} />
+          </mesh>
+          {/* Sharp red rear taillight + slim rear mudguard */}
+          <mesh position={[0, 0.262, -0.205]} rotation={[0.25, 0, 0]}>
+            <boxGeometry args={[0.048, 0.022, 0.014]} />
+            <meshStandardMaterial color="#ef4444" emissive="#dc2626" emissiveIntensity={0.68} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.212, -0.215]} rotation={[-0.36, 0, 0]}>
+            <boxGeometry args={[0.04, 0.078, 0.008]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.55} />
+          </mesh>
+
+          {/* Iconic Slanted Black+Silver Supra X Exhaust Muffler (Knalpot) + Exhaust Smoke */}
+          <group position={[-0.056, 0.172, -0.125]} rotation={[0.34, 0, 0]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.016, 0.011, 0.21, 14]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.65} roughness={0.32} />
+            </mesh>
+            {/* Bright silver chrome Supra exhaust heat shield */}
+            <mesh position={[-0.011, 0.003, -0.012]}>
+              <boxGeometry args={[0.008, 0.02, 0.12]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.88} roughness={0.16} />
+            </mesh>
+            {/* Soft wispy exhaust smoke emitter at tailpipe tip */}
+            <group position={[0, 0, -0.115]}>
+              {SUPRA_EXHAUST_WISPS.map((idx) => (
+                <sprite
+                  key={`exsmoke-${idx}`}
+                  ref={(el) => {
+                    exhaustSpriteRefs.current[idx] = el
+                  }}
+                >
+                  <spriteMaterial
+                    ref={(el) => {
+                      exhaustMatRefs.current[idx] = el
+                    }}
+                    map={smokeTexture ?? undefined}
+                    color="#cbd5e1"
+                    transparent
+                    opacity={0.35}
+                    depthWrite={false}
+                  />
+                </sprite>
+              ))}
+            </group>
+          </group>
+
+          {/* Sleek Slim Supra Handlebar Cowling (Batok Ramping!), Bright Headlamp, Grips & Mirrors */}
+          <group position={[0, 0.365, 0.11]}>
+            {/* Slim sculpted matte-black + player-color handlebar head */}
+            <mesh scale={[1.15, 0.72, 0.92]} castShadow>
+              <sphereGeometry args={[0.044, 16, 12]} />
+              <meshStandardMaterial color="#18181b" roughness={0.32} />
+            </mesh>
+            <mesh position={[0, 0.014, 0.006]} scale={[1.05, 0.55, 0.85]}>
+              <sphereGeometry args={[0.036, 14, 10]} />
+              <meshPhysicalMaterial color={color} roughness={0.22} clearcoat={0.55} />
+            </mesh>
+            {/* Bright glowing Supra headlamp */}
+            <mesh position={[0, 0.002, 0.038]}>
+              <boxGeometry args={[0.056, 0.024, 0.01]} />
+              <meshStandardMaterial color="#fef9c3" emissive="#fef08a" emissiveIntensity={0.9} roughness={0.12} />
+            </mesh>
+            {/* Handlebar tube + rubber grips + sleek mirrors */}
+            <mesh position={[0, -0.004, -0.012]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.008, 0.008, 0.21, 10]} />
+              <meshStandardMaterial color="#18181b" roughness={0.5} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <group key={`grip-${side}`}>
+                <mesh position={[side * 0.095, -0.004, -0.014]} rotation={[0, 0, Math.PI / 2]}>
+                  <cylinderGeometry args={[0.0115, 0.0115, 0.044, 10]} />
+                  <meshStandardMaterial color="#0f172a" roughness={0.75} />
+                </mesh>
+                <mesh position={[side * 0.068, 0.042, -0.008]} rotation={[0, 0, -side * 0.36]}>
+                  <cylinderGeometry args={[0.0028, 0.0028, 0.062, 6]} />
+                  <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.2} />
+                </mesh>
+                <mesh position={[side * 0.085, 0.072, -0.008]} scale={[1.3, 0.9, 0.42]}>
+                  <sphereGeometry args={[0.016, 10, 8]} />
+                  <meshStandardMaterial color="#18181b" roughness={0.32} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+
+          {/* === BANG WINDAH BASUDARA RIDER (ICONIC BLACK TEE, SQUARE GLASSES & GLOSSY WHITE HELMET!) === */}
+          <group ref={riderRef} position={[0, 0.305, -0.048]}>
+            {/* Legs seated cleanly on slim Supra with feet on footpegs */}
+            {[-1, 1].map((side) => (
+              <group key={`wleg-${side}`} position={[side * 0.056, -0.008, 0.025]}>
+                <mesh position={[0, -0.036, 0.035]} rotation={[1.05, 0, 0]} castShadow>
+                  <capsuleGeometry args={[0.021, 0.066, 6, 12]} />
+                  <meshStandardMaterial color="#27272a" roughness={0.62} />
+                </mesh>
+                <mesh position={[0.008 * side, -0.098, 0.052]} rotation={[-0.12, 0, 0]} castShadow>
+                  <capsuleGeometry args={[0.0165, 0.074, 6, 10]} />
+                  <meshStandardMaterial color="#e5b48a" roughness={0.5} />
+                </mesh>
+                <mesh position={[0.01 * side, -0.148, 0.066]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+                  <capsuleGeometry args={[0.0155, 0.03, 6, 10]} />
+                  <meshStandardMaterial color="#f8fafc" roughness={0.42} />
+                </mesh>
+                <mesh position={[0.01 * side, -0.159, 0.066]}>
+                  <boxGeometry args={[0.032, 0.007, 0.052]} />
+                  <meshStandardMaterial color="#18181b" roughness={0.6} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* Bang Windah's Iconic Black Streaming T-Shirt with Red/Gold Chest Graphic */}
+            <mesh position={[0, 0.088, 0]} castShadow>
+              <cylinderGeometry args={[0.05, 0.046, 0.162, 18]} />
+              <meshStandardMaterial color="#18181b" roughness={0.58} />
+            </mesh>
+            <mesh position={[0, 0.162, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.034, 0.0065, 8, 18]} />
+              <meshStandardMaterial color="#ef4444" roughness={0.45} />
+            </mesh>
+            <mesh position={[0, 0.105, 0.049]}>
+              <boxGeometry args={[0.048, 0.034, 0.005]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.4} />
+            </mesh>
+            <mesh position={[0, 0.105, 0.052]}>
+              <boxGeometry args={[0.034, 0.011, 0.004]} />
+              <meshStandardMaterial color="#facc15" roughness={0.32} />
+            </mesh>
+
+            {/* Both Arms reaching forward cleanly to grip the slim Supra handlebars */}
+            {[-1, 1].map((side) => (
+              <group
+                key={`warm-${side}`}
+                position={[side * 0.062, 0.145, 0.012]}
+                rotation={[-1.08, -side * 0.16, side * 0.16]}
+              >
+                <mesh position={[0, -0.028, 0]} castShadow>
+                  <capsuleGeometry args={[0.0185, 0.034, 6, 10]} />
+                  <meshStandardMaterial color="#18181b" roughness={0.58} />
+                </mesh>
+                <mesh position={[0, -0.094, 0]} castShadow>
+                  <capsuleGeometry args={[0.0145, 0.095, 6, 10]} />
+                  <meshStandardMaterial color="#e5b48a" roughness={0.48} />
+                </mesh>
+                <mesh position={[0, -0.15, 0]}>
+                  <sphereGeometry args={[0.0165, 10, 10]} />
+                  <meshStandardMaterial color="#e5b48a" roughness={0.48} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* Neck */}
+            <mesh position={[0, 0.182, 0.004]}>
+              <cylinderGeometry args={[0.022, 0.026, 0.036, 14]} />
+              <meshStandardMaterial color="#e5b48a" roughness={0.48} />
+            </mesh>
+
+            {/* Bang Windah Expressive Head + Signature Black Square Glasses + Crisp WHITE Glossy Half-Face Helmet */}
+            <group ref={riderHeadRef} position={[0, 0.238, 0.008]}>
+              <mesh scale={[0.94, 1.08, 0.96]} castShadow>
+                <sphereGeometry args={[0.062, 20, 16]} />
+                <meshStandardMaterial color="#e5b48a" roughness={0.46} />
+              </mesh>
+              <mesh position={[0, -0.005, 0.059]} scale={[0.76, 0.98, 1.05]}>
+                <sphereGeometry args={[0.01, 10, 8]} />
+                <meshStandardMaterial color="#d9a377" roughness={0.48} />
+              </mesh>
+
+              {/* Expressive energetic eyes (100% open & visible!) */}
+              {[-1, 1].map((side) => (
+                <group key={`weye-${side}`} position={[side * 0.02, 0.008, 0.052]}>
+                  <mesh scale={[0.92, 1.15, 0.7]}>
+                    <sphereGeometry args={[0.0125, 12, 10]} />
+                    <meshStandardMaterial color="#ffffff" roughness={0.14} />
+                  </mesh>
+                  <mesh position={[0, 0, 0.0078]}>
+                    <sphereGeometry args={[0.0065, 8, 8]} />
+                    <meshStandardMaterial color="#111827" roughness={0.1} />
+                  </mesh>
+                  <mesh position={[side * 0.002, 0.003, 0.0125]}>
+                    <sphereGeometry args={[0.0022, 6, 6]} />
+                    <meshBasicMaterial color="#ffffff" />
+                  </mesh>
+                  <mesh position={[0, 0.017, 0.003]} rotation={[0, 0, -side * 0.12]}>
+                    <boxGeometry args={[0.021, 0.0046, 0.005]} />
+                    <meshStandardMaterial color="#18181b" roughness={0.6} />
+                  </mesh>
+                </group>
+              ))}
+
+              {/* ICONIC BANG WINDAH BLACK SQUARE GLASSES (crisp contrast on warm skin!) */}
+              <group position={[0, 0.008, 0.064]}>
+                {[-1, 1].map((side) => (
+                  <group key={`glass-${side}`} position={[side * 0.021, 0, 0]}>
+                    <mesh position={[0, 0.0115, 0]}>
+                      <boxGeometry args={[0.03, 0.0038, 0.0045]} />
+                      <meshStandardMaterial color="#0f172a" roughness={0.2} />
+                    </mesh>
+                    <mesh position={[0, -0.0115, 0]}>
+                      <boxGeometry args={[0.03, 0.0038, 0.0045]} />
+                      <meshStandardMaterial color="#0f172a" roughness={0.2} />
+                    </mesh>
+                    <mesh position={[-0.0135, 0, 0]}>
+                      <boxGeometry args={[0.0038, 0.026, 0.0045]} />
+                      <meshStandardMaterial color="#0f172a" roughness={0.2} />
+                    </mesh>
+                    <mesh position={[0.0135, 0, 0]}>
+                      <boxGeometry args={[0.0038, 0.026, 0.0045]} />
+                      <meshStandardMaterial color="#0f172a" roughness={0.2} />
+                    </mesh>
+                    <mesh>
+                      <boxGeometry args={[0.023, 0.019, 0.002]} />
+                      <meshPhysicalMaterial color="#e0f2fe" transparent opacity={0.26} roughness={0.08} clearcoat={1} />
+                    </mesh>
+                  </group>
+                ))}
+                <mesh position={[0, 0.004, 0]}>
+                  <boxGeometry args={[0.012, 0.0038, 0.0045]} />
+                  <meshStandardMaterial color="#0f172a" roughness={0.2} />
+                </mesh>
+              </group>
+
+              {/* Cheerful Bang Windah grin */}
+              <mesh position={[0, -0.026, 0.053]} scale={[1.25, 0.52, 0.52]}>
+                <sphereGeometry args={[0.014, 12, 8]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.2} />
+              </mesh>
+              <mesh position={[0, -0.033, 0.051]} scale={[1.1, 0.38, 0.5]}>
+                <sphereGeometry args={[0.0125, 10, 8]} />
+                <meshStandardMaterial color="#7f1d1d" roughness={0.4} />
+              </mesh>
+
+              {/* CRISP GLOSSY WHITE SNI HALF-FACE HELMET tilted back so face & glasses are 100% clear! */}
+              <group position={[0, 0.012, -0.012]}>
+                <mesh rotation={[-0.32, 0, 0]} castShadow>
+                  <sphereGeometry args={[0.072, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+                  <meshPhysicalMaterial
+                    color="#f8fafc"
+                    roughness={0.14}
+                    metalness={0.12}
+                    clearcoat={0.95}
+                    clearcoatRoughness={0.1}
+                  />
+                </mesh>
+                {/* White helmet cheek guards tucked cleanly on sides/ears */}
+                {[-1, 1].map((side) => (
+                  <mesh
+                    key={`hpad-${side}`}
+                    position={[side * 0.058, -0.016, -0.008]}
+                    scale={[0.42, 0.88, 0.92]}
+                    castShadow
+                  >
+                    <sphereGeometry args={[0.032, 12, 10]} />
+                    <meshPhysicalMaterial color="#f1f5f9" roughness={0.18} clearcoat={0.8} />
+                  </mesh>
+                ))}
+                {/* Sporty crimson-red center racing stripe over white helmet */}
+                <mesh position={[0, 0.004, -0.002]} rotation={[-0.32, 0, 0]}>
+                  <torusGeometry args={[0.072, 0.007, 6, 22, Math.PI * 0.78]} />
+                  <meshStandardMaterial color="#dc2626" roughness={0.25} />
+                </mesh>
+                {/* Raised sporty tinted visor flipped cleanly up above forehead */}
+                <mesh position={[0, 0.044, 0.048]} rotation={[-0.85, 0, 0]} scale={[1.02, 0.62, 0.55]}>
+                  <cylinderGeometry args={[0.062, 0.064, 0.04, 20, 1, true, -Math.PI * 0.42, Math.PI * 0.84]} />
+                  <meshPhysicalMaterial
+                    color="#0284c7"
+                    transparent
+                    opacity={0.48}
+                    roughness={0.06}
+                    clearcoat={1}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+              </group>
+            </group>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
 export function TokenModel({
   shape,
   color,
@@ -5956,6 +6545,10 @@ export function TokenModel({
 
   if (shape === 'monkey') {
     return <MonkeyTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'supra') {
+    return <SupraWindahTokenModel color={color} motionRef={motionRef} />
   }
 
   // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)

@@ -48,6 +48,7 @@ export type TokenShape =
   | 'barbie'
   | 'lion'
   | 'monkey'
+  | 'supra'
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg' | 'kh' | 'in' | 'ae'
 
