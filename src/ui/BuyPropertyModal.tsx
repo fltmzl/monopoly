@@ -130,7 +130,7 @@ export function BuyPropertyModal() {
   return (
     <GameModal
       open={show && tile !== null}
-      maxWidthClass="max-w-[345px] sm:max-w-[355px] lg:max-w-[384px]"
+      maxWidthClass="max-w-[345px] short:max-w-[50rem] sm:max-w-[355px] desk:lg:max-w-[384px]"
       zIndexClass="z-40"
       desktopDock="left-third"
     >
@@ -490,7 +490,7 @@ export function TileInspector() {
       {/* Direct 1-Click Centered 2-Sided Deed Card Modal for any ownable tile */}
       <GameModal
         open={Boolean(tile && isOwnableSelected && phase !== 'awaiting_decision')}
-        maxWidthClass="max-w-[345px] sm:max-w-[355px] lg:max-w-[384px]"
+        maxWidthClass="max-w-[345px] short:max-w-[50rem] sm:max-w-[355px] desk:lg:max-w-[384px]"
         zIndexClass="z-40"
         desktopDock="left-third"
         onBackdropClick={() => setSelectedTileId(null)}

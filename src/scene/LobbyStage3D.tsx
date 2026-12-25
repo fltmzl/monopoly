@@ -547,26 +547,31 @@ function LobbyCameraRig({
   useFrame((state, delta) => {
     const aspect = size.width / Math.max(1, size.height)
     const isPortrait = aspect < 0.92
+    const isShortLandscape = size.height < 540 && size.width > size.height
     const horizontalScale = aspect < 1.15 ? Math.min(2.25, 1.15 / Math.max(0.42, aspect)) : 1
 
     let baseZ = 6.9
     let baseY = 2.35
     let targetY = 0.65
+    let targetX = 0
 
     if (heroCloseUp || seatCount <= 1) {
-      baseZ = 4.6 * (0.95 + (horizontalScale - 1) * 0.52)
-      baseY = isPortrait ? 2.15 : 1.95
-      targetY = isPortrait ? -0.95 : 0.78
+      baseZ = 4.6 * (0.95 + (horizontalScale - 1) * 0.52) * (isShortLandscape ? 1.24 : 1)
+      baseY = isPortrait ? 2.15 : isShortLandscape ? 2.1 : 1.95
+      targetY = isPortrait ? -0.95 : isShortLandscape ? 0.72 : 0.78
+      if (heroCloseUp && isShortLandscape) {
+        targetX = -1.05
+      }
     } else if (seatCount >= 6) {
-      baseZ = 9.5 * (0.95 + (horizontalScale - 1) * 0.88)
+      baseZ = 9.5 * (0.95 + (horizontalScale - 1) * 0.88) * (isShortLandscape ? 1.12 : 1)
       baseY = isPortrait ? 3.55 : 3.15
       targetY = isPortrait ? -1.45 : 0.72
     } else if (seatCount >= 4) {
-      baseZ = 8.45 * (0.95 + (horizontalScale - 1) * 0.85)
+      baseZ = 8.45 * (0.95 + (horizontalScale - 1) * 0.85) * (isShortLandscape ? 1.12 : 1)
       baseY = isPortrait ? 3.05 : 2.75
       targetY = isPortrait ? -1.4 : 0.68
     } else {
-      baseZ = 6.9 * (0.95 + (horizontalScale - 1) * 0.8)
+      baseZ = 6.9 * (0.95 + (horizontalScale - 1) * 0.8) * (isShortLandscape ? 1.12 : 1)
       baseY = isPortrait ? 2.65 : 2.35
       targetY = isPortrait ? -1.25 : 0.65
     }
@@ -574,10 +579,10 @@ function LobbyCameraRig({
     const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1)
     const py = THREE.MathUtils.clamp(state.pointer.y, -1, 1)
 
-    desiredPos.set(px * 0.38, baseY + py * 0.14, baseZ)
+    desiredPos.set(targetX + px * 0.38, baseY + py * 0.14, baseZ)
     const alpha = 1 - Math.exp(-Math.min(delta, 0.1) * 5)
     camera.position.lerp(desiredPos, alpha)
-    lookTarget.set(px * 0.1, targetY, 0.15)
+    lookTarget.set(targetX + px * 0.1, targetY, 0.15)
     camera.lookAt(lookTarget)
   })
 

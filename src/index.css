@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+@custom-variant desk (@media (min-width: 768px) and (min-height: 540px));
+@custom-variant short (@media (max-height: 539px));
+
 @font-face {
   font-family: "Lilita One";
   src: url("/fonts/LilitaOne.ttf") format("truetype");
@@ -34,6 +37,66 @@
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     font-family: var(--font-body);
+  }
+
+  /* Compact rem scaling so arcade buttons, HUD & modals stay comfortable on mobile screens */
+  @media (max-width: 639px) and (min-height: 540px) {
+    html {
+      font-size: 14px;
+    }
+  }
+
+  @media (max-height: 539px) {
+    html {
+      font-size: 10.5px;
+    }
+  }
+
+    @media (max-height: 390px) {
+      html {
+        font-size: 9.5px;
+      }
+    }
+}
+
+/* Safe-area inset margins for curved mobile corners & camera cutouts in landscape */
+@layer utilities {
+  .hud-short-top {
+    @media (max-height: 539px) {
+      top: max(0.85rem, env(safe-area-inset-top));
+    }
+  }
+  .hud-short-strip-top {
+    @media (max-height: 539px) {
+      top: max(4rem, calc(env(safe-area-inset-top) + 3.15rem));
+    }
+  }
+  .hud-short-bottom {
+    @media (max-height: 539px) {
+      bottom: max(0.95rem, env(safe-area-inset-bottom));
+    }
+  }
+  .hud-short-left {
+    @media (max-height: 539px) {
+      left: max(1.5rem, env(safe-area-inset-left));
+    }
+  }
+  .hud-short-right {
+    @media (max-height: 539px) {
+      right: max(1.5rem, env(safe-area-inset-right));
+    }
+  }
+  .hud-short-x {
+    @media (max-height: 539px) {
+      left: max(1.5rem, env(safe-area-inset-left));
+      right: max(1.5rem, env(safe-area-inset-right));
+    }
+  }
+  .lobby-short-safe {
+    @media (max-height: 539px) {
+      padding-left: max(1.5rem, env(safe-area-inset-left));
+      padding-right: max(1.5rem, env(safe-area-inset-right));
+    }
   }
 }
 

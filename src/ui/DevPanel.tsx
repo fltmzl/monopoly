@@ -110,7 +110,7 @@ export function DevPanel() {
     Boolean(currentPlayer && !currentPlayer.bankrupt)
 
   return (
-    <div className="pointer-events-none fixed top-14 right-3 z-30 flex flex-col items-end gap-2 sm:top-16 sm:right-4">
+    <div className="pointer-events-none fixed top-14 right-3 z-30 flex flex-col items-end gap-2 hud-short-strip-top hud-short-right desk:top-16 desk:right-4">
       <GamePillButton
         tone="amber"
         active={open}

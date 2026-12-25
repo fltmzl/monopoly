@@ -15,6 +15,8 @@ import {
   Home,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Palette,
   Play,
   QrCode,
@@ -81,6 +83,7 @@ import {
   MatchConfigPanel,
   TokenIcon,
 } from './components'
+import { useFullscreenControl } from './useFullscreenControl'
 
 type LobbyTab = 'local' | 'online'
 type LobbySection = 'lobby' | 'kostum' | 'aturan' | 'sesi'
@@ -191,6 +194,13 @@ export function LobbyModal() {
   const [tab, setTab] = useState<LobbyTab>(() =>
     getSavedReconnectInfo() || getHandedOffRoomInfo() ? 'online' : 'local',
   )
+  const {
+    supported: fsSupported,
+    isFullscreen,
+    isMobileLandscape,
+    enterFullscreen,
+    toggleFullscreen,
+  } = useFullscreenControl()
   const [section, setSection] = useState<LobbySection>('lobby')
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true)
   const [showAuthPopover, setShowAuthPopover] = useState(false)
@@ -551,16 +561,16 @@ export function LobbyModal() {
       />
 
       {/* TOP BAR (Fall Guys Profile + Segmented Tabs + Currency & Settings) */}
-      <header className="pointer-events-none relative z-30 flex flex-none flex-wrap items-center justify-between gap-1.5 px-2.5 pt-2 sm:gap-2 sm:px-5 sm:pt-4">
+      <header className="pointer-events-none relative z-30 flex flex-none flex-wrap items-center justify-between gap-1.5 px-2.5 pt-2 lobby-short-safe short:flex-nowrap short:gap-1 short:pt-2 sm:gap-2 sm:px-5 sm:pt-4">
         {/* Top-Left: Profile Crown & Account Banner */}
         <div className="pointer-events-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
           <div className="flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-300 to-amber-500 px-2 py-1 text-slate-950 shadow-[0_3px_0_rgba(146,64,14,0.85)] sm:px-2.5 sm:py-1.5">
             <Crown className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
             <div className="leading-none">
-              <div className="font-display text-[11px] font-black sm:text-xs">
+              <div className="font-display text-[0.6875rem] font-black sm:text-xs">
                 {accountProfile ? `${accountProfile.totalWins} WIN` : 'POLYVILLE'}
               </div>
-              <div className="hidden text-[9px] font-extrabold opacity-80 sm:block">JELAJAH ASIA 3D</div>
+              <div className="hidden text-[0.5625rem] font-extrabold opacity-80 sm:block short:hidden">JELAJAH ASIA 3D</div>
             </div>
           </div>
 
@@ -577,10 +587,10 @@ export function LobbyModal() {
               )}
             </div>
             <div className="min-w-0 leading-tight">
-              <div className="max-w-[78px] truncate font-display text-[11px] font-extrabold text-white sm:max-w-[115px] sm:text-xs">
+              <div className="max-w-[4.875rem] truncate font-display text-[0.6875rem] font-extrabold text-white sm:max-w-[7.2rem] sm:text-xs">
                 {accountProfile ? `@${accountProfile.username}` : 'Login'}
               </div>
-              <div className="hidden text-[9px] font-bold text-sky-100/90 sm:block">
+              <div className="hidden text-[0.5625rem] font-bold text-sky-100/90 sm:block short:hidden">
                 {accountProfile ? `${accountProfile.totalMatches} Match` : 'Klik simpan skor'}
               </div>
             </div>
@@ -588,7 +598,7 @@ export function LobbyModal() {
         </div>
 
         {/* Top-Center: Fall Guys Pill Navigation (No multi-line wrapping on mobile!) */}
-        <nav className="pointer-events-auto order-3 flex w-full items-center gap-1 overflow-x-auto rounded-2xl border-2 border-slate-900/70 bg-slate-950/80 p-1 shadow-xl backdrop-blur-md lg:order-2 lg:w-auto lg:justify-center lg:rounded-full">
+        <nav className="pointer-events-auto order-3 flex w-full items-center gap-1 overflow-x-auto rounded-2xl border-2 border-slate-900/70 bg-slate-950/80 p-1 shadow-xl backdrop-blur-md short:order-2 short:w-auto short:rounded-full md:order-2 md:w-auto md:justify-center md:rounded-full">
           {[
             { id: 'lobby' as const, label: 'Lobi', shortLabel: 'Lobi', icon: Home, activeBg: 'bg-pink-500 text-white' },
             {
@@ -623,13 +633,13 @@ export function LobbyModal() {
                   setSection(nav.id)
                   setMobilePanelOpen(true)
                 }}
-                className={`flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs ${
+                className={`flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[0.6875rem] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs ${
                   isActive ? `${nav.activeBg} shadow` : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden">{nav.shortLabel}</span>
-                <span className="hidden sm:inline">{nav.label}</span>
+                <span className="sm:hidden short:inline">{nav.shortLabel}</span>
+                <span className="hidden sm:inline short:hidden">{nav.label}</span>
               </button>
             )
           })}
@@ -637,25 +647,25 @@ export function LobbyModal() {
           <button
             type="button"
             onClick={() => setLeaderboardOpen(true)}
-            className="flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] font-extrabold whitespace-nowrap text-amber-300 transition hover:bg-white/10 sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs"
+            className="flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[0.6875rem] font-extrabold whitespace-nowrap text-amber-300 transition hover:bg-white/10 sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs"
           >
             <Trophy className="h-3.5 w-3.5 shrink-0" />
-            <span className="sm:hidden">Rank</span>
-            <span className="hidden sm:inline">Peringkat</span>
+            <span className="sm:hidden short:inline">Rank</span>
+            <span className="hidden sm:inline short:hidden">Peringkat</span>
           </button>
         </nav>
 
-        {/* Top-Right: Dice Gacha Pill & Settings */}
-        <div className="pointer-events-auto order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-3">
+        {/* Top-Right: Dice Gacha Pill, Fullscreen & Settings */}
+        <div className="pointer-events-auto order-2 flex shrink-0 items-center gap-1.5 short:order-3 sm:gap-2 md:order-3">
           <button
             type="button"
             onClick={() => setDiceCollectionOpen(true)}
-            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[0.6875rem] font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
           >
             <Dices className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
             <span>{accountProfile ? `${accountProfile.unlockedDice.length}/${DICE_SKINS.length}` : `${DICE_SKINS.length} Dadu`}</span>
             {(accountProfile?.availableGachaTickets ?? 0) > 0 && (
-              <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+              <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[0.5625rem] font-black text-white">
                 {accountProfile!.availableGachaTickets}!
               </span>
             )}
@@ -665,11 +675,30 @@ export function LobbyModal() {
             type="button"
             title="Buku Panduan & Aturan Lengkap Monopoly"
             onClick={() => setManualBookOpen(true)}
-            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition hover:border-sky-300 hover:text-white sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+            className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[0.6875rem] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition hover:border-sky-300 hover:text-white sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
           >
             <BookOpen className="h-3.5 w-3.5 text-sky-300 sm:h-4 sm:w-4" />
-            <span className="hidden sm:inline">Panduan</span>
+            <span className="hidden sm:inline short:hidden">Panduan</span>
           </button>
+
+          {fsSupported && (
+            <button
+              type="button"
+              title={isFullscreen ? 'Keluar layar penuh' : 'Masuk layar penuh'}
+              onClick={() => void toggleFullscreen()}
+              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 shadow-lg transition hover:scale-105 sm:h-9 sm:w-9 ${
+                !isFullscreen && isMobileLandscape
+                  ? 'border-amber-300 bg-amber-400 text-slate-950'
+                  : 'border-white/65 bg-slate-950/80 text-white hover:border-sky-300'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -702,10 +731,10 @@ export function LobbyModal() {
       )}
 
       {/* MAIN INTERACTIVE OVERLAY AREA (Mobile: open 3D stage on top + sheet below; Desktop: left/right cards around open center!) */}
-      <div className="pointer-events-none relative z-20 flex min-h-0 flex-1 flex-col justify-end gap-2 px-2.5 pt-1 pb-2.5 sm:px-5 sm:pt-2 sm:pb-5 md:justify-between">
-        {/* Mobile Collapse/Expand Drawer Toggle Pill (lets phone users inspect full 3D stage cleanly) */}
+      <div className="pointer-events-none relative z-20 flex min-h-0 flex-1 flex-col justify-end gap-2 px-2.5 pt-1 pb-2.5 lobby-short-safe short:gap-1 short:pb-2 sm:px-5 sm:pt-2 sm:pb-5 desk:justify-between">
+        {/* Mobile & Short-Landscape Collapse/Expand Drawer Toggle Pill */}
         {(section === 'lobby' || section === 'kostum') && (
-          <div className="pointer-events-auto flex justify-end md:hidden">
+          <div className="pointer-events-auto flex justify-end desk:hidden">
             <button
               type="button"
               onClick={() => setMobilePanelOpen((v) => !v)}
@@ -726,12 +755,12 @@ export function LobbyModal() {
           </div>
         )}
 
-        <div className="flex min-h-0 flex-col items-stretch justify-end gap-2 md:flex-1 md:flex-row md:items-start md:justify-between md:gap-3">
+        <div className="flex min-h-0 flex-col items-stretch justify-end gap-2 short:flex-1 short:flex-row short:items-start short:justify-between short:gap-2 desk:flex-1 desk:flex-row desk:items-start desk:justify-between desk:gap-3">
           {/* LEFT STAGE COLUMN */}
           {section === 'lobby' && (
             <aside
-              className={`pointer-events-auto w-full flex-col gap-2 overflow-y-auto md:flex md:max-h-[calc(100dvh-10.5rem)] md:w-[340px] md:gap-2.5 md:pr-1 ${
-                mobilePanelOpen ? 'flex max-h-[34dvh]' : 'hidden'
+              className={`pointer-events-auto w-full flex-col gap-2 overflow-y-auto short:w-[19.5rem] short:max-h-[calc(100dvh-5rem)] short:gap-1.5 desk:flex desk:max-h-[calc(100dvh-10.5rem)] desk:w-[340px] desk:gap-2.5 desk:pr-1 ${
+                mobilePanelOpen ? 'flex max-h-[34dvh] short:max-h-[calc(100dvh-5rem)]' : 'hidden'
               }`}
             >
               {/* Mode Switcher Pill */}
@@ -1091,7 +1120,7 @@ export function LobbyModal() {
 
                   {!accountProfile && <AuthAccountCard />}
 
-                  <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md">
+                  <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md short:space-y-1.5 short:p-2.5">
                     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                       <span className="font-display text-xs font-extrabold text-emerald-300 uppercase">
                         Buat Room Baru
@@ -1733,8 +1762,8 @@ export function LobbyModal() {
           {/* TAB: KOSTUM & DADU (Live Wardrobe Drawer alongside Hero Pedestal) */}
           {section === 'kostum' && (
             <aside
-              className={`pointer-events-auto w-full flex-col gap-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/85 p-3.5 shadow-2xl backdrop-blur-md md:flex md:max-h-[calc(100dvh-10.5rem)] md:w-[370px] md:p-4 ${
-                mobilePanelOpen ? 'flex max-h-[45dvh]' : 'hidden'
+              className={`pointer-events-auto w-full flex-col gap-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/85 p-3.5 shadow-2xl backdrop-blur-md short:w-[24rem] short:gap-2 short:p-2.5 desk:flex desk:max-h-[calc(100dvh-10.5rem)] desk:w-[370px] desk:p-4 ${
+                mobilePanelOpen ? 'flex max-h-[45dvh] short:max-h-[calc(100dvh-5rem)]' : 'hidden'
               }`}
             >
               <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
@@ -1872,8 +1901,8 @@ export function LobbyModal() {
 
           {/* TAB: ATURAN MATCH */}
           {section === 'aturan' && (
-            <aside className="pointer-events-auto max-h-[68dvh] w-full overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-4 md:max-h-[calc(100dvh-10.5rem)] md:w-[430px]">
-              <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+            <aside className="pointer-events-auto max-h-[68dvh] w-full overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md short:mx-auto short:max-h-[calc(100dvh-5.2rem)] short:max-w-[54rem] short:p-3 sm:p-4 desk:mx-0 desk:max-h-[calc(100dvh-10.5rem)] desk:w-[430px]">
+              <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2 short:mb-2 short:pb-1.5">
                 <span className="font-display text-base font-extrabold text-amber-300">
                   Aturan &amp; Config Match
                 </span>
@@ -1897,7 +1926,7 @@ export function LobbyModal() {
 
           {/* TAB: SESI TERSIMPAN */}
           {section === 'sesi' && (
-            <aside className="pointer-events-auto max-h-[68dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-4 md:max-h-[calc(100dvh-10.5rem)] md:w-[460px]">
+            <aside className="pointer-events-auto max-h-[68dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md short:mx-auto short:max-h-[calc(100dvh-5.2rem)] short:max-w-[54rem] short:p-3 sm:p-4 desk:mx-0 desk:max-h-[calc(100dvh-10.5rem)] desk:w-[460px]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div>
                   <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-emerald-300">
@@ -2083,15 +2112,15 @@ export function LobbyModal() {
         </div>
 
         {/* BOTTOM DOCK (Fall Guys Left Info Strip + Big Iconic Bottom-Right PLAY / READY CTA!) */}
-        <footer className="pointer-events-none flex flex-none flex-wrap items-end justify-between gap-2 pt-1 md:pt-2">
-          <div className="pointer-events-auto hidden items-center gap-2 rounded-full border border-white/25 bg-slate-950/70 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 backdrop-blur-md sm:flex">
+        <footer className="pointer-events-none flex flex-none flex-wrap items-end justify-between gap-2 pt-1 short:pt-0.5 desk:pt-2">
+          <div className="pointer-events-auto hidden items-center gap-2 rounded-full border border-white/25 bg-slate-950/70 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 backdrop-blur-md sm:flex short:hidden">
             <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             <span>Klik karakter di panggung 3D untuk edit • Kembar = Bonus Lempar</span>
           </div>
 
-          <div className="pointer-events-auto ml-auto flex w-full flex-col items-stretch gap-1.5 md:w-[356px] md:gap-2">
+          <div className="pointer-events-auto ml-auto flex w-full flex-col items-stretch gap-1.5 short:w-[20.5rem] short:flex-col short:items-stretch short:gap-1.5 desk:w-[356px] desk:flex-col desk:gap-2">
             {((!inWaitingRoom && tab === 'local') || (inWaitingRoom && !isPlayingReclaim)) && (
-              <div className={section === 'lobby' ? 'block' : 'hidden md:block'}>
+              <div className={section === 'lobby' ? 'block' : 'hidden desk:block'}>
                 <BoardPresetSelector
                   compact
                   boardPreset={activeMatchConfig.boardPreset ?? 'standard_40'}
@@ -2113,7 +2142,7 @@ export function LobbyModal() {
 
             {inWaitingRoom ? (
               isPlayingReclaim ? (
-                <div className="w-full rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200 shadow-2xl md:py-3">
+                <div className="w-full rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200 shadow-2xl short:w-auto desk:py-3">
                   Klik salah satu kursi terputus lalu pilih Ambil Kursi!
                 </div>
               ) : isHost ? (
@@ -2125,6 +2154,9 @@ export function LobbyModal() {
                       : filledSeatCount < 2 || !onlineTeamValid
                   }
                   onClick={() => {
+                    if (isMobileLandscape && fsSupported && !isFullscreen) {
+                      void enterFullscreen()
+                    }
                     if (onlineIsResumedRoom) {
                       resumeOnlineMatch()
                     } else {
@@ -2134,14 +2166,14 @@ export function LobbyModal() {
                       startOnlineGame()
                     }
                   }}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-5 py-3 font-display text-base font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:gap-3 md:px-7 md:py-3.5 md:text-lg"
+                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-5 py-3 font-display text-base font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 short:w-auto short:px-5 short:py-2.5 short:text-sm desk:gap-3 desk:px-7 desk:py-3.5 desk:text-lg"
                 >
-                  <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
+                  <Play className="h-5 w-5 fill-current desk:h-6 desk:w-6" />
                   <span>{onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}</span>
                 </button>
               ) : (
-                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-5 py-3 font-display text-xs font-black text-white shadow-[0_5px_0_#075985] md:px-6 md:py-3.5 md:text-sm">
-                  <Loader2 className="h-4 w-4 animate-spin md:h-5 md:w-5" />
+                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-5 py-3 font-display text-xs font-black text-white shadow-[0_5px_0_#075985] short:w-auto short:py-2.5 desk:px-6 desk:py-3.5 desk:text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin desk:h-5 desk:w-5" />
                   <span>
                     {onlineIsResumedRoom
                       ? 'MENUNGGU HOST LANJUT...'
@@ -2156,16 +2188,19 @@ export function LobbyModal() {
                   setSection(section === 'kostum' ? 'lobby' : 'kostum')
                   setMobilePanelOpen(true)
                 }}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-5 py-3 font-display text-sm font-black tracking-wide text-white shadow-[0_5px_0_#0369a1,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:gap-2.5 md:px-6 md:py-3.5 md:text-base"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-5 py-3 font-display text-sm font-black tracking-wide text-white shadow-[0_5px_0_#0369a1,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 short:w-auto short:py-2.5 desk:gap-2.5 desk:px-6 desk:py-3.5 desk:text-base"
               >
-                <Shirt className="h-4 w-4 md:h-5 md:w-5" />
+                <Shirt className="h-4 w-4 desk:h-5 desk:w-5" />
                 <span>{section === 'kostum' ? 'KEMBALI KE LOBI' : 'KOSTUM & DADU'}</span>
               </button>
             ) : (
               <button
                 type="button"
                 disabled={!localTeamValid}
-                onClick={() =>
+                onClick={() => {
+                  if (isMobileLandscape && fsSupported && !isFullscreen) {
+                    void enterFullscreen()
+                  }
                   startGame(
                     activeSetups.map((s, i) => ({
                       ...s,
@@ -2174,10 +2209,10 @@ export function LobbyModal() {
                     })),
                     localConfig,
                   )
-                }
-                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:gap-3 md:px-8 md:py-3.5 md:text-xl"
+                }}
+                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 short:w-auto short:px-5 short:py-2.5 short:text-base desk:gap-3 desk:px-8 desk:py-3.5 desk:text-xl"
               >
-                <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
+                <Play className="h-5 w-5 fill-current desk:h-6 desk:w-6" />
                 <span>MAIN SEKARANG!</span>
               </button>
             )}

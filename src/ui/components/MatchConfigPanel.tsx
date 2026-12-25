@@ -182,18 +182,18 @@ export function BoardPresetSelector({
       <div className={`${compact ? 'mb-1.5 px-0.5' : 'mb-1.5'} flex items-center justify-between gap-2`}>
         <span
           className={`font-display font-extrabold tracking-wide text-emerald-200 uppercase ${
-            compact ? 'text-[10px] md:text-[11px]' : 'text-[11px]'
+            compact ? 'text-[0.625rem] desk:text-[0.6875rem]' : 'text-[0.6875rem]'
           }`}
         >
           {compact ? 'Pilih Map' : 'Ukuran Papan'}
         </span>
         {readOnly ? (
-          <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+          <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[0.5625rem] font-bold text-slate-300">
             Diatur Host
           </span>
         ) : (
           <span
-            className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+            className={`rounded-full px-2 py-0.5 text-[0.5625rem] font-extrabold ${
               isMegaBoard
                 ? 'bg-emerald-500/20 text-emerald-200'
                 : 'bg-amber-400/20 text-amber-200'
@@ -204,7 +204,7 @@ export function BoardPresetSelector({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
+      <div className="grid grid-cols-2 gap-1.5 desk:gap-2">
         {BOARD_PRESET_CARDS.map((card) => {
           const isSelected = boardPreset === card.preset
           return (
@@ -214,7 +214,7 @@ export function BoardPresetSelector({
               disabled={readOnly}
               onClick={() => onSelect(card.preset)}
               className={`group relative flex flex-col justify-between overflow-hidden rounded-xl border-2 text-left transition ${
-                compact ? 'h-[72px] sm:h-[82px] md:h-[94px]' : 'h-[88px] sm:h-[98px]'
+                compact ? 'h-[4.5rem] short:h-[3.75rem] sm:h-[5rem] desk:h-[5.75rem]' : 'h-[5.5rem] short:h-[4.75rem] sm:h-[6rem]'
               } ${
                 isSelected
                   ? card.activeBorderClass
@@ -234,12 +234,12 @@ export function BoardPresetSelector({
 
               {/* Top row: mode tag + active check */}
               <div className="relative z-10 flex w-full items-start justify-between p-1.5">
-                <span className="rounded-md bg-slate-950/75 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-slate-100 uppercase backdrop-blur-xs md:text-[9px]">
+                <span className="rounded-md bg-slate-950/75 px-1.5 py-0.5 text-[0.5rem] font-black tracking-wider text-slate-100 uppercase backdrop-blur-xs desk:text-[0.5625rem]">
                   {card.shortBadge}
                 </span>
                 {isSelected && (
                   <span
-                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[8px] font-black uppercase shadow ${card.activeBadgeClass}`}
+                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.5rem] font-black uppercase shadow ${card.activeBadgeClass}`}
                   >
                     <Check className="h-2.5 w-2.5 stroke-[3]" />
                     <span className="hidden sm:inline">Dipilih</span>
@@ -249,10 +249,10 @@ export function BoardPresetSelector({
 
               {/* Bottom row: Map name + economy summary */}
               <div className="relative z-10 w-full px-2 pb-1.5">
-                <div className="truncate font-display text-[11px] leading-tight font-black text-white drop-shadow md:text-xs">
+                <div className="truncate font-display text-[0.6875rem] leading-tight font-black text-white drop-shadow desk:text-xs">
                   {card.title}
                 </div>
-                <div className="truncate text-[8.5px] font-bold text-slate-200/90 md:text-[9.5px]">
+                <div className="truncate text-[0.55rem] font-bold text-slate-200/90 desk:text-[0.6rem]">
                   {card.subtitle}
                   <span className="hidden sm:inline"> • {card.startBonusLabel}</span>
                 </div>
@@ -286,121 +286,125 @@ export function MatchConfigPanel({
   const paceMeta = RENT_PHASE_PACE_LABELS[rentPhasePace]
 
   return (
-    <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
-      {/* Always-visible 1-click Board Preset Selector (40 vs 56 Petak) */}
-      <BoardPresetSelector
-        boardPreset={boardPreset}
-        readOnly={readOnly}
-        onSelect={(preset) =>
-          onChange({
-            boardPreset: preset,
-            ...getPresetEconomyDefaults(preset),
-          })
-        }
-      />
+    <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3 short:p-2.5">
+      <div className="space-y-2.5 short:grid short:grid-cols-2 short:items-start short:gap-2.5 short:space-y-0 desk:block desk:space-y-2.5">
+        <div className="space-y-2.5">
+          {/* Always-visible 1-click Board Preset Selector (40 vs 56 Petak) */}
+          <BoardPresetSelector
+            boardPreset={boardPreset}
+            readOnly={readOnly}
+            onSelect={(preset) =>
+              onChange({
+                boardPreset: preset,
+                ...getPresetEconomyDefaults(preset),
+              })
+            }
+          />
 
-      {/* Always-visible 1-click Match Mode (Solo vs Team) */}
-      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="font-display text-[11px] font-extrabold tracking-wide text-sky-200 uppercase">
-            Format Pertandingan
-          </span>
-          {readOnly && (
-            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
-              Diatur Host
-            </span>
-          )}
+          {/* Always-visible 1-click Match Mode (Solo vs Team) */}
+          <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="font-display text-[11px] font-extrabold tracking-wide text-sky-200 uppercase">
+                Format Pertandingan
+              </span>
+              {readOnly && (
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                  Diatur Host
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ teamMode: false })}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  !isTeamMode
+                    ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+              >
+                <User className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span>Solo (FFA)</span>
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ teamMode: true })}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  isTeamMode
+                    ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+              >
+                <Swords className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <span>Mode Team (2–4 Tim)</span>
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => onChange({ teamMode: false })}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              !isTeamMode
-                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <User className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-            <span>Solo (FFA)</span>
-          </button>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => onChange({ teamMode: true })}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              isTeamMode
-                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <Swords className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-            <span>Mode Team (2–4 Tim)</span>
-          </button>
-        </div>
-      </div>
 
-      {/* Always-visible 1-click Skill Mode Selector */}
-      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-200 uppercase">
-            Mode Skill Pemain
-          </span>
-          {readOnly && (
-            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
-              Diatur Host
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'pick' })}
-            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              isSkillsOn && !isRandomSkills
-                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-            <span className="truncate">Pilih Sendiri</span>
-          </button>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'random' })}
-            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              isRandomSkills
-                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <Shuffle className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-            <span className="truncate">Random Sistem</span>
-          </button>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => onChange({ skillsEnabled: false })}
-            className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              !isSkillsOn
-                ? 'border-sky-300 bg-sky-500/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <Dices className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-            <span className="truncate">Tanpa Skill</span>
-          </button>
-        </div>
-      </div>
+        <div className="space-y-2.5">
+          {/* Always-visible 1-click Skill Mode Selector */}
+          <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="font-display text-[11px] font-extrabold tracking-wide text-amber-200 uppercase">
+                Mode Skill Pemain
+              </span>
+              {readOnly && (
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                  Diatur Host
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'pick' })}
+                className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  isSkillsOn && !isRandomSkills
+                    ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="truncate">Pilih Sendiri</span>
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ skillsEnabled: true, skillDraftMode: 'random' })}
+                className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  isRandomSkills
+                    ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+              >
+                <Shuffle className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <span className="truncate">Random Sistem</span>
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ skillsEnabled: false })}
+                className={`flex items-center justify-center gap-1 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                  !isSkillsOn
+                    ? 'border-sky-300 bg-sky-500/20 text-white shadow'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+              >
+                <Dices className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                <span className="truncate">Tanpa Skill</span>
+              </button>
+            </div>
+          </div>
 
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
-      >
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/70 p-2 text-left"
+          >
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 font-display text-xs font-extrabold text-amber-300">
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
@@ -430,6 +434,8 @@ export function MatchConfigPanel({
           {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </span>
       </button>
+        </div>
+      </div>
 
       {expanded && (
         <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5">

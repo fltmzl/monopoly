@@ -20,7 +20,7 @@ export function EventBanner() {
   }, [activeBanner, clearBanner])
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-3 md:top-5 md:px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-3 short:top-20 desk:top-5 desk:px-4">
       <AnimatePresence mode="wait">
         {activeBanner && (
           <motion.div

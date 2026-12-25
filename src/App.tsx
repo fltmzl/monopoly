@@ -34,8 +34,10 @@ import { SkillDraftModal } from './ui/SkillDraftModal'
 import { SpecialTileActionModal } from './ui/SpecialTileActionModal'
 import { TradeModal } from './ui/TradeModal'
 import { GameButton } from './ui/components'
+import { useAutoMobileLandscapeFullscreen } from './ui/useFullscreenControl'
 
 export function App() {
+  useAutoMobileLandscapeFullscreen()
   const screen = useGameStore((s) => s.screen)
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)

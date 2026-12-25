@@ -284,12 +284,12 @@ export function PropertyWalletModal() {
     <>
       <GameModal
         open={Boolean(player && !inspectTile)}
-        maxWidthClass="max-w-xl"
+        maxWidthClass="max-w-xl short:max-w-[46rem]"
         zIndexClass="z-40"
         onBackdropClick={closeModal}
       >
         {player && (
-          <GamePanel className="overflow-hidden p-5">
+          <GamePanel className="overflow-hidden p-5 short:p-3.5">
             {/* Player Switcher Tabs */}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">

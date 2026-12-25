@@ -17,7 +17,9 @@ import {
   Focus,
   KeyRound,
   LockOpen,
+  Maximize2,
   Menu,
+  Minimize2,
   Orbit,
   QrCode,
   RotateCcw,
@@ -49,6 +51,7 @@ import {
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
+import { useFullscreenControl } from './useFullscreenControl'
 
 const CHARGE_DURATION_MS = 1050
 
@@ -239,9 +242,9 @@ function ChargeRollButton({
             initial={{ opacity: 0, y: 6, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.92 }}
-            className="pointer-events-none mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm"
+            className="pointer-events-none absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm"
           >
-            <div className="mb-1 flex items-center justify-between text-[10px] font-black tracking-wider uppercase">
+            <div className="mb-1 flex items-center justify-between text-[0.625rem] font-black tracking-wider uppercase">
               <span className="flex items-center gap-1 text-amber-300">
                 <Flame className="h-3.5 w-3.5 text-orange-400" />
                 {pct >= 98 ? 'MAX POWER!' : 'POWER LEMPARAN'}
@@ -283,7 +286,7 @@ function ChargeRollButton({
           isCharging
             ? {
                 scale: 0.96,
-                y: 3,
+                y: 2,
                 x: pct >= 80 ? [-1.5, 1.5, -1.5, 1.5, 0] : 0,
               }
             : { scale: 1, y: 0, x: 0 }
@@ -294,7 +297,7 @@ function ChargeRollButton({
             : { duration: 0.1 }
         }
         title="Klik atau tekan [Spasi] cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
-        className="game-btn-3d relative inline-flex w-full cursor-pointer touch-none flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-5 py-2.5 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:px-7 sm:py-3"
+        className="game-btn-3d relative inline-flex w-full cursor-pointer touch-none flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-5 py-2.5 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:px-7 sm:py-3 short:w-auto short:px-4 short:py-1.5"
       >
         <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
         {isCharging && (
@@ -303,18 +306,22 @@ function ChargeRollButton({
             style={{ width: `${pct}%` }}
           />
         )}
-        <span className="relative z-10 flex items-center gap-2 text-base sm:text-lg">
-          <Dices className="h-5 w-5 sm:h-6 sm:w-6" />
-          <span>{isCharging ? 'TAHAN...' : label}</span>
+        <span className="relative z-10 flex items-center gap-2 text-base sm:text-lg short:text-sm">
+          <Dices className="h-5 w-5 sm:h-6 sm:w-6 short:h-4 short:w-4" />
+          <span>{isCharging ? `TAHAN ${pct}%` : label}</span>
         </span>
-        {!disabled && !isCharging && (
-          <span className="relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75">
+        {!disabled && (
+          <span
+            className={`relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75 short:hidden ${
+              isCharging ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
             {disableSpaceShortcut ? (
               <span>KLIK &amp; TAHAN MANUAL UNTUK LEMPAR LAGI</span>
             ) : (
               <>
-                <span className="md:hidden">TEKAN &amp; TAHAN UNTUK POWER</span>
-                <span className="hidden md:inline">TAHAN KLIK / [SPASI] UNTUK POWER</span>
+                <span className="desk:hidden">TEKAN &amp; TAHAN UNTUK POWER</span>
+                <span className="hidden desk:inline">TAHAN KLIK / [SPASI] UNTUK POWER</span>
               </>
             )}
           </span>
@@ -391,6 +398,12 @@ export function TopControls() {
   const isOnlineHost = Boolean(
     playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
   )
+  const {
+    supported: fsSupported,
+    isFullscreen,
+    isMobileLandscape,
+    toggleFullscreen,
+  } = useFullscreenControl()
 
   useEffect(() => {
     if (!confirmPause) return
@@ -415,15 +428,15 @@ export function TopControls() {
 
   return (
     <>
-      {/* Mobile Compact Top Strip (< md) */}
-      <div className="pointer-events-none fixed top-2 right-2 z-30 flex flex-col items-end gap-1.5 md:hidden">
+      {/* Mobile & Short-Landscape Compact Top Strip */}
+      <div className="pointer-events-none fixed top-2 right-2 z-30 flex flex-col items-end gap-1.5 hud-short-top hud-short-right desk:hidden">
         <div className="pointer-events-auto flex items-center gap-1">
           {playMode === 'online' && onlineRoomId && (
             <GamePillButton
               tone="emerald"
               title="Salin kode room"
               onClick={handleCopyCode}
-              className="px-2 py-1 text-[11px]"
+              className="px-2 py-1 text-[0.6875rem]"
             >
               <Wifi className="h-3 w-3 text-emerald-300" />
               <span className="font-mono">{onlineRoomId}</span>
@@ -431,7 +444,7 @@ export function TopControls() {
             </GamePillButton>
           )}
 
-          <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold text-amber-300">
+          <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[0.6875rem] font-extrabold text-amber-300">
             <span
               title={`Putaran START ke-#${boardRound} (dihitung dari pemain aktif paling tertinggal • Giliran #${turnNumber})`}
             >
@@ -440,7 +453,7 @@ export function TopControls() {
           </GamePanel>
 
           <GamePanel
-            className={`flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold ${
+            className={`flex items-center gap-1 rounded-xl px-2 py-1 text-[0.6875rem] font-extrabold ${
               rentPhase >= 3
                 ? 'border-rose-400/50 bg-rose-950/85 text-rose-200'
                 : isEscalatedPhase
@@ -455,14 +468,30 @@ export function TopControls() {
               F{rentPhase}
             </span>
             <span className="rounded bg-black/35 px-1 text-amber-300">{rentMultiplierLabel}</span>
-            <span className="text-[10px] opacity-85">{roundsUntilNextPhase}p</span>
+            <span className="text-[0.625rem] opacity-85">{roundsUntilNextPhase}p</span>
           </GamePanel>
 
           {freeParkingJackpot && (
-            <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-extrabold text-emerald-300">
+            <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[0.6875rem] font-extrabold text-emerald-300">
               <span>🅿️</span>
               <span>${freeParkingPot.toLocaleString()}</span>
             </GamePanel>
+          )}
+
+          {fsSupported && (
+            <GamePillButton
+              tone={!isFullscreen && isMobileLandscape ? 'amber' : 'slate'}
+              active={isFullscreen}
+              title={isFullscreen ? 'Keluar layar penuh' : 'Masuk layar penuh'}
+              onClick={() => void toggleFullscreen()}
+              className="px-2 py-1"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </GamePillButton>
           )}
 
           <GamePillButton
@@ -482,7 +511,7 @@ export function TopControls() {
               initial={{ opacity: 0, y: -8, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.95 }}
-              className="pointer-events-auto w-60"
+              className="pointer-events-auto w-60 short:max-h-[72dvh] short:w-64 short:overflow-y-auto"
             >
               <GamePanel className="space-y-2 border-2 border-white/25 p-3 text-xs text-white shadow-2xl">
                 <div>
@@ -615,10 +644,10 @@ export function TopControls() {
         </AnimatePresence>
       </div>
 
-      {/* Desktop Compact Top Controls (md+) */}
+      {/* Desktop Compact Top Controls */}
       <div
-        className={`pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 md:flex ${
-          playerCount > 4 ? 'md:max-w-[calc(100vw-432px)]' : 'md:max-w-[calc(100vw-320px)]'
+        className={`pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 desk:flex ${
+          playerCount > 4 ? 'desk:max-w-[calc(100vw-432px)]' : 'desk:max-w-[calc(100vw-320px)]'
         }`}
       >
         {playMode === 'online' && onlineRoomId && (
@@ -702,6 +731,22 @@ export function TopControls() {
           >
             <Save className="h-3.5 w-3.5" />
             <span>{confirmPause ? 'KONFIRMASI JEDA?' : 'SIMPAN & JEDA'}</span>
+          </GamePillButton>
+        )}
+
+        {fsSupported && (
+          <GamePillButton
+            tone="slate"
+            active={isFullscreen}
+            title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+            onClick={() => void toggleFullscreen()}
+            className="px-2.5"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
           </GamePillButton>
         )}
 
@@ -836,7 +881,7 @@ export function ActionDeck() {
 
   const orderRollPanel =
     game.phase === 'determining_order' && game.orderRoll ? (
-      <GamePanel className="pointer-events-auto w-full rounded-2xl border-amber-300/50 p-2.5 shadow-xl sm:p-3 md:w-72">
+      <GamePanel className="pointer-events-auto w-full rounded-2xl border-amber-300/50 p-2.5 shadow-xl short:max-w-xs short:self-end short:p-2 sm:p-3 desk:w-72">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="font-display text-xs font-extrabold tracking-wide text-amber-300 uppercase">
             Adu Dadu Urutan
@@ -845,7 +890,7 @@ export function ActionDeck() {
             Ronde #{game.orderRoll.round}
           </span>
         </div>
-        <div className="max-h-28 space-y-1 overflow-y-auto md:max-h-none">
+        <div className="max-h-28 space-y-1 overflow-y-auto short:max-h-20 desk:max-h-none">
           {game.orderRoll.contenderIds.map((pid) => {
             const p = game.players.find((pl) => pl.id === pid)
             const entry = game.orderRoll?.rolls[pid]
@@ -914,10 +959,10 @@ export function ActionDeck() {
         </div>
       )}
       <div className="min-w-0 text-right">
-        <div className="truncate text-[10px] font-extrabold tracking-wider text-sky-300 uppercase">
+        <div className="truncate text-[0.625rem] font-extrabold tracking-wider text-sky-300 uppercase">
           {currentPlayer?.name}
         </div>
-        <div className="truncate font-display text-[11px] font-bold text-white sm:text-xs">
+        <div className="truncate font-display text-[0.6875rem] font-bold text-white sm:text-xs">
           {game.phase === 'determining_order' ? (
             <span className="text-amber-300">Undi Giliran</span>
           ) : (
@@ -930,7 +975,7 @@ export function ActionDeck() {
           game.config?.firstRoundSafe &&
           currentPlayer &&
           (currentPlayer.laps ?? 0) < 1 && (
-            <div className="hidden text-[10px] font-bold text-sky-300 sm:block">
+            <div className="hidden text-[0.625rem] font-bold text-sky-300 sm:block short:hidden">
               Putaran 1 Aman: Bebas beli, pajak &amp; efek
             </div>
           )}
@@ -1043,7 +1088,7 @@ export function ActionDeck() {
             variant="slate"
             disabled={isBusy}
             onClick={() => setTradeModalOpen(true)}
-            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+            className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
           >
             <ArrowLeftRight className="h-4 w-4 text-sky-300 sm:h-5 sm:w-5" />
             TRADE
@@ -1055,7 +1100,7 @@ export function ActionDeck() {
             variant="green"
             disabled={isBusy}
             onClick={() => dispatchAction({ type: 'USE_JAIL_CARD', playerId: currentPlayer.id })}
-            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+            className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
           >
             <KeyRound className="h-4 w-4 sm:h-5 sm:w-5" />
             KARTU BEBAS
@@ -1067,7 +1112,7 @@ export function ActionDeck() {
             variant="blue"
             disabled={isBusy || currentPlayer.cash < bailCost}
             onClick={() => dispatchAction({ type: 'PAY_JAIL_BAIL', playerId: currentPlayer.id })}
-            className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+            className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
           >
             <LockOpen className="h-4 w-4 sm:h-5 sm:w-5" />
             DENDA ${bailCost}
@@ -1090,7 +1135,7 @@ export function ActionDeck() {
             onClick={() =>
               void dispatchAction({ type: 'ACTIVATE_ACTIVE_SKILL', playerId: currentPlayer.id })
             }
-            className="min-h-[44px] sm:px-4 sm:py-3 sm:text-sm"
+            className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-4 sm:py-3 sm:text-sm"
           >
             <Zap className="h-4 w-4 sm:h-5 sm:w-5" />
             <span>
@@ -1126,7 +1171,7 @@ export function ActionDeck() {
             🕊️ Kebal Sewa
           </GameBadge>
         )}
-        <div className="min-w-[160px] flex-1 sm:flex-initial">
+        <div className="min-w-[10rem] flex-1 short:min-w-0 short:flex-initial sm:flex-initial">
           <ChargeRollButton
             key={`roll-${game.turnNumber}-${game.doublesCount}`}
             disabled={isBusy}
@@ -1155,7 +1200,7 @@ export function ActionDeck() {
           variant="slate"
           disabled={isBusy}
           onClick={() => setTradeModalOpen(true)}
-          className="min-h-[44px] sm:px-5 sm:py-3 sm:text-base"
+          className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
         >
           <ArrowLeftRight className="h-4 w-4 text-sky-300 sm:h-5 sm:w-5" />
           TRADE
@@ -1166,11 +1211,11 @@ export function ActionDeck() {
           disabled={isBusy}
           title="Akhiri giliran [Spasi]"
           onClick={() => dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })}
-          className="min-h-[44px] flex-1 sm:flex-initial sm:px-6 sm:py-3 sm:text-base"
+          className="min-h-11 flex-1 short:min-h-8 short:flex-initial short:px-3.5 short:py-1.5 short:text-xs sm:flex-initial sm:px-6 sm:py-3 sm:text-base"
         >
-          <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6" />
+          <CheckCircle2 className="h-5 w-5 short:h-4 short:w-4 sm:h-6 sm:w-6" />
           <span>AKHIRI GILIRAN</span>
-          <span className="hidden rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider md:inline">
+          <span className="hidden rounded-md bg-black/20 px-1.5 py-0.5 text-[0.625rem] font-extrabold tracking-wider desk:inline">
             SPASI
           </span>
         </GameButton>
@@ -1187,7 +1232,7 @@ export function ActionDeck() {
         variant="gold"
         disabled={isBusy}
         onClick={() => dispatchAction({ type: 'APPLY_DRAWN_CARD', playerId: currentPlayer.id })}
-        className="min-h-[44px] w-full sm:w-auto sm:px-6 sm:py-3 sm:text-base"
+        className="min-h-11 w-full short:min-h-8 short:w-auto short:px-4 short:py-1.5 short:text-xs sm:w-auto sm:px-6 sm:py-3 sm:text-base"
       >
         <CheckCircle2 className="h-5 w-5" />
         LANJUTKAN KARTU ({game.pendingDrawnCard.card.title})
@@ -1212,15 +1257,15 @@ export function ActionDeck() {
 
   return (
     <>
-      {/* Mobile Unified Non-Overlapping Bottom Dock (< md) */}
-      <div className="pointer-events-none fixed inset-x-2 bottom-2 z-20 flex flex-col gap-1.5 pb-[env(safe-area-inset-bottom)] md:hidden">
+      {/* Mobile & Short-Landscape Unified Non-Overlapping Bottom Dock */}
+      <div className="pointer-events-none fixed inset-x-2 bottom-2 z-20 flex flex-col gap-1.5 pb-[env(safe-area-inset-bottom)] hud-short-bottom hud-short-x short:pb-0 desk:hidden">
         <AnimatePresence>
           {logExpanded && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="pointer-events-auto max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/90 p-2 shadow-2xl backdrop-blur-md"
+              className="pointer-events-auto max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/90 p-2 shadow-2xl backdrop-blur-md short:hidden"
             >
               {recentChronological.map((entry, idx) => (
                 <div
@@ -1248,29 +1293,36 @@ export function ActionDeck() {
           />
         </div>
 
-        <div className="flex items-end justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setLogExpanded((v) => !v)}
-            className="pointer-events-auto inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-white/20 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-sky-200 uppercase backdrop-blur-sm"
-          >
-            <ScrollText className="h-3.5 w-3.5 text-amber-400" />
-            <span>{logExpanded ? 'Tutup' : 'Riwayat'}</span>
-            {logExpanded ? (
-              <ChevronDown className="h-3 w-3" />
-            ) : (
-              <ChevronUp className="h-3 w-3" />
-            )}
-          </button>
+        {/* Portrait: 2 stacked rows with Riwayat; Landscape (short): no Riwayat, activeTurnPanel takes bottom-left */}
+        <div className="flex flex-col gap-1.5 short:flex-row short:items-center short:justify-between short:gap-2">
+          <div className="flex items-end justify-between gap-2 short:min-w-0 short:flex-1 short:items-center short:justify-start">
+            <button
+              type="button"
+              onClick={() => setLogExpanded((v) => !v)}
+              className="pointer-events-auto inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-white/20 bg-slate-950/85 px-2.5 py-1.5 text-[0.625rem] font-extrabold tracking-wider text-sky-200 uppercase backdrop-blur-sm short:hidden"
+            >
+              <ScrollText className="h-3.5 w-3.5 text-amber-400" />
+              <span>{logExpanded ? 'Tutup' : 'Riwayat'}</span>
+              {logExpanded ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronUp className="h-3 w-3" />
+              )}
+            </button>
 
-          <div className="min-w-0 flex-1 flex justify-end">{activeTurnPanel}</div>
+            <div className="flex min-w-0 flex-1 justify-end short:flex-initial short:justify-start">
+              {activeTurnPanel}
+            </div>
+          </div>
+
+          <div className="pointer-events-auto w-full short:w-auto short:shrink-0">
+            {actionControls}
+          </div>
         </div>
-
-        <div className="pointer-events-auto w-full">{actionControls}</div>
       </div>
 
-      {/* Desktop Bottom-Left Log Feed (md+) */}
-      <div className="pointer-events-none fixed bottom-4 left-4 z-20 hidden max-w-[340px] flex-col items-start gap-1.5 md:flex">
+      {/* Desktop Bottom-Left Log Feed */}
+      <div className="pointer-events-none fixed bottom-4 left-4 z-20 hidden max-w-[340px] flex-col items-start gap-1.5 desk:flex">
         <div
           className="flex w-full flex-col gap-1"
           style={{
@@ -1314,8 +1366,8 @@ export function ActionDeck() {
         </button>
       </div>
 
-      {/* Desktop Bottom-Right Action Deck (md+) */}
-      <div className="pointer-events-none fixed right-5 bottom-5 z-20 hidden flex-col items-end gap-2.5 md:flex">
+      {/* Desktop Bottom-Right Action Deck */}
+      <div className="pointer-events-none fixed right-5 bottom-5 z-20 hidden flex-col items-end gap-2.5 desk:flex">
         {orderRollPanel}
         <AfkCountdownPill
           deadlineAt={afkDeadlineAt}

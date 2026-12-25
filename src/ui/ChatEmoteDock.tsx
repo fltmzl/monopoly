@@ -85,7 +85,7 @@ const ChatMessageList = memo(function ChatMessageList({
         willChange: 'scroll-position',
         transform: 'translateZ(0)',
       }}
-      className="mb-2.5 flex max-h-44 min-h-24 touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1 text-xs"
+      className="mb-2.5 flex max-h-44 min-h-24 touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1 text-xs short:mb-1.5 short:max-h-20 short:min-h-14"
     >
       {chatMessages.length === 0 ? (
         <div className="my-auto py-4 text-center text-[11px] font-semibold text-slate-400">
@@ -140,7 +140,7 @@ function LiveChatToastFeed({ onOpenDrawer }: { onOpenDrawer: () => void }) {
   if (liveChatToasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none mt-14 flex w-[min(86vw,310px)] flex-col items-start gap-2 md:mt-0 md:w-96 md:items-end">
+    <div className="pointer-events-none mt-14 flex w-[min(86vw,310px)] flex-col items-start gap-2 short:mt-10 desk:mt-0 desk:w-96 desk:items-end">
       <AnimatePresence initial={false}>
         {liveChatToasts.map(({ id, msg }) => (
           <motion.button
@@ -216,10 +216,10 @@ export function ChatEmoteDock() {
   )
 
   return (
-    <div className="pointer-events-none fixed top-2 left-2 z-30 flex flex-col items-start gap-2 md:top-24 md:right-5 md:left-auto md:items-end xl:top-16">
+    <div className="pointer-events-none fixed top-2 left-2 z-30 flex flex-col items-start gap-2 hud-short-top hud-short-left desk:top-24 desk:right-5 desk:left-auto desk:items-end xl:desk:top-16">
       {/* Top Bar: Quick Taunt Strip + Chat Toggle Button */}
       <div className="pointer-events-auto flex items-center gap-1.5">
-        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/95 px-2 py-1 shadow-lg md:flex">
+        <div className="hidden items-center gap-0.5 rounded-full border border-white/20 bg-slate-950/95 px-2 py-1 shadow-lg desk:flex">
           {QUICK_REACTIONS.slice(0, 6).map((item) => (
             <button
               key={item.emoji}
@@ -260,7 +260,7 @@ export function ChatEmoteDock() {
           onWheel={(e) => e.stopPropagation()}
           className="pointer-events-auto w-[min(92vw,320px)] sm:w-84"
         >
-          <GamePanel blur={false} className="border-2 border-sky-400/50 p-3 text-white shadow-xl">
+          <GamePanel blur={false} className="border-2 border-sky-400/50 p-3 text-white shadow-xl short:max-h-[calc(100dvh-3.75rem)] short:overflow-y-auto short:p-2">
             <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
               <div className="flex items-center gap-1.5 font-display text-xs font-extrabold tracking-wide text-sky-300 uppercase">
                 <MessageCircle className="h-4 w-4" />

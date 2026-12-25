@@ -42,8 +42,8 @@ export function PlayerHUD() {
 
   return (
     <>
-      {/* Mobile Compact Horizontal Strip (< md) so 3D board & top/bottom controls never overlap */}
-      <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 md:hidden">
+      {/* Mobile & Short-Landscape Compact Horizontal Strip so 3D board & top/bottom controls never overlap */}
+      <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-1 desk:hidden">
         {players.map((player, index) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
           const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
@@ -66,7 +66,7 @@ export function PlayerHUD() {
               >
                 <GamePanel
                   glow={isTurn && !player.bankrupt ? 'gold' : 'none'}
-                  className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 ${
+                  className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 short:px-1.5 short:py-1 ${
                     player.bankrupt
                       ? 'opacity-50 grayscale'
                       : isTurn
@@ -75,38 +75,38 @@ export function PlayerHUD() {
                   }`}
                 >
                   <div
-                    className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/50 text-white shadow-inner"
+                    className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/50 text-white shadow-inner short:h-7 short:w-7"
                     style={{ backgroundColor: player.color }}
                   >
-                    <TokenIcon shape={player.token} className="h-4 w-4" />
+                    <TokenIcon shape={player.token} className="h-4 w-4 short:h-3.5 short:w-3.5" />
                     {isTurn && !player.bankrupt && (
                       <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-amber-300 ring-2 ring-slate-950" />
                     )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className="max-w-[68px] truncate font-display text-[11px] font-bold text-white">
+                      <span className="max-w-[4.25rem] truncate font-display text-[0.6875rem] font-bold text-white">
                         {player.name}
                       </span>
                       {teamMode && player.teamId && (
-                        <span className="rounded bg-white/15 px-1 text-[8px] font-black text-amber-200 uppercase">
+                        <span className="rounded bg-white/15 px-1 text-[0.5rem] font-black text-amber-200 uppercase">
                           T{TEAM_IDS.indexOf(player.teamId) + 1}
                         </span>
                       )}
                       {playMode === 'online' && player.id === localPlayerId && (
-                        <span className="rounded bg-emerald-500/80 px-1 text-[8px] font-black text-white uppercase">
+                        <span className="rounded bg-emerald-500/80 px-1 text-[0.5rem] font-black text-white uppercase">
                           Kamu
                         </span>
                       )}
                       {player.inJail && !player.bankrupt && (
-                        <span className="text-[10px]" title="Penjara">
+                        <span className="text-[0.625rem]" title="Penjara">
                           🔒
                         </span>
                       )}
                     </div>
                     <div className="mt-0.5 flex items-center gap-1">
                       <span
-                        className={`rounded-md border px-1.5 py-0.2 font-display text-[11px] font-black ${
+                        className={`rounded-md border px-1.5 py-0.5 font-display text-[0.6875rem] leading-none font-black ${
                           player.bankrupt
                             ? 'border-white/10 bg-slate-900/70 text-slate-400'
                             : isCriticalCash
@@ -118,33 +118,33 @@ export function PlayerHUD() {
                       >
                         ${player.cash.toLocaleString()}
                       </span>
-                      <span className="rounded bg-sky-500/20 px-1 text-[10px] font-extrabold text-sky-200">
+                      <span className="rounded bg-sky-500/20 px-1 text-[0.625rem] font-extrabold text-sky-200">
                         🏠{ownedTiles.length}
                       </span>
                       {investorSharesCount > 0 && !player.bankrupt && (
                         <span
-                          className="rounded bg-amber-500/25 px-1 text-[10px] font-extrabold text-amber-200"
+                          className="rounded bg-amber-500/25 px-1 text-[0.625rem] font-extrabold text-amber-200"
                           title={`Memegang saham investor di ${investorSharesCount} komplek`}
                         >
                           💼{investorSharesCount}
                         </span>
                       )}
                       {(player.angelCards ?? 0) > 0 && (
-                        <span className="text-[10px]">😇{player.angelCards}</span>
+                        <span className="text-[0.625rem]">😇{player.angelCards}</span>
                       )}
                       {(player.buildDiscountCards ?? 0) > 0 && (
-                        <span className="text-[10px]">🏷️{player.buildDiscountCards}</span>
+                        <span className="text-[0.625rem]">🏷️{player.buildDiscountCards}</span>
                       )}
                       {(player.takeoverShieldCards ?? 0) > 0 && (
-                        <span className="text-[10px]">🛡️{player.takeoverShieldCards}</span>
+                        <span className="text-[0.625rem]">🛡️{player.takeoverShieldCards}</span>
                       )}
                       {isTurn && bonusRolls > 0 && !player.bankrupt && (
-                        <span className="rounded bg-cyan-500/30 px-1 text-[9px] font-black text-cyan-200">
+                        <span className="rounded bg-cyan-500/30 px-1 text-[0.5625rem] font-black text-cyan-200">
                           +1⚡
                         </span>
                       )}
                       {reverseRentCasterId === player.id && !player.bankrupt && (
-                        <span className="rounded bg-purple-500/40 px-1 text-[9px] font-black text-purple-100">
+                        <span className="rounded bg-purple-500/40 px-1 text-[0.5625rem] font-black text-purple-100">
                           🔁
                         </span>
                       )}
@@ -158,7 +158,7 @@ export function PlayerHUD() {
                   {popups.slice(-1).map((pop) => (
                     <span
                       key={pop.id}
-                      className={`rounded-full border px-1.5 py-0.5 font-display text-[10px] font-black shadow ${
+                      className={`rounded-full border px-1.5 py-0.5 font-display text-[0.625rem] font-black shadow ${
                         pop.delta >= 0
                           ? 'border-emerald-200 bg-emerald-500 text-white'
                           : 'border-rose-200 bg-rose-600 text-white'
@@ -174,7 +174,7 @@ export function PlayerHUD() {
                 <div className="pointer-events-none absolute top-full left-0 z-30 mt-1 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-slate-900 bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-slate-900 shadow-xl">
                   <span>{emote.text}</span>
                   {emote.caption && (
-                    <span className="max-w-[110px] truncate text-[10px]">{emote.caption}</span>
+                    <span className="max-w-[6.875rem] truncate text-[0.625rem]">{emote.caption}</span>
                   )}
                 </div>
               )}
@@ -183,12 +183,12 @@ export function PlayerHUD() {
         })}
       </div>
 
-      {/* Desktop Full Side HUD (md+) */}
+      {/* Desktop Full Side HUD (requires both >=768px wide and >=540px tall) */}
       <div
         className={`pointer-events-none fixed top-4 left-4 z-20 hidden ${
           compact
-            ? 'md:grid md:w-[392px] md:grid-cols-2 md:items-start md:gap-2'
-            : 'md:flex md:flex-col md:gap-2.5'
+            ? 'desk:grid desk:w-[392px] desk:grid-cols-2 desk:items-start desk:gap-2'
+            : 'desk:flex desk:flex-col desk:gap-2.5'
         }`}
       >
       {players.map((player, index) => {
