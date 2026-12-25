@@ -39,6 +39,7 @@ import {
 import { getBoardMetrics, getTileTransforms, type TileTransform } from './boardLayout'
 import { CenterPotMoney3D } from './CenterPotMoney3D'
 import {
+  getBambooCoralFrameTexture,
   getBuildingFacadeTexture,
   getCardDeckTexture,
   getFlagTexture,
@@ -2042,6 +2043,8 @@ export const Board3D = memo(function Board3D() {
   const pasporTex = useMemo(() => getCardDeckTexture('paspor'), [])
   const oakTexH = useMemo(() => getOakFrameTexture(false), [])
   const oakTexV = useMemo(() => getOakFrameTexture(true), [])
+  const bambooTexH = useMemo(() => getBambooCoralFrameTexture(false), [])
+  const bambooTexV = useMemo(() => getBambooCoralFrameTexture(true), [])
 
   const playerColorById: Record<string, string> = {}
   const playerTokenById: Record<string, TokenShape> = {}
@@ -2120,32 +2123,53 @@ export const Board3D = memo(function Board3D() {
     return danger
   }, [phase, currentPlayer, owners, players, houses, mortgaged, boardSize])
 
+  const isMegaBoard = boardSize >= 56
+  const frameTexH = isMegaBoard ? bambooTexH : oakTexH
+  const frameTexV = isMegaBoard ? bambooTexV : oakTexV
+  const frameRoughness = isMegaBoard ? 0.44 : 0.54
+  const frameMetalness = isMegaBoard ? 0.08 : 0.05
   const railThickness = 0.36
   const railHeight = 0.405
   const railOffset = metrics.boardOuterHalf + 0.04 + railThickness / 2
   const railSpan = (metrics.boardOuterHalf + 0.04 + railThickness) * 2
-  const deckDiag = boardSize >= 56 ? 2.65 : 2.15
+  const deckDiag = isMegaBoard ? 2.65 : 2.15
 
   return (
     <group>
       <FlagWindClock />
-      {/* 4 Separate Oak Wooden Outer Frame Rails with directional wood grain */}
+      {/* 4 Separate Outer Frame Rails: Honey Oak (Standard 40) vs Sunlit Bamboo & Turquoise (Mega 56) */}
       <mesh position={[0, 0.0525, railOffset]} receiveShadow castShadow>
         <boxGeometry args={[railSpan, railHeight, railThickness]} />
-        <meshStandardMaterial map={oakTexH} roughness={0.54} metalness={0.05} />
+        <meshStandardMaterial map={frameTexH} roughness={frameRoughness} metalness={frameMetalness} />
       </mesh>
       <mesh position={[0, 0.0525, -railOffset]} receiveShadow castShadow>
         <boxGeometry args={[railSpan, railHeight, railThickness]} />
-        <meshStandardMaterial map={oakTexH} roughness={0.54} metalness={0.05} />
+        <meshStandardMaterial map={frameTexH} roughness={frameRoughness} metalness={frameMetalness} />
       </mesh>
       <mesh position={[railOffset, 0.0525, 0]} receiveShadow castShadow>
         <boxGeometry args={[railThickness, railHeight, metrics.boardOuterHalf * 2 + 0.08]} />
-        <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
+        <meshStandardMaterial map={frameTexV} roughness={frameRoughness} metalness={frameMetalness} />
       </mesh>
       <mesh position={[-railOffset, 0.0525, 0]} receiveShadow castShadow>
         <boxGeometry args={[railThickness, railHeight, metrics.boardOuterHalf * 2 + 0.08]} />
-        <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
+        <meshStandardMaterial map={frameTexV} roughness={frameRoughness} metalness={frameMetalness} />
       </mesh>
+
+      {/* Warm Teak & Brass Corner Caps for Mega 56 Tropical Board */}
+      {isMegaBoard &&
+        (
+          [
+            [-railOffset, -railOffset],
+            [railOffset, -railOffset],
+            [-railOffset, railOffset],
+            [railOffset, railOffset],
+          ] as [number, number][]
+        ).map(([cx, cz], idx) => (
+          <mesh key={`tropical-corner-${idx}`} position={[cx, 0.06, cz]} castShadow receiveShadow>
+            <boxGeometry args={[railThickness + 0.05, railHeight + 0.02, railThickness + 0.05]} />
+            <meshStandardMaterial color="#d97706" metalness={0.45} roughness={0.32} />
+          </mesh>
+        ))}
 
       {/* Dark midnight board tray cleanly below tiles (top y = 0.168 < tile bottom 0.170) */}
       <mesh position={[0, 0.018, 0]} receiveShadow>

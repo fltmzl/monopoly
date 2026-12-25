@@ -11,7 +11,15 @@ import {
 } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { getBankVaultWorldPos } from './boardLayout'
-import { getBoardAOShadowTexture, getFeltMatTexture, getWoodTableTexture } from './boardTextures'
+import { TropicalResort3D } from './TropicalResort3D'
+import {
+  getBoardAOShadowTexture,
+  getFeltMatTexture,
+  getSunlitTeakDeckTexture,
+  getTropicalMatTexture,
+  getTropicalOceanTexture,
+  getWoodTableTexture,
+} from './boardTextures'
 
 const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
 
@@ -121,29 +129,136 @@ function MiniGlobe({ position }: { position: [number, number, number] }) {
   )
 }
 
-function MiniBankVault3D({ position }: { position: [number, number, number] }) {
+function TropicalCocktailCup({ position }: { position: [number, number, number] }) {
+  return (
+    <group position={position} rotation={[0, -0.55, 0]}>
+      {/* Woven rattan coaster */}
+      <mesh position={[0, 0.02, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.68, 0.72, 0.04, 24]} />
+        <meshStandardMaterial color="#d4a373" roughness={0.78} />
+      </mesh>
+      {/* Frosted tropical glass with bright mango-coral drink */}
+      <mesh position={[0, 0.44, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.42, 0.3, 0.8, 24]} />
+        <meshStandardMaterial color="#fffbeb" roughness={0.18} transparent opacity={0.45} />
+      </mesh>
+      <mesh position={[0, 0.38, 0]}>
+        <cylinderGeometry args={[0.37, 0.27, 0.62, 24]} />
+        <meshStandardMaterial color="#fb923c" roughness={0.22} />
+      </mesh>
+      {/* Lime slice on rim */}
+      <mesh position={[0.36, 0.82, 0]} rotation={[0.2, 0, -0.5]} castShadow>
+        <cylinderGeometry args={[0.16, 0.16, 0.04, 16]} />
+        <meshStandardMaterial color="#4ade80" roughness={0.45} />
+      </mesh>
+      {/* Cocktail straw + cute beach umbrella */}
+      <mesh position={[-0.12, 0.94, 0.08]} rotation={[0.15, 0, 0.22]} castShadow>
+        <cylinderGeometry args={[0.018, 0.018, 0.65, 8]} />
+        <meshStandardMaterial color="#fef08a" roughness={0.35} />
+      </mesh>
+      <mesh position={[-0.19, 1.24, 0.12]} rotation={[0.15, 0, 0.22]} castShadow>
+        <coneGeometry args={[0.26, 0.14, 12]} />
+        <meshStandardMaterial color="#06b6d4" roughness={0.45} />
+      </mesh>
+    </group>
+  )
+}
+
+function BrassCoastalGlobe({ position }: { position: [number, number, number] }) {
+  const globeRef = useRef<THREE.Group>(null)
+
+  useFrame(({ clock }) => {
+    if (globeRef.current) {
+      globeRef.current.rotation.y = clock.elapsedTime * 0.26
+    }
+  })
+
+  return (
+    <group position={position} rotation={[0, 0.35, 0]}>
+      <mesh position={[0, 0.07, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.38, 0.48, 0.14, 24]} />
+        <meshStandardMaterial color="#9a6b3e" roughness={0.48} metalness={0.12} />
+      </mesh>
+      <mesh position={[0, 0.5, 0]} castShadow>
+        <torusGeometry args={[0.52, 0.032, 10, 28, Math.PI * 1.18]} />
+        <meshStandardMaterial color="#eab308" metalness={0.68} roughness={0.25} />
+      </mesh>
+      <group ref={globeRef} position={[0, 0.62, 0]}>
+        <mesh castShadow>
+          <sphereGeometry args={[0.41, 24, 20]} />
+          <meshStandardMaterial color="#0ea5e9" roughness={0.28} />
+        </mesh>
+        <mesh position={[0.15, 0.08, 0.26]} castShadow>
+          <sphereGeometry args={[0.16, 12, 10]} />
+          <meshStandardMaterial color="#22c55e" roughness={0.55} />
+        </mesh>
+        <mesh position={[-0.19, -0.05, 0.21]} castShadow>
+          <sphereGeometry args={[0.13, 12, 10]} />
+          <meshStandardMaterial color="#4ade80" roughness={0.55} />
+        </mesh>
+        <mesh position={[0.04, 0.18, -0.25]} castShadow>
+          <sphereGeometry args={[0.14, 12, 10]} />
+          <meshStandardMaterial color="#16a34a" roughness={0.55} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+function TropicalDeckLantern3D({ position }: { position: [number, number, number] }) {
+  return (
+    <group position={position}>
+      {/* Teak base & post */}
+      <mesh position={[0, 0.05, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.44, 0.1, 0.44]} />
+        <meshStandardMaterial color="#9a6b3e" roughness={0.55} />
+      </mesh>
+      <mesh position={[0, 0.28, 0]} castShadow>
+        <cylinderGeometry args={[0.14, 0.16, 0.36, 8]} />
+        <meshStandardMaterial color="#fde68a" emissive="#fbbf24" emissiveIntensity={0.85} roughness={0.25} />
+      </mesh>
+      {/* Wooden lantern pagoda cap */}
+      <mesh position={[0, 0.5, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <coneGeometry args={[0.28, 0.18, 4]} />
+        <meshStandardMaterial color="#78350f" roughness={0.5} />
+      </mesh>
+    </group>
+  )
+}
+
+function MiniBankVault3D({
+  position,
+  tropical = false,
+}: {
+  position: [number, number, number]
+  tropical?: boolean
+}) {
   const spokeAngles = [0, Math.PI / 3, (Math.PI * 2) / 3]
   return (
     <group position={position} rotation={[0, -Math.PI / 2 - 0.12, 0]}>
-      {/* Dark slate marble plinth & front steps */}
+      {/* Sandstone or dark slate plinth & front steps */}
       <RoundedBox args={[1.65, 0.14, 1.32]} position={[0, 0.07, 0]} radius={0.02} smoothness={2} castShadow receiveShadow>
-        <meshStandardMaterial color="#1e293b" roughness={0.5} metalness={0.2} />
+        <meshStandardMaterial color={tropical ? '#e7d7bd' : '#1e293b'} roughness={0.5} metalness={0.12} />
       </RoundedBox>
       <mesh position={[0, 0.04, 0.72]} castShadow receiveShadow>
         <boxGeometry args={[1.05, 0.08, 0.24]} />
-        <meshStandardMaterial color="#334155" roughness={0.48} />
+        <meshStandardMaterial color={tropical ? '#f3e7d3' : '#334155'} roughness={0.48} />
       </mesh>
       <mesh position={[0, 0.09, 0.66]} castShadow receiveShadow>
         <boxGeometry args={[0.92, 0.06, 0.16]} />
-        <meshStandardMaterial color="#475569" roughness={0.45} />
+        <meshStandardMaterial color={tropical ? '#faf3e6' : '#475569'} roughness={0.45} />
       </mesh>
 
-      {/* Main steel bank vault body */}
+      {/* Main bank vault body */}
       <RoundedBox args={[1.28, 0.9, 0.96]} position={[0, 0.59, -0.06]} radius={0.03} smoothness={2} castShadow receiveShadow>
-        <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.5} />
+        <meshStandardMaterial
+          color={tropical ? '#fff8eb' : '#0f172a'}
+          roughness={tropical ? 0.38 : 0.35}
+          metalness={tropical ? 0.06 : 0.5}
+        />
       </RoundedBox>
 
-      {/* Classical ivory bank facade columns */}
+      {/* Ivory or honey-bamboo facade columns */}
       {[
         [-0.58, 0.44],
         [-0.36, 0.44],
@@ -153,7 +268,10 @@ function MiniBankVault3D({ position }: { position: [number, number, number] }) {
         <group key={`col-${idx}`} position={[cx, 0.59, cz]}>
           <mesh castShadow>
             <cylinderGeometry args={[0.048, 0.056, 0.86, 16]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+            <meshStandardMaterial
+              color={tropical ? '#d4a373' : '#f8fafc'}
+              roughness={0.38}
+            />
           </mesh>
           <mesh position={[0, 0.43, 0]}>
             <boxGeometry args={[0.13, 0.05, 0.13]} />
@@ -166,19 +284,19 @@ function MiniBankVault3D({ position }: { position: [number, number, number] }) {
         </group>
       ))}
 
-      {/* Golden roof cornice & pediment header */}
+      {/* Tropical turquoise/golden or gold roof cornice & pediment header */}
       <RoundedBox args={[1.44, 0.1, 1.1]} position={[0, 1.09, -0.02]} radius={0.02} smoothness={2} castShadow>
-        <meshStandardMaterial color="#eab308" metalness={0.55} roughness={0.24} />
+        <meshStandardMaterial color={tropical ? '#0d9488' : '#eab308'} metalness={0.35} roughness={0.28} />
       </RoundedBox>
       <mesh position={[0, 1.24, -0.02]} rotation={[0, Math.PI / 4, 0]} scale={[1.15, 0.34, 0.9]} castShadow>
         <coneGeometry args={[0.84, 0.65, 4]} />
-        <meshStandardMaterial color="#ca8a04" metalness={0.5} roughness={0.28} />
+        <meshStandardMaterial color={tropical ? '#f59e0b' : '#ca8a04'} metalness={0.35} roughness={0.3} />
       </mesh>
 
       {/* Bold "BANK" Signplate */}
       <mesh position={[0, 1.13, 0.55]}>
         <boxGeometry args={[0.64, 0.18, 0.04]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.3} />
+        <meshStandardMaterial color={tropical ? '#134e4a' : '#0f172a'} roughness={0.3} />
       </mesh>
       <Text
         font={GAME_FONT_URL}
@@ -201,7 +319,7 @@ function MiniBankVault3D({ position }: { position: [number, number, number] }) {
         </mesh>
         <mesh position={[0, 0, 0.025]} rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[0.23, 0.23, 0.03, 24]} />
-          <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.25} />
+          <meshStandardMaterial color={tropical ? '#0f766e' : '#334155'} metalness={0.55} roughness={0.28} />
         </mesh>
         <mesh position={[0, 0, 0.046]}>
           <torusGeometry args={[0.12, 0.014, 10, 24]} />
@@ -525,7 +643,10 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
 
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
+  const teakDeckTex = useMemo(() => getSunlitTeakDeckTexture(), [])
+  const oceanTex = useMemo(() => getTropicalOceanTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
+  const tropicalMatTex = useMemo(() => getTropicalMatTexture(), [])
   const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const boardSize = getBoardSize(boardPreset)
@@ -533,37 +654,100 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const propOffset = isMega ? 2.05 : 0
   const feltSize = isMega ? 21.8 : 17.8
   const aoSize = isMega ? 19.2 : 14.8
+  const cornerCoord = feltSize / 2 - 0.55
+
+  useFrame((_, delta) => {
+    if (!isMega) return
+    oceanTex.offset.x = (oceanTex.offset.x + delta * 0.014) % 1
+    oceanTex.offset.y = (oceanTex.offset.y + delta * 0.007) % 1
+  })
 
   return (
     <group>
-      {/* Expansive warm wooden board-game tabletop */}
-      <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[56, 56]} />
-        <meshStandardMaterial map={woodTex} roughness={0.68} metalness={0.04} />
-      </mesh>
+      {isMega ? (
+        <>
+          {/* Shimmering turquoise tropical lagoon extending continuously to the sunset horizon */}
+          <mesh position={[0, -0.34, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[240, 240]} />
+            <meshStandardMaterial map={oceanTex} roughness={0.22} metalness={0.14} />
+          </mesh>
 
-      {/* Premium teal felt gaming mat underneath the board */}
+          {/* Grounded sunlit teak resort pier deck resting solidly into the water (no floating gap) */}
+          <mesh position={[0, -0.29, 0]} receiveShadow>
+            <boxGeometry args={[31, 0.14, 31]} />
+            <meshStandardMaterial map={teakDeckTex} roughness={0.58} metalness={0.04} />
+          </mesh>
+          <mesh position={[0, -0.33, 0]}>
+            <boxGeometry args={[31.35, 0.06, 31.35]} />
+            <meshStandardMaterial color="#b4834e" roughness={0.62} />
+          </mesh>
+
+          <TropicalResort3D deckHalf={15.5} />
+        </>
+      ) : (
+        <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[56, 56]} />
+          <meshStandardMaterial map={woodTex} roughness={0.68} metalness={0.04} />
+        </mesh>
+      )}
+
+      {/* Gaming Mat underneath the board: Classic Teal Felt vs Coastal Lagoon & Gold Mat */}
       <mesh position={[0, -0.19, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[feltSize, feltSize]} />
-        <meshStandardMaterial map={feltTex} roughness={0.88} />
+        <meshStandardMaterial map={isMega ? tropicalMatTex : feltTex} roughness={0.86} />
       </mesh>
 
-      {/* Soft Ambient Occlusion contact shadow directly under the wooden board frame */}
+      {/* Soft Ambient Occlusion contact shadow directly under the board frame */}
       <mesh position={[0, -0.155, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[aoSize, aoSize]} />
         <meshBasicMaterial map={aoTex} transparent depthWrite={false} />
       </mesh>
 
+      {/* 4 Warm Sunset Deck Lanterns at mat corners */}
+      {isMega &&
+        (
+          [
+            [-cornerCoord, -0.19, -cornerCoord],
+            [cornerCoord, -0.19, -cornerCoord],
+            [-cornerCoord, -0.19, cornerCoord],
+            [cornerCoord, -0.19, cornerCoord],
+          ] as [number, number, number][]
+        ).map((pos, idx) => <TropicalDeckLantern3D key={`lantern-${idx}`} position={pos} />)}
+
       {/* Decorative Tabletop Props outside board perimeter */}
-      <BanknoteStack position={[-7.8 - propOffset, -0.18, 4.4]} rotationY={0.32} color="#86efac" bandColor="#facc15" />
-      <BanknoteStack position={[-7.6 - propOffset, -0.18, 2.9]} rotationY={-0.18} color="#93c5fd" bandColor="#ef4444" />
+      <BanknoteStack
+        position={[-7.8 - propOffset, -0.18, 4.4]}
+        rotationY={0.32}
+        color={isMega ? '#fef3c7' : '#86efac'}
+        bandColor={isMega ? '#0d9488' : '#facc15'}
+      />
+      <BanknoteStack
+        position={[-7.6 - propOffset, -0.18, 2.9]}
+        rotationY={-0.18}
+        color={isMega ? '#bae6fd' : '#93c5fd'}
+        bandColor={isMega ? '#f59e0b' : '#ef4444'}
+      />
       <DeedCardFan position={[7.9 + propOffset, -0.18, 3.8]} rotationY={-0.45} />
 
-      <CoffeeMug position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
-      <MiniGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
+      {isMega ? (
+        <>
+          <TropicalCocktailCup position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
+          <BrassCoastalGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
+        </>
+      ) : (
+        <>
+          <CoffeeMug position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
+          <MiniGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
+        </>
+      )}
 
-      <BanknoteStack position={[5.2, -0.18, 7.6 + propOffset]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
-      <MiniBankVault3D position={getBankVaultWorldPos(boardSize)} />
+      <BanknoteStack
+        position={[5.2, -0.18, 7.6 + propOffset]}
+        rotationY={1.35}
+        color="#fde68a"
+        bandColor={isMega ? '#0284c7' : '#0ea5e9'}
+      />
+      <MiniBankVault3D position={getBankVaultWorldPos(boardSize)} tropical={isMega} />
       <RentPhaseBoard3D position={[0, -0.18, -7.45 - propOffset]} />
     </group>
   )

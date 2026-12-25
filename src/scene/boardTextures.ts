@@ -7,7 +7,15 @@ let cachedLabelPill: THREE.CanvasTexture | null = null
 let cachedWoodTable: THREE.CanvasTexture | null = null
 let cachedOakFrame: THREE.CanvasTexture | null = null
 let cachedOakFrameVert: THREE.CanvasTexture | null = null
+let cachedBambooFrame: THREE.CanvasTexture | null = null
+let cachedBambooFrameVert: THREE.CanvasTexture | null = null
 let cachedFeltMat: THREE.CanvasTexture | null = null
+let cachedTropicalMat: THREE.CanvasTexture | null = null
+let cachedSunlitDeck: THREE.CanvasTexture | null = null
+let cachedTropicalOcean: THREE.CanvasTexture | null = null
+let cachedSunsetSky: THREE.CanvasTexture | null = null
+let cachedSunsetGlow: THREE.CanvasTexture | null = null
+let cachedSunWaterReflection: THREE.CanvasTexture | null = null
 let cachedBoardAO: THREE.CanvasTexture | null = null
 const cachedFlags: Partial<Record<AsianCountryCode, THREE.CanvasTexture>> = {}
 const cachedDecks: Record<string, THREE.CanvasTexture> = {}
@@ -643,6 +651,300 @@ export function getFeltMatTexture(): THREE.CanvasTexture {
 
   cachedFeltMat = finalizeTexture(canvas)
   return cachedFeltMat
+}
+
+export function getSunlitTeakDeckTexture(): THREE.CanvasTexture {
+  if (cachedSunlitDeck) return cachedSunlitDeck
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  ctx.fillStyle = '#d9b184'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Warm sun-bleached resort teak plank boards
+  const plankCount = 8
+  const plankH = 512 / plankCount
+  const tones = ['#e4c196', '#d8ae7e', '#dfb78a', '#cf9f6e']
+  for (let p = 0; p < plankCount; p += 1) {
+    const y = p * plankH
+    ctx.fillStyle = tones[p % tones.length]
+    ctx.fillRect(0, y, 512, plankH)
+
+    // Warm golden sunlight wash along each plank
+    const grad = ctx.createLinearGradient(0, y, 512, y + plankH)
+    grad.addColorStop(0, 'rgba(255, 248, 231, 0.2)')
+    grad.addColorStop(1, 'rgba(146, 64, 14, 0.1)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, y, 512, plankH)
+
+    // Plank gap seam
+    ctx.fillStyle = 'rgba(104, 62, 28, 0.42)'
+    ctx.fillRect(0, y, 512, 2.5)
+
+    // Staggered vertical plank end joints + brass nail dots
+    const jointX = ((p * 173 + 96) % 440) + 36
+    ctx.fillRect(jointX, y, 2, plankH)
+    ctx.fillStyle = 'rgba(120, 72, 32, 0.45)'
+    for (const dx of [-8, 10]) {
+      ctx.beginPath()
+      ctx.arc(jointX + dx, y + 12, 2, 0, Math.PI * 2)
+      ctx.arc(jointX + dx, y + plankH - 12, 2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Fine sunlit wood grain lines
+  for (let i = 0; i < 150; i += 1) {
+    const y = (i * 23) % 512
+    ctx.strokeStyle =
+      i % 2 === 0 ? 'rgba(255, 244, 224, 0.2)' : 'rgba(130, 78, 36, 0.14)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.bezierCurveTo(160, y + Math.sin(i) * 4, 350, y - Math.cos(i) * 4, 512, y)
+    ctx.stroke()
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(4, 4)
+  cachedSunlitDeck = tex
+  return tex
+}
+
+export function getTropicalOceanTexture(): THREE.CanvasTexture {
+  if (cachedTropicalOcean) return cachedTropicalOcean
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  // Uniform turquoise lagoon base so tile repeats have zero visible grid seams
+  ctx.fillStyle = '#089ec4'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Wrap-safe soft sunlit & deep-teal caustic patches
+  const patches = [
+    { x: 120, y: 140, r: 145, color: 'rgba(56, 189, 248, 0.22)' },
+    { x: 370, y: 360, r: 160, color: 'rgba(254, 240, 138, 0.16)' },
+    { x: 390, y: 110, r: 130, color: 'rgba(14, 116, 144, 0.18)' },
+    { x: 130, y: 390, r: 140, color: 'rgba(103, 232, 249, 0.2)' },
+  ]
+  for (const p of patches) {
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        const px = p.x + ox
+        const py = p.y + oy
+        if (px + p.r < 0 || px - p.r > 512 || py + p.r < 0 || py - p.r > 512) continue
+        const g = ctx.createRadialGradient(px, py, 8, px, py, p.r)
+        g.addColorStop(0, p.color)
+        g.addColorStop(1, 'rgba(8, 158, 196, 0)')
+        ctx.fillStyle = g
+        ctx.fillRect(0, 0, 512, 512)
+      }
+    }
+  }
+
+  // Wrap-safe shimmering wave caustic arcs
+  for (let i = 0; i < 64; i += 1) {
+    const x = (i * 89) % 512
+    const y = (i * 137) % 512
+    const w = 38 + (i % 4) * 14
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(254, 243, 199, 0.3)' : 'rgba(186, 230, 253, 0.28)'
+    ctx.lineWidth = 2
+    for (const ox of [-512, 0, 512]) {
+      const wx = x + ox
+      if (wx + w < 0 || wx - w > 512) continue
+      ctx.beginPath()
+      ctx.moveTo(wx - w, y)
+      ctx.quadraticCurveTo(wx, y - 7, wx + w, y)
+      ctx.stroke()
+    }
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(16, 16)
+  cachedTropicalOcean = tex
+  return tex
+}
+
+export function getSunsetSkyTexture(): THREE.CanvasTexture {
+  if (cachedSunsetSky) return cachedSunsetSky
+
+  const [canvas, ctx] = createCanvas(256, 512)
+  // Realistic golden-hour tropical sky from twilight blue zenith down to warm sunset horizon
+  const sky = ctx.createLinearGradient(0, 0, 0, 512)
+  sky.addColorStop(0.0, '#2e5484')
+  sky.addColorStop(0.24, '#4e6f98')
+  sky.addColorStop(0.38, '#9a7e95')
+  sky.addColorStop(0.46, '#e0957f')
+  sky.addColorStop(0.51, '#f8be8b')
+  sky.addColorStop(0.56, '#fde2a8')
+  sky.addColorStop(1.0, '#f4bc8e')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, 256, 512)
+
+  // Soft warm atmospheric glow near horizon band
+  const haze = ctx.createRadialGradient(128, 266, 8, 128, 266, 140)
+  haze.addColorStop(0, 'rgba(254, 243, 199, 0.45)')
+  haze.addColorStop(0.5, 'rgba(251, 146, 60, 0.2)')
+  haze.addColorStop(1, 'rgba(251, 146, 60, 0)')
+  ctx.fillStyle = haze
+  ctx.fillRect(0, 0, 256, 512)
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.ClampToEdgeWrapping
+  cachedSunsetSky = tex
+  return tex
+}
+
+export function getSunsetGlowTexture(): THREE.CanvasTexture {
+  if (cachedSunsetGlow) return cachedSunsetGlow
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  ctx.clearRect(0, 0, 512, 512)
+
+  // Continuous smooth radial atmospheric sunset bloom (no hard rings)
+  const g = ctx.createRadialGradient(256, 256, 4, 256, 256, 252)
+  g.addColorStop(0.0, 'rgba(255, 254, 242, 1.0)')
+  g.addColorStop(0.11, 'rgba(254, 249, 195, 0.98)')
+  g.addColorStop(0.16, 'rgba(253, 224, 71, 0.78)')
+  g.addColorStop(0.28, 'rgba(251, 146, 60, 0.42)')
+  g.addColorStop(0.48, 'rgba(244, 114, 182, 0.16)')
+  g.addColorStop(0.75, 'rgba(244, 114, 182, 0.04)')
+  g.addColorStop(1.0, 'rgba(244, 114, 182, 0.0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 512, 512)
+
+  cachedSunsetGlow = finalizeTexture(canvas)
+  return cachedSunsetGlow
+}
+
+export function getSunWaterReflectionTexture(): THREE.CanvasTexture {
+  if (cachedSunWaterReflection) return cachedSunWaterReflection
+
+  const [canvas, ctx] = createCanvas(256, 512)
+  ctx.clearRect(0, 0, 256, 512)
+
+  // Soft vertical atmospheric reflection column
+  const col = ctx.createRadialGradient(128, 256, 12, 128, 256, 230)
+  col.addColorStop(0.0, 'rgba(254, 240, 138, 0.34)')
+  col.addColorStop(0.5, 'rgba(251, 191, 36, 0.14)')
+  col.addColorStop(1.0, 'rgba(251, 191, 36, 0.0)')
+  ctx.fillStyle = col
+  ctx.fillRect(0, 0, 256, 512)
+
+  // Broken sunlit ocean shimmer streaks tapering toward center
+  for (let i = 0; i < 140; i += 1) {
+    const t = (i * 19) % 512
+    const yNorm = Math.sin((t / 512) * Math.PI)
+    const spread = 14 + yNorm * 48
+    const cx = 128 + Math.sin(i * 2.7) * spread * 0.6
+    const w = (10 + (i % 6) * 8) * (0.4 + 0.6 * yNorm)
+    const alpha = (0.18 + (i % 5) * 0.09) * yNorm
+    ctx.strokeStyle =
+      i % 3 === 0
+        ? `rgba(255, 253, 232, ${alpha.toFixed(2)})`
+        : `rgba(253, 224, 71, ${(alpha * 0.85).toFixed(2)})`
+    ctx.lineWidth = 1.6 + (i % 2)
+    ctx.beginPath()
+    ctx.moveTo(cx - w, t)
+    ctx.lineTo(cx + w, t)
+    ctx.stroke()
+  }
+
+  cachedSunWaterReflection = finalizeTexture(canvas)
+  return cachedSunWaterReflection
+}
+
+export function getTropicalMatTexture(): THREE.CanvasTexture {
+  if (cachedTropicalMat) return cachedTropicalMat
+
+  const [canvas, ctx] = createCanvas(512, 512)
+  const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 365)
+  grad.addColorStop(0, '#0f766e')
+  grad.addColorStop(0.7, '#115e59')
+  grad.addColorStop(1, '#134e4a')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Subtle woven linen texture
+  ctx.strokeStyle = 'rgba(255, 251, 235, 0.04)'
+  ctx.lineWidth = 1
+  for (let i = 0; i < 512; i += 6) {
+    ctx.beginPath()
+    ctx.moveTo(i, 0)
+    ctx.lineTo(i, 512)
+    ctx.moveTo(0, i)
+    ctx.lineTo(512, i)
+    ctx.stroke()
+  }
+
+  // Sunlit sandy-gold double coastal border
+  ctx.strokeStyle = '#fbbf24'
+  ctx.lineWidth = 6
+  ctx.strokeRect(16, 16, 480, 480)
+
+  ctx.strokeStyle = 'rgba(254, 243, 199, 0.72)'
+  ctx.lineWidth = 2.5
+  ctx.setLineDash([14, 8])
+  ctx.strokeRect(28, 28, 456, 456)
+  ctx.setLineDash([])
+
+  cachedTropicalMat = finalizeTexture(canvas)
+  return cachedTropicalMat
+}
+
+export function getBambooCoralFrameTexture(vertical = false): THREE.CanvasTexture {
+  if (!vertical && cachedBambooFrame) return cachedBambooFrame
+  if (vertical && cachedBambooFrameVert) return cachedBambooFrameVert
+
+  const [canvas, ctx] = createCanvas(512, 256)
+
+  // Sunlit honey-bamboo / golden teak frame base
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, 256)
+  baseGrad.addColorStop(0, '#ecc99a')
+  baseGrad.addColorStop(0.5, '#dfb37c')
+  baseGrad.addColorStop(1, '#cc985c')
+  ctx.fillStyle = baseGrad
+  ctx.fillRect(0, 0, 512, 256)
+
+  // Fine bamboo / teak grain streaks
+  for (let i = 0; i < 95; i += 1) {
+    const y = (i * 19) % 256
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(146, 86, 36, 0.22)' : 'rgba(255, 247, 232, 0.22)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.bezierCurveTo(160, y + Math.sin(i * 0.7) * 6, 350, y - Math.cos(i * 0.5) * 6, 512, y)
+    ctx.stroke()
+  }
+
+  // Turquoise ocean & warm cream inlay pinstripe along frame edge
+  ctx.fillStyle = '#0d9488'
+  ctx.fillRect(0, 14, 512, 10)
+  ctx.fillRect(0, 232, 512, 10)
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.85)'
+  ctx.fillRect(0, 26, 512, 3)
+  ctx.fillRect(0, 227, 512, 3)
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+
+  if (vertical) {
+    tex.center.set(0.5, 0.5)
+    tex.rotation = Math.PI / 2
+    tex.repeat.set(3, 1)
+    cachedBambooFrameVert = tex
+    return tex
+  }
+
+  tex.repeat.set(3, 1)
+  cachedBambooFrame = tex
+  return tex
 }
 
 export function getBoardAOShadowTexture(): THREE.CanvasTexture {
