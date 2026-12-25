@@ -28,6 +28,7 @@ import { LobbyModal, VictoryModal } from './ui/LobbyModal'
 import { ManualBookModal } from './ui/ManualBookModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
+import { RandomSkillRevealModal } from './ui/RandomSkillRevealModal'
 import { SettingsModal } from './ui/SettingsModal'
 import { SkillDraftModal } from './ui/SkillDraftModal'
 import { TradeModal } from './ui/TradeModal'
@@ -50,6 +51,7 @@ export function App() {
   const pendingTrade = useGameStore((s) => s.game.pendingTrade)
   const pendingAmnesty = useGameStore((s) => s.game.pendingAmnesty)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
+  const randomSkillRevealOpen = useGameStore((s) => s.randomSkillRevealOpen)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const lastTurnAlertKeyRef = useRef<string | null>(null)
@@ -145,6 +147,7 @@ export function App() {
       screen !== 'playing' ||
       isAnimating ||
       drawnCardPopup ||
+      randomSkillRevealOpen ||
       phase === 'game_over'
     ) {
       return
@@ -162,6 +165,7 @@ export function App() {
     screen,
     isAnimating,
     drawnCardPopup,
+    randomSkillRevealOpen,
     phase,
     botHasPendingAction,
     players,
@@ -279,6 +283,7 @@ export function App() {
           <InvestorOfferModal />
           <PropertyWalletModal />
           <SkillDraftModal />
+          <RandomSkillRevealModal />
           <VictoryModal />
 
           {playMode === 'online' && onlineError && !sessionPausedNotice && (

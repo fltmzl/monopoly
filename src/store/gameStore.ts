@@ -958,6 +958,7 @@ interface GameStoreState {
   tradeModalOpen: boolean
   amnestyModalOpen: boolean
   drawnCardPopup: { card: GameCard; playerId: string } | null
+  randomSkillRevealOpen: boolean
   pathTrailTileIds: number[]
   activeBanner: GameBanner | null
   cashPopups: CashPopup[]
@@ -1027,6 +1028,7 @@ interface GameStoreState {
   setTradeModalOpen: (open: boolean) => void
   setAmnestyModalOpen: (open: boolean) => void
   dismissDrawnCard: () => void
+  dismissRandomSkillReveal: () => void
   clearBanner: () => void
 
   // Multiplayer Online actions
@@ -1684,9 +1686,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           }
         }
 
+        const shouldRevealRandomSkills =
+          prevScreen === 'lobby' &&
+          isPlayingNow &&
+          Boolean(normalizedGame) &&
+          !snapshot.isResumedRoom &&
+          normalizedGame!.turnNumber === 1 &&
+          !normalizedGame!.lastDice &&
+          Boolean(normalizedGame!.config.skillsEnabled) &&
+          normalizedGame!.config.skillDraftMode === 'random'
+
         const baseMeta = {
           playMode: 'online' as const,
           screen: (isPlayingNow ? 'playing' : 'lobby') as ScreenMode,
+          randomSkillRevealOpen: !isPlayingNow
+            ? false
+            : shouldRevealRandomSkills
+              ? true
+              : curr.randomSkillRevealOpen,
           onlineConnecting: false,
           onlineRoomId: snapshot.roomId,
           onlineRoomStatus: snapshot.status,
@@ -1769,6 +1786,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         handoffTokenInfo: null,
         onlinePausedByHost: true,
         sessionPausedNotice: payload,
+        randomSkillRevealOpen: false,
         afkDeadlineAt: null,
         afkTurnPlayerId: null,
       })
@@ -2044,6 +2062,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     tradeModalOpen: false,
     amnestyModalOpen: false,
     drawnCardPopup: null,
+    randomSkillRevealOpen: false,
     pathTrailTileIds: [],
     activeBanner: null,
     cashPopups: [],
@@ -2133,6 +2152,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         tradeModalOpen: false,
         amnestyModalOpen: false,
         drawnCardPopup: null,
+        randomSkillRevealOpen: Boolean(
+          nextGame.config.skillsEnabled && nextGame.config.skillDraftMode === 'random',
+        ),
         activeDiceSim: null,
         pathTrailTileIds: [],
         cashPopups: [],
@@ -2179,6 +2201,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         tradeModalOpen: false,
         amnestyModalOpen: false,
         drawnCardPopup: null,
+        randomSkillRevealOpen: false,
         activeDiceSim: null,
         pathTrailTileIds: [],
         cashPopups: [],
@@ -2801,6 +2824,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     set({ amnestyModalOpen: open && canCompose })
   },
   dismissDrawnCard: () => set({ drawnCardPopup: null }),
+  dismissRandomSkillReveal: () => set({ randomSkillRevealOpen: false }),
   clearBanner: () => set({ activeBanner: null }),
 
   devSetCash: (playerId, cash) =>

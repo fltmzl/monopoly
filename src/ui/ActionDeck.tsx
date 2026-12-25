@@ -64,6 +64,7 @@ function useSpacebarBlocked(disabled: boolean): boolean {
   const handoffModalOpen = useGameStore((s) => s.handoffModalOpen)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
+  const randomSkillRevealOpen = useGameStore((s) => s.randomSkillRevealOpen)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
   const deviceHandedOffNotice = useGameStore((s) => s.deviceHandedOffNotice)
   const hasPendingTrade = useGameStore((s) => Boolean(s.game.pendingTrade))
@@ -76,6 +77,7 @@ function useSpacebarBlocked(disabled: boolean): boolean {
     handoffModalOpen ||
     Boolean(walletPlayerId) ||
     Boolean(drawnCardPopup) ||
+    randomSkillRevealOpen ||
     Boolean(sessionPausedNotice) ||
     Boolean(deviceHandedOffNotice) ||
     hasPendingTrade ||

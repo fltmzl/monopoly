@@ -584,7 +584,11 @@ export class MonopolyRoom extends Room {
       this.savedSeatBindings = this.buildCurrentSeatBindings()
       this.persistSession('autosave')
 
-      this.scheduleNextBotStep(700)
+      const initialDelay =
+        this.gameState.config.skillsEnabled && this.gameState.config.skillDraftMode === 'random'
+          ? 5500
+          : 700
+      this.scheduleNextBotStep(initialDelay)
       this.broadcastSnapshot()
     })
 
