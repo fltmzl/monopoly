@@ -188,5 +188,24 @@ export function TokenIcon({
           <circle cx="11.5" cy="7" r="2.2" />
         </svg>
       )
+    case 'shinchan':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          {/* Shinchan iconic round chubby head, thick eyebrows & "O" mouth */}
+          <circle cx="12" cy="12" r="7.2" />
+          <path d="M7.8 9.2h3.1M13.1 9.2h3.1" strokeWidth={2.8} />
+          <circle cx="9.4" cy="12.2" r="1.2" fill="currentColor" />
+          <circle cx="14.6" cy="12.2" r="1.2" fill="currentColor" />
+          <circle cx="12" cy="15.8" r="1.3" />
+        </svg>
+      )
   }
 }
