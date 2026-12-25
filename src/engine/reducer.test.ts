@@ -1310,10 +1310,10 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('has unique Undian cards and Paspor Traveling cards including classic + new cards, and resolves comeback mechanics', () => {
-    expect(CHANCE_CARDS).toHaveLength(57)
-    expect(COMMUNITY_CHEST_CARDS).toHaveLength(58)
+    expect(CHANCE_CARDS).toHaveLength(62)
+    expect(COMMUNITY_CHEST_CARDS).toHaveLength(63)
     const allIds = [...CHANCE_CARDS, ...COMMUNITY_CHEST_CARDS].map((c) => c.id)
-    expect(new Set(allIds).size).toBe(115)
+    expect(new Set(allIds).size).toBe(125)
 
     const sabotageIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-sabotage-mortgage')
     const stealPotIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-steal-pot')

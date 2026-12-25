@@ -1162,7 +1162,8 @@ function computeGoPayout(
 ): number {
   if (!passedGo) return 0
   const base = config.doubleGoBonus && landedTileId === 0 ? config.goSalary * 2 : config.goSalary
-  return base + (player?.passiveSkill === 'passport_vip' ? 75 : 0)
+  const withVoucher = player?.doubleGoSalary ? base * 2 : base
+  return withVoucher + (player?.passiveSkill === 'passport_vip' ? 75 : 0)
 }
 
 function isPlayerBlockedFirstRound(state: GameState, player: Player): boolean {
@@ -3618,6 +3619,7 @@ function tryInterceptForwardMoveByTrap(
           position: stopTileId,
           laps: passedGo ? p.laps + 1 : p.laps,
           cash: p.cash + goPayout,
+          ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
         }
       : p,
   )
@@ -3696,6 +3698,7 @@ function resolveBoardMovement(
           position: to,
           laps: passedGo ? p.laps + 1 : p.laps,
           cash: p.cash + goPayout,
+          ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
         }
       : p,
   )
@@ -5254,6 +5257,7 @@ function handleFreeParkingTeleport(
           position: targetTileId,
           laps: passedGo ? p.laps + 1 : p.laps,
           cash: p.cash + goPayout,
+          ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
         }
       : p,
   )
@@ -7695,6 +7699,103 @@ function handleResolveCardTarget(
     }
   }
 
+  if (cardAct.kind === 'yeet_opponent') {
+    const targetPid = action.targetPlayerId
+    if (!targetPid || targetPid === currentPlayer.id || isTeammate(state, currentPlayer.id, targetPid)) {
+      return { state, events: [] }
+    }
+    const targetPlayer = state.players.find((p) => p.id === targetPid)
+    if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.inJail) {
+      return { state, events: [] }
+    }
+    const boardSize = getBoardSize(state.config)
+    const { jailTileId, goToJailTileId } = getCornerTileIds(state.config)
+    const validTiles: number[] = []
+    for (let tid = 0; tid < boardSize; tid += 1) {
+      if (tid === targetPlayer.position || tid === jailTileId || tid === goToJailTileId) continue
+      validTiles.push(tid)
+    }
+    const destTileId = validTiles[Math.floor(Math.random() * validTiles.length)] ?? 0
+    const destTile = getTileById(destTileId, state.config)
+    const fromTileId = targetPlayer.position
+    const steps = (destTileId - fromTileId + boardSize) % boardSize
+
+    const yeetEvents: GameEvent[] = [
+      {
+        type: 'TOKEN_MOVED',
+        playerId: targetPlayer.id,
+        from: fromTileId,
+        to: destTileId,
+        steps,
+        passedGo: false,
+      },
+    ]
+
+    let nextPlayers = state.players.map((p) =>
+      p.id === targetPlayer.id ? { ...p, position: destTileId } : p,
+    )
+    let nextLogs = appendLog(
+      state.logs,
+      `✈️ ${cardAct.cardTitle}: ${currentPlayer.name} melempar ${targetPlayer.name} ke ${destTile.name}!`,
+    )
+
+    // If the yeeted opponent lands on an active opponent-owned property, charge immediate rent (capped at cash)
+    const ownerId = state.owners[destTileId]
+    if (
+      ownerId &&
+      ownerId !== targetPlayer.id &&
+      !isTeammate(state, targetPlayer.id, ownerId) &&
+      !state.mortgaged[destTileId]
+    ) {
+      const rent = calculateTileRent(
+        destTile,
+        state.owners,
+        cardAct.diceTotal ?? 7,
+        state.houses,
+        state.mortgaged,
+        state.rentBoostByPlayer,
+      )
+      const paid = Math.min(targetPlayer.cash, rent)
+      if (paid > 0) {
+        nextPlayers = nextPlayers.map((p) => {
+          if (p.id === targetPlayer.id) return { ...p, cash: p.cash - paid }
+          if (p.id === ownerId) return { ...p, cash: p.cash + paid }
+          return p
+        })
+        const ownerName = state.players.find((p) => p.id === ownerId)?.name ?? 'Pemilik'
+        yeetEvents.push({
+          type: 'RENT_PAID',
+          fromPlayerId: targetPlayer.id,
+          toPlayerId: ownerId,
+          tileId: destTileId,
+          amount: paid,
+        })
+        pushCashFlow(
+          yeetEvents,
+          { kind: 'player', playerId: targetPlayer.id },
+          { kind: 'player', playerId: ownerId },
+          paid,
+          `Sewa ${destTile.shortName}`,
+        )
+        nextLogs = appendLog(
+          nextLogs,
+          `💸 ${targetPlayer.name} apes mendarat di ${destTile.name} dan langsung bayar sewa $${paid} ke ${ownerName}!`,
+        )
+      }
+    }
+
+    return {
+      state: {
+        ...state,
+        players: nextPlayers,
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: nextLogs,
+      },
+      events: yeetEvents,
+    }
+  }
+
   if (cardAct.kind === 'charter_flight') {
     const rawTarget = action.targetTileId
     if (rawTarget === undefined) return { state, events: [] }
@@ -7741,6 +7842,7 @@ function handleResolveCardTarget(
             position: targetTileId,
             laps: passedGo ? p.laps + 1 : p.laps,
             cash: p.cash + goPayout,
+            ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
           }
         : p,
     )
@@ -8688,6 +8790,509 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     }
   }
 
+  if (effect.kind === 'shuffle_positions') {
+    const mobile = baseState.players.filter((p) => !p.bankrupt && !p.inJail)
+    if (mobile.length < 2) {
+      const bonus = 100
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + bonus } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: bonus, reason: `${card.title} (Kompensasi)` })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, bonus, card.title)
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(baseState.logs, `🎰 ${card.title}: kurang pemain aktif — ${player.name} terima $${bonus}!`),
+        },
+        events,
+      }
+    }
+    const origPos = mobile.map((p) => p.position)
+    const rotated = [...origPos.slice(1), origPos[0]]
+    // Extra random swap when 3+ mobile players so it feels truly shuffled
+    if (rotated.length >= 3) {
+      const idx = 1 + Math.floor(Math.random() * (rotated.length - 1))
+      const tmp = rotated[0]
+      rotated[0] = rotated[idx]
+      rotated[idx] = tmp
+    }
+    const newPosById = new Map<string, number>()
+    const boardSize = getBoardSize(baseState.config)
+    mobile.forEach((p, idx) => {
+      const dest = rotated[idx]
+      newPosById.set(p.id, dest)
+      if (dest !== p.position) {
+        events.push({
+          type: 'TOKEN_MOVED',
+          playerId: p.id,
+          from: p.position,
+          to: dest,
+          steps: (dest - p.position + boardSize) % boardSize,
+          passedGo: false,
+        })
+      }
+    })
+    const players = baseState.players.map((p) =>
+      newPosById.has(p.id) ? { ...p, position: newPosById.get(p.id)! } : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🎰 ${card.title}: posisi ${mobile.length} pemain aktif diacak bertukar petak di seluruh papan!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'reverse_dice_walk') {
+    const d1 = 1 + Math.floor(Math.random() * 6)
+    const d2 = 1 + Math.floor(Math.random() * 6)
+    const backSteps = d1 + d2
+    const boardSize = getBoardSize(baseState.config)
+    const targetTileId = ((tileId - backSteps) % boardSize + boardSize) % boardSize
+    const targetTile = getTileById(targetTileId, baseState.config)
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, position: targetTileId } : p,
+    )
+    events.push({
+      type: 'TOKEN_MOVED',
+      playerId,
+      from: tileId,
+      to: targetTileId,
+      steps: -backSteps,
+      passedGo: false,
+    })
+    const nextLogs = appendLog(
+      baseState.logs,
+      `🧭 ${card.title}: dadu keluar ${d1}+${d2}=${backSteps} — ${player.name} jalan MUNDUR ke ${targetTile.name}!`,
+    )
+    return resolveTileLanding(
+      { ...baseState, players, logs: nextLogs },
+      playerId,
+      targetTileId,
+      backSteps,
+      allowDoubleRollAgain,
+      events,
+      cardDepth + 1,
+    )
+  }
+
+  if (effect.kind === 'typhoon_downgrade') {
+    const builtByPlayer = new Map<string, number[]>()
+    for (const [tidStr, owner] of Object.entries(baseState.owners)) {
+      const tid = Number(tidStr)
+      if ((baseState.houses[tid] ?? 0) > 0) {
+        const list = builtByPlayer.get(owner) ?? []
+        list.push(tid)
+        builtByPlayer.set(owner, list)
+      }
+    }
+    let victimId: string | null = null
+    let maxTotal = 0
+    for (const [owner, tids] of builtByPlayer.entries()) {
+      const total = tids.reduce((sum, tid) => sum + (baseState.houses[tid] ?? 0), 0)
+      const prefer = owner !== playerId ? 0.5 : 0
+      if (total + prefer > maxTotal) {
+        maxTotal = total + prefer
+        victimId = owner
+      }
+    }
+    if (!victimId) {
+      const bonus = 100
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + bonus } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: bonus, reason: `${card.title} (Papan Aman)` })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, bonus, card.title)
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `🌪️ ${card.title}: belum ada bangunan di papan — ${player.name} terima dana siaga $${bonus}!`,
+          ),
+        },
+        events,
+      }
+    }
+    const victimTiles = builtByPlayer.get(victimId) ?? []
+    const hitTileId = [...victimTiles].sort((a, b) => (baseState.houses[b] ?? 0) - (baseState.houses[a] ?? 0))[0]
+    const prevHouses = baseState.houses[hitTileId] ?? 1
+    const nextHouses = Math.max(0, prevHouses - 1)
+    const hitTile = getTileById(hitTileId, baseState.config)
+    const victimName = baseState.players.find((p) => p.id === victimId)?.name ?? 'Pemain'
+    const houses = { ...baseState.houses, [hitTileId]: nextHouses }
+    events.push({
+      type: 'HOUSE_BUILT',
+      playerId: victimId,
+      tileId: hitTileId,
+      level: nextHouses,
+      cost: 0,
+    })
+    return {
+      state: {
+        ...baseState,
+        houses,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🌪️ ${card.title}: Badai menghantam ${hitTile.name} milik ${victimName} — bangunan turun -1 level!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'rent_mirror') {
+    let maxRent = 0
+    for (const tidStr of Object.keys(baseState.owners)) {
+      const tid = Number(tidStr)
+      if (baseState.mortgaged[tid]) continue
+      const r = calculateTileRent(
+        getTileById(tid, baseState.config),
+        baseState.owners,
+        diceTotal,
+        baseState.houses,
+        baseState.mortgaged,
+        baseState.rentBoostByPlayer,
+      )
+      if (r > maxRent) maxRent = r
+    }
+    const bonus =
+      maxRent > 0
+        ? Math.min(effect.maxAmount, Math.max(effect.fallbackCash, Math.round((maxRent * effect.percent) / 100 / 5) * 5))
+        : effect.fallbackCash
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + bonus } : p,
+    )
+    events.push({ type: 'CASH_ADJUSTED', playerId, delta: bonus, reason: card.title })
+    pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, bonus, card.title)
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🪞 ${card.title}: sewa tertinggi papan $${maxRent} — ${player.name} menerima bonus $${bonus}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'transfer_mistake') {
+    const active = baseState.players.filter((p) => !p.bankrupt)
+    const sorted = [...active].sort((a, b) => b.cash - a.cash)
+    const richest = sorted[0]
+    const poorest = sorted[sorted.length - 1]
+    let transferAmt = 0
+    let players = baseState.players
+    if (richest && poorest && richest.id !== poorest.id && richest.cash > poorest.cash) {
+      const diff = richest.cash - poorest.cash
+      transferAmt = Math.min(richest.cash, Math.max(effect.minAmount, Math.round((diff * effect.percent) / 100 / 5) * 5))
+      players = players.map((p) => {
+        if (p.id === richest.id) return { ...p, cash: p.cash - transferAmt }
+        if (p.id === poorest.id) return { ...p, cash: p.cash + transferAmt }
+        return p
+      })
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: richest.id },
+        { kind: 'player', playerId: poorest.id },
+        transferAmt,
+        card.title,
+      )
+    }
+    players = players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + effect.finderBonus } : p,
+    )
+    events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.finderBonus, reason: `${card.title} (Komisi)` })
+    pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.finderBonus, card.title)
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          transferAmt > 0
+            ? `💸 ${card.title}: $${transferAmt} nyasar dari ${richest.name} ke ${poorest.name}! ${player.name} dapat komisi $${effect.finderBonus}!`
+            : `💸 ${card.title}: ${player.name} menerima komisi $${effect.finderBonus}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'steal_saved_card') {
+    const candidates = baseState.players.filter(
+      (p) =>
+        !p.bankrupt &&
+        p.id !== playerId &&
+        !isTeammate(baseState, playerId, p.id) &&
+        (p.angelCards > 0 || p.takeoverShieldCards > 0 || p.buildDiscountCards > 0 || p.jailCards > 0),
+    )
+    if (candidates.length === 0) {
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + effect.fallbackCash } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.fallbackCash, reason: card.title })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.fallbackCash, card.title)
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `🧳 ${card.title}: belum ada lawan pegang kartu simpanan — ${player.name} dapat kompensasi $${effect.fallbackCash}!`,
+          ),
+        },
+        events,
+      }
+    }
+    const victim = [...candidates].sort(
+      (a, b) =>
+        b.angelCards + b.takeoverShieldCards + b.buildDiscountCards + b.jailCards -
+        (a.angelCards + a.takeoverShieldCards + a.buildDiscountCards + a.jailCards),
+    )[0]
+    let stolenLabel = 'Kartu Simpanan'
+    const players = baseState.players.map((p) => {
+      if (victim.angelCards > 0) {
+        stolenLabel = 'Kartu Angel Pelindung'
+        if (p.id === victim.id) {
+          return { ...p, angelCards: p.angelCards - 1, heldAngelCards: (p.heldAngelCards ?? []).slice(1) }
+        }
+        if (p.id === playerId) {
+          const moved = (victim.heldAngelCards ?? [])[0]
+          return {
+            ...p,
+            angelCards: p.angelCards + 1,
+            heldAngelCards: moved ? [...(p.heldAngelCards ?? []), moved] : p.heldAngelCards,
+          }
+        }
+      } else if (victim.takeoverShieldCards > 0) {
+        stolenLabel = 'Perisai Anti-Takeover'
+        if (p.id === victim.id) {
+          return {
+            ...p,
+            takeoverShieldCards: p.takeoverShieldCards - 1,
+            heldTakeoverShieldCards: (p.heldTakeoverShieldCards ?? []).slice(1),
+          }
+        }
+        if (p.id === playerId) {
+          const moved = (victim.heldTakeoverShieldCards ?? [])[0]
+          return {
+            ...p,
+            takeoverShieldCards: p.takeoverShieldCards + 1,
+            heldTakeoverShieldCards: moved ? [...(p.heldTakeoverShieldCards ?? []), moved] : p.heldTakeoverShieldCards,
+          }
+        }
+      } else if (victim.buildDiscountCards > 0) {
+        stolenLabel = 'Voucher Diskon Bangun 50%'
+        if (p.id === victim.id) {
+          return {
+            ...p,
+            buildDiscountCards: p.buildDiscountCards - 1,
+            heldBuildDiscountCards: (p.heldBuildDiscountCards ?? []).slice(1),
+          }
+        }
+        if (p.id === playerId) {
+          const moved = (victim.heldBuildDiscountCards ?? [])[0]
+          return {
+            ...p,
+            buildDiscountCards: p.buildDiscountCards + 1,
+            heldBuildDiscountCards: moved ? [...(p.heldBuildDiscountCards ?? []), moved] : p.heldBuildDiscountCards,
+          }
+        }
+      } else if (victim.jailCards > 0) {
+        stolenLabel = 'Kartu Bebas Penjara'
+        if (p.id === victim.id) {
+          return { ...p, jailCards: p.jailCards - 1, heldJailCards: (p.heldJailCards ?? []).slice(1) }
+        }
+        if (p.id === playerId) {
+          const moved = (victim.heldJailCards ?? [])[0]
+          return {
+            ...p,
+            jailCards: p.jailCards + 1,
+            heldJailCards: moved ? [...(p.heldJailCards ?? []), moved] : p.heldJailCards,
+          }
+        }
+      }
+      return p
+    })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🧳 ${card.title}: ${player.name} mencuri ${stolenLabel} dari koper milik ${victim.name}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'fly_best_unowned') {
+    const unowned = getBoardTiles(baseState.config).filter(
+      (t) => isOwnableTile(t) && !baseState.owners[t.id],
+    )
+    if (unowned.length === 0) {
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + effect.fallbackCash } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.fallbackCash, reason: card.title })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.fallbackCash, card.title)
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `🌍 ${card.title}: semua properti sudah laku — ${player.name} dapat bonus turis $${effect.fallbackCash}!`,
+          ),
+        },
+        events,
+      }
+    }
+    const best = [...unowned].sort((a, b) => (b.price ?? 0) - (a.price ?? 0))[0]
+    const boardSize = getBoardSize(baseState.config)
+    const steps = (best.id - tileId + boardSize) % boardSize
+    const passedGo = best.id < tileId
+    const goPayout = computeGoPayout(baseState.config, passedGo, best.id, player)
+    const players = baseState.players.map((p) =>
+      p.id === playerId
+        ? {
+            ...p,
+            position: best.id,
+            laps: passedGo ? p.laps + 1 : p.laps,
+            cash: p.cash + goPayout,
+            ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
+          }
+        : p,
+    )
+    events.push({
+      type: 'TOKEN_MOVED',
+      playerId,
+      from: tileId,
+      to: best.id,
+      steps,
+      passedGo,
+    })
+    let nextLogs = appendLog(
+      baseState.logs,
+      `🌍 ${card.title}: ${player.name} terbang langsung ke properti kosong termahal (${best.name})!`,
+    )
+    if (passedGo && goPayout > 0) {
+      events.push({ type: 'PASSED_GO', playerId, amount: goPayout })
+      pushCashFlow(events, { kind: 'start' }, { kind: 'player', playerId }, goPayout, 'Gaji MULAI')
+      nextLogs = appendLog(nextLogs, `${player.name} melewati MULAI dan mendapat $${goPayout}!`)
+    }
+    return resolveTileLanding(
+      { ...baseState, players, logs: nextLogs },
+      playerId,
+      best.id,
+      diceTotal,
+      allowDoubleRollAgain,
+      events,
+      cardDepth + 1,
+    )
+  }
+
+  if (effect.kind === 'double_go_salary_card') {
+    const players = baseState.players.map((p) =>
+      p.id === playerId ? { ...p, doubleGoSalary: true } : p,
+    )
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🎫 ${card.title}: ${player.name} mengaktifkan gaji 2× lipat saat melewati MULAI berikutnya!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (effect.kind === 'tax_free_refund') {
+    const propCounts = new Map<string, number>()
+    for (const owner of Object.values(baseState.owners)) {
+      propCounts.set(owner, (propCounts.get(owner) ?? 0) + 1)
+    }
+    const myCount = propCounts.get(playerId) ?? 0
+    const richerOpps = baseState.players.filter(
+      (p) =>
+        !p.bankrupt &&
+        p.id !== playerId &&
+        !isTeammate(baseState, playerId, p.id) &&
+        (propCounts.get(p.id) ?? 0) > myCount &&
+        p.cash > 0,
+    )
+    if (richerOpps.length === 0) {
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + effect.fallbackCash } : p,
+      )
+      events.push({ type: 'CASH_ADJUSTED', playerId, delta: effect.fallbackCash, reason: card.title })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, effect.fallbackCash, card.title)
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `🛃 ${card.title}: ${player.name} raja properti — terima bonus Tax-Free $${effect.fallbackCash}!`,
+          ),
+        },
+        events,
+      }
+    }
+    let collected = 0
+    const paidBy = new Map<string, number>()
+    for (const opp of richerOpps) {
+      const amt = Math.min(opp.cash, effect.amountPerRicherOpponent)
+      if (amt > 0) {
+        paidBy.set(opp.id, amt)
+        collected += amt
+        pushCashFlow(events, { kind: 'player', playerId: opp.id }, { kind: 'player', playerId }, amt, card.title)
+      }
+    }
+    const players = baseState.players.map((p) => {
+      if (p.id === playerId) return { ...p, cash: p.cash + collected }
+      const paid = paidBy.get(p.id) ?? 0
+      return paid > 0 ? { ...p, cash: p.cash - paid } : p
+    })
+    events.push({ type: 'CASH_ADJUSTED', playerId, delta: collected, reason: card.title })
+    return {
+      state: {
+        ...baseState,
+        players,
+        phase: fallbackPhase,
+        logs: appendLog(
+          baseState.logs,
+          `🛃 ${card.title}: ${player.name} memungut total $${collected} dari ${richerOpps.length} pemilik properti terbanyak!`,
+        ),
+      },
+      events,
+    }
+  }
+
   if (effect.kind === 'robin_hood') {
     const activePlayers = baseState.players.filter((p) => !p.bankrupt)
     if (activePlayers.length <= 1) {
@@ -9003,6 +9608,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     effect.kind === 'demolish_house' ||
     effect.kind === 'embargo_group' ||
     effect.kind === 'deport_opponent' ||
+    effect.kind === 'yeet_opponent' ||
     effect.kind === 'risk_choice' ||
     effect.kind === 'place_trap'
   ) {
@@ -9094,6 +9700,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       (effect.kind === 'demolish_house' && oppDemolishableTiles.length > 0) ||
       (effect.kind === 'embargo_group' && oppEmbargoGroups.size > 0) ||
       (effect.kind === 'deport_opponent' && swappableOpponents.length > 0) ||
+      (effect.kind === 'yeet_opponent' && swappableOpponents.length > 0) ||
       (effect.kind === 'place_trap' && validTrapTiles.length > 0) ||
       effect.kind === 'charter_flight' ||
       effect.kind === 'risk_choice'
@@ -9236,6 +9843,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
             position: targetTileId,
             laps: passedGo ? p.laps + 1 : p.laps,
             cash: p.cash + goPayout,
+            ...(passedGo && p.doubleGoSalary ? { doubleGoSalary: false } : {}),
           }
         : p,
     )

@@ -6333,6 +6333,7 @@ function SupraGeterTokenModel({
   const yawRef = useRef(0.35)
   const wheelSpinRef = useRef(0)
   const smokePhaseRef = useRef(0)
+  const swervePhaseRef = useRef(0)
   const wasMovingRef = useRef(false)
   const launchWheelieRef = useRef(0)
 
@@ -6402,25 +6403,36 @@ function SupraGeterTokenModel({
         ? Math.sin(((drinkCycle - 1.2) / 1.9) * Math.PI)
         : 0
     const gulpBob = Math.sin(t * 14 + seed) * 0.06 * drinkSip
-    const drunkSway = inJail ? 0 : Math.sin(t * 2.1 + seed) * (0.14 + blend * 0.12)
+    const drunkSway = inJail ? 0 : Math.sin(t * 2.1 + seed) * (0.14 + blend * 0.24)
     const drunkHiccup = inJail ? 0 : Math.pow(Math.max(0, Math.sin(t * 1.45 + seed * 2)), 14) * 0.024
 
-    // Classic "SUPRA GETER" high-frequency engine & fairing rattle + tipsy drunk weave + road bounce!
-    const geterAmp = inJail ? 0 : 0.0038 + bleyer * 0.0055 + blend * 0.003
-    const geterY = Math.sin(t * 58 + seed) * geterAmp
-    const geterX = Math.cos(t * 74 + seed * 1.3) * geterAmp * 0.65
-    const geterRoll = Math.sin(t * 64 + seed) * (inJail ? 0 : 0.018 + bleyer * 0.025)
-    const roadBounce = Math.sin(t * 15 + seed) * 0.012 * blend
-    const wheeliePitch = -(bleyer * 0.22 + launchWheelieRef.current * 0.28)
-    const drunkWeave = Math.sin(t * 4.2 + seed) * 0.18 * blend
-    const cornerLean =
-      THREE.MathUtils.clamp(-yawDiff * 3.2, -0.32, 0.32) * blend + drunkWeave
+    // Integrated drunk zig-zag swerve phase when riding across the Monopoly board!
+    swervePhaseRef.current += dt * (2.2 + blend * 5.4)
+    const swp = swervePhaseRef.current + seed * 1.7
+    const lateralSwerve = Math.sin(swp) * 0.24 * blend // physical left-right zig-zag across the lane!
+    const swerveSteerYaw = Math.cos(swp) * 0.44 * blend // bike steers sharply into each drunken swerve!
+    const swerveBankRoll = -Math.cos(swp) * 0.34 * blend // leans heavily left/right while swerving!
 
-    bikeRoot.position.set(0, 0, 0)
-    bikeRoot.rotation.set(0, yawRef.current + drunkWeave * 0.45, 0)
+    // Classic "SUPRA GETER" intense high-frequency engine & fairing rattle (extra intense when riding!)
+    const geterAmp = inJail ? 0 : 0.0038 + bleyer * 0.006 + blend * 0.011
+    const geterY = Math.sin(t * 62 + seed) * geterAmp
+    const geterX = Math.cos(t * 78 + seed * 1.3) * geterAmp * 0.85
+    const geterRoll = Math.sin(t * 68 + seed) * (inJail ? 0 : 0.018 + bleyer * 0.026 + blend * 0.058)
+    const roadBounce = Math.sin(t * 16 + seed) * 0.016 * blend
+    const wheeliePitch = -(bleyer * 0.22 + launchWheelieRef.current * 0.28)
+    const cornerLean =
+      THREE.MathUtils.clamp(-yawDiff * 3.2, -0.32, 0.32) * blend + swerveBankRoll
+
+    // Apply perpendicular zig-zag swerve offset & drunken steering yaw!
+    bikeRoot.position.set(
+      Math.cos(yawRef.current) * lateralSwerve,
+      0,
+      -Math.sin(yawRef.current) * lateralSwerve,
+    )
+    bikeRoot.rotation.set(0, yawRef.current + swerveSteerYaw, 0)
 
     chassis.position.set(geterX, geterY + roadBounce + (bleyer + launchWheelieRef.current) * 0.022, 0)
-    chassis.rotation.set(wheeliePitch, 0, cornerLean + geterRoll)
+    chassis.rotation.set(wheeliePitch + Math.sin(t * 54 + seed) * 0.022 * blend, 0, cornerLean + geterRoll)
 
     // Both wheels spin forward smoothly (around local X axis since bike faces +Z)
     if (blend > 0.005) {
@@ -6433,24 +6445,25 @@ function SupraGeterTokenModel({
     if (riderRef.current) {
       riderRef.current.position.y = 0.305 + drunkHiccup
       riderRef.current.rotation.set(
-        0.08 + 0.14 * blend - bleyer * 0.1 - drinkSip * 0.14,
-        Math.sin(t * 1.4 + seed) * 0.08 * (1 - blend),
-        drunkSway - cornerLean * 0.25,
+        0.08 + 0.16 * blend - bleyer * 0.1 - drinkSip * 0.14,
+        Math.sin(t * 1.4 + seed) * 0.08 * (1 - blend) - swerveSteerYaw * 0.35,
+        drunkSway - cornerLean * 0.35,
       )
     }
     if (riderHeadRef.current) {
-      const headYaw = inJail ? 0 : Math.sin(t * 1.6 + seed) * 0.22 * (1 - drinkSip * 0.8)
+      const headYaw = inJail ? 0 : Math.sin(t * 1.6 + seed) * 0.22 * (1 - drinkSip * 0.8) + swerveSteerYaw * 0.4
       const headPitch = inJail
         ? 0.2
         : -drinkSip * 0.48 + gulpBob + Math.sin(t * 2.6 + seed) * 0.1 * (1 - drinkSip) - 0.06 * blend
-      const headRoll = inJail ? 0 : Math.cos(t * 1.9 + seed) * 0.18 * (1 - drinkSip * 0.6)
+      const headRoll = inJail ? 0 : Math.cos(t * 1.9 + seed) * 0.2 * (1 - drinkSip * 0.6) - swerveBankRoll * 0.45
       riderHeadRef.current.rotation.set(headPitch, headYaw, headRoll)
     }
     if (rightArmRef.current) {
-      // Right arm holds the green alcohol bottle out tipsily, then raises it straight to mouth when drinking!
-      const baseX = -0.82 + Math.sin(t * 2.1 + seed) * 0.14
+      // Right arm waves the green alcohol bottle tipsily while swerving, and raises it to drink when idle!
+      const waveAmp = 0.14 + blend * 0.32
+      const baseX = -0.82 - blend * 0.38 + Math.sin(t * (2.1 + blend * 3.5) + seed) * waveAmp
       const drinkX = -2.28 + gulpBob * 1.5
-      const baseZ = -0.34 - Math.sin(t * 2.1 + seed) * 0.1
+      const baseZ = -0.34 - blend * 0.22 - Math.cos(swp) * 0.22 * blend
       const drinkZ = 0.36
       rightArmRef.current.rotation.set(
         THREE.MathUtils.lerp(baseX, drinkX, drinkSip),
