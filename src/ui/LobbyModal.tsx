@@ -44,6 +44,7 @@ import {
   TEAM_IDS,
   TEAM_LABELS,
   getDiceSkinMeta,
+  getPresetEconomyDefaults,
   normalizeGameConfig,
   normalizeTeamId,
   pickUnusedColor,
@@ -68,6 +69,7 @@ import {
 } from '../store/gameStore'
 import {
   AuthAccountCard,
+  BoardPresetSelector,
   DICE_RARITY_META,
   DiceMiniSwatch,
   DicePreview3D,
@@ -729,7 +731,7 @@ export function LobbyModal() {
           {section === 'lobby' && (
             <aside
               className={`pointer-events-auto w-full flex-col gap-2 overflow-y-auto md:flex md:max-h-[calc(100dvh-10.5rem)] md:w-[340px] md:gap-2.5 md:pr-1 ${
-                mobilePanelOpen ? 'flex max-h-[43dvh]' : 'hidden'
+                mobilePanelOpen ? 'flex max-h-[34dvh]' : 'hidden'
               }`}
             >
               {/* Mode Switcher Pill */}
@@ -2087,10 +2089,31 @@ export function LobbyModal() {
             <span>Klik karakter di panggung 3D untuk edit • Kembar = Bonus Lempar</span>
           </div>
 
-          <div className="pointer-events-auto ml-auto flex w-full items-center justify-end gap-2 md:w-auto">
+          <div className="pointer-events-auto ml-auto flex w-full flex-col items-stretch gap-1.5 md:w-[356px] md:gap-2">
+            {((!inWaitingRoom && tab === 'local') || (inWaitingRoom && !isPlayingReclaim)) && (
+              <div className={section === 'lobby' ? 'block' : 'hidden md:block'}>
+                <BoardPresetSelector
+                  compact
+                  boardPreset={activeMatchConfig.boardPreset ?? 'standard_40'}
+                  readOnly={inWaitingRoom ? !isHost || showSavedSeatMode : false}
+                  onSelect={(preset) => {
+                    const patch = {
+                      boardPreset: preset,
+                      ...getPresetEconomyDefaults(preset),
+                    }
+                    if (inWaitingRoom) {
+                      setOnlineGameConfig(patch)
+                    } else {
+                      updateLocalConfig(patch)
+                    }
+                  }}
+                />
+              </div>
+            )}
+
             {inWaitingRoom ? (
               isPlayingReclaim ? (
-                <div className="w-full rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200 shadow-2xl md:w-auto md:py-3">
+                <div className="w-full rounded-2xl border-2 border-amber-300/75 bg-slate-950/90 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200 shadow-2xl md:py-3">
                   Klik salah satu kursi terputus lalu pilih Ambil Kursi!
                 </div>
               ) : isHost ? (
@@ -2111,13 +2134,13 @@ export function LobbyModal() {
                       startOnlineGame()
                     }
                   }}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-5 py-3 font-display text-base font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-3 md:px-7 md:py-3.5 md:text-lg"
+                  className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-5 py-3 font-display text-base font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:gap-3 md:px-7 md:py-3.5 md:text-lg"
                 >
                   <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
                   <span>{onlineIsResumedRoom ? 'LANJUTKAN GAME!' : 'MULAI PERTANDINGAN!'}</span>
                 </button>
               ) : (
-                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-5 py-3 font-display text-xs font-black text-white shadow-[0_5px_0_#075985] md:w-auto md:px-6 md:py-3.5 md:text-sm">
+                <div className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/80 bg-sky-600/90 px-5 py-3 font-display text-xs font-black text-white shadow-[0_5px_0_#075985] md:px-6 md:py-3.5 md:text-sm">
                   <Loader2 className="h-4 w-4 animate-spin md:h-5 md:w-5" />
                   <span>
                     {onlineIsResumedRoom
@@ -2133,7 +2156,7 @@ export function LobbyModal() {
                   setSection(section === 'kostum' ? 'lobby' : 'kostum')
                   setMobilePanelOpen(true)
                 }}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-5 py-3 font-display text-sm font-black tracking-wide text-white shadow-[0_5px_0_#0369a1,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:w-auto md:gap-2.5 md:px-6 md:py-3.5 md:text-base"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-b from-cyan-400 to-sky-600 px-5 py-3 font-display text-sm font-black tracking-wide text-white shadow-[0_5px_0_#0369a1,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:gap-2.5 md:px-6 md:py-3.5 md:text-base"
               >
                 <Shirt className="h-4 w-4 md:h-5 md:w-5" />
                 <span>{section === 'kostum' ? 'KEMBALI KE LOBI' : 'KOSTUM & DADU'}</span>
@@ -2152,7 +2175,7 @@ export function LobbyModal() {
                     localConfig,
                   )
                 }
-                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-3 md:px-8 md:py-3.5 md:text-xl"
+                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:gap-3 md:px-8 md:py-3.5 md:text-xl"
               >
                 <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
                 <span>MAIN SEKARANG!</span>
