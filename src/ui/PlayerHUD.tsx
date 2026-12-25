@@ -1,20 +1,25 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Bot, Flame, User } from 'lucide-react'
-import { BOARD_TILES, COLOR_GROUP_HEX, getActiveSkill, getPassiveSkill } from '../engine'
-import type { ColorGroup } from '../engine'
+import {
+  BOARD_TILES,
+  COLOR_GROUP_HEX,
+  TEAM_IDS,
+  TEAM_LABELS,
+  getActiveSkill,
+  getPassiveSkill,
+  teamOwnsFullColorGroup,
+} from '../engine'
+import type { TeamId } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { GameBadge, GamePanel, TokenIcon } from './components'
 
-function isGroupComplete(owners: Record<number, string>, ownerId: string, group?: ColorGroup): boolean {
-  if (!group) return false
-  const tiles = BOARD_TILES.filter((t) => t.group === group)
-  return tiles.length > 0 && tiles.every((t) => owners[t.id] === ownerId)
-}
-
 export function PlayerHUD() {
   const players = useGameStore((s) => s.game.players)
+  const config = useGameStore((s) => s.game.config)
+  const teamMode = Boolean(config?.teamMode)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
+  const houses = useGameStore((s) => s.game.houses)
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
@@ -82,6 +87,11 @@ export function PlayerHUD() {
                       <span className="max-w-[68px] truncate font-display text-[11px] font-bold text-white">
                         {player.name}
                       </span>
+                      {teamMode && player.teamId && (
+                        <span className="rounded bg-white/15 px-1 text-[8px] font-black text-amber-200 uppercase">
+                          T{TEAM_IDS.indexOf(player.teamId) + 1}
+                        </span>
+                      )}
                       {playMode === 'online' && player.id === localPlayerId && (
                         <span className="rounded bg-emerald-500/80 px-1 text-[8px] font-black text-white uppercase">
                           Kamu
@@ -285,6 +295,14 @@ export function PlayerHUD() {
                     >
                       {player.name}
                     </span>
+                    {teamMode && player.teamId && (
+                      <GameBadge
+                        tone="dark"
+                        className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] text-amber-200 uppercase"
+                      >
+                        {TEAM_LABELS[player.teamId]}
+                      </GameBadge>
+                    )}
                     {playMode === 'online' && player.id === localPlayerId && (
                       <GameBadge tone="emerald" className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] uppercase">
                         Kamu
@@ -450,7 +468,11 @@ export function PlayerHUD() {
                           : tile.type === 'railroad'
                             ? '#d694ff'
                             : '#06b6d4'
-                        const complete = isGroupComplete(owners, player.id, tile.group)
+                        const complete = teamOwnsFullColorGroup(
+                          { owners, players, config },
+                          player.id,
+                          tile.group,
+                        )
                         return (
                           <span
                             key={tile.id}
@@ -527,6 +549,50 @@ export function PlayerHUD() {
         )
       })}
       </div>
+
+      {teamMode && phase !== 'game_over' && (() => {
+        const teamStats = TEAM_IDS.map((tid) => {
+          const members = players.filter((p) => p.teamId === tid)
+          if (members.length === 0) return null
+          const activeCount = members.filter((p) => !p.bankrupt).length
+          let netWorth = 0
+          for (const m of members) {
+            if (m.bankrupt) continue
+            netWorth += m.cash
+          }
+          for (const t of BOARD_TILES) {
+            const ownerId = owners[t.id]
+            if (!ownerId) continue
+            if (members.some((m) => !m.bankrupt && m.id === ownerId)) {
+              netWorth += (t.price ?? 0) + (houses[t.id] ?? 0) * (t.houseCost ?? 0)
+            }
+          }
+          return {
+            tid,
+            color: members[0].color,
+            activeCount,
+            totalCount: members.length,
+            netWorth,
+          }
+        }).filter((x): x is { tid: TeamId; color: string; activeCount: number; totalCount: number; netWorth: number } => Boolean(x))
+
+        if (teamStats.length < 2) return null
+        return (
+          <div className="pointer-events-none fixed bottom-24 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-lg md:flex">
+            {teamStats.map((ts, idx) => (
+              <div
+                key={ts.tid}
+                className={`flex items-center gap-1.5 ${ts.activeCount === 0 ? 'opacity-45 line-through' : ''}`}
+              >
+                {idx > 0 && <span className="text-slate-500">vs</span>}
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ts.color }} />
+                <span>{TEAM_LABELS[ts.tid]}</span>
+                <span className="text-amber-300">${ts.netWorth.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        )
+      })()}
 
       {reverseRentCasterId && phase !== 'game_over' && (
         <div className="pointer-events-none fixed top-24 left-1/2 z-20 -translate-x-1/2 md:top-16">

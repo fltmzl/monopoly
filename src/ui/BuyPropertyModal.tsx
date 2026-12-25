@@ -13,7 +13,9 @@ import {
   getRentPhaseMultiplier,
   getTileById,
   isOwnableTile,
+  isTeammate,
   isTileLockedByCountryBuyFirst,
+  teamOwnsFullColorGroup,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, DeedCard, GameButton, GameModal, GamePanel, PropertyManageButtons } from './components'
@@ -221,8 +223,11 @@ export function TileInspector() {
   const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
   const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
-  const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
+  const config = useGameStore((s) => s.game.config)
+  const countryBuyFirst = config?.countryBuyFirst ?? true
   const players = useGameStore((s) => s.game.players)
+  const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
+  const currentPlayer = players[currentPlayerIndex]
   const displayDice = useGameStore((s) => s.displayDice)
   const phase = useGameStore((s) => s.game.phase)
 
@@ -273,6 +278,11 @@ export function TileInspector() {
           skillRentBoostByPlayer,
           rentPhase,
           complexInvestors,
+          Boolean(
+            tile.group &&
+              ownerId &&
+              teamOwnsFullColorGroup({ owners, players, config }, ownerId, tile.group),
+          ),
         )
       : tile?.baseRent !== undefined
         ? Math.floor(tile.baseRent * phaseMultiplier)
@@ -348,6 +358,15 @@ export function TileInspector() {
                                     skillRentBoostByPlayer,
                                     rentPhase,
                                     complexInvestors,
+                                    Boolean(
+                                      hoveredTile.group &&
+                                        hoveredOwnerId &&
+                                        teamOwnsFullColorGroup(
+                                          { owners, players, config },
+                                          hoveredOwnerId,
+                                          hoveredTile.group,
+                                        ),
+                                    ),
                                   )
                                 : Math.floor(hoveredTile.baseRent * phaseMultiplier)
                             }`}
@@ -482,6 +501,11 @@ export function TileInspector() {
                 {owner ? (
                   <span>
                     Dimiliki oleh <strong style={{ color: owner.color }}>{owner.name}</strong>
+                    {currentPlayer && isTeammate({ players, config }, currentPlayer.id, owner.id) && (
+                      <span className="ml-1.5 font-extrabold text-emerald-300">
+                        • 🤝 Rekan Setim ($0 Sewa &amp; Bisa Bantu Bangun)
+                      </span>
+                    )}
                     {isTileMortgaged ? (
                       <span className="ml-1.5 text-rose-300">• Tergadai</span>
                     ) : houseLevel > 0 ? (

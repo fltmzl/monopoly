@@ -1,4 +1,27 @@
-import type { ColorGroup, GameConfig, Player, RentPhasePace, Tile } from './types'
+import type { ColorGroup, GameConfig, Player, RentPhasePace, TeamId, Tile } from './types'
+
+export const TEAM_IDS: readonly TeamId[] = ['team_1', 'team_2', 'team_3', 'team_4'] as const
+
+export const TEAM_LABELS: Record<TeamId, string> = {
+  team_1: 'Tim 1',
+  team_2: 'Tim 2',
+  team_3: 'Tim 3',
+  team_4: 'Tim 4',
+}
+
+export const DEFAULT_TEAM_COLORS: Record<TeamId, string> = {
+  team_1: '#ef4444', // Merah
+  team_2: '#38bdf8', // Biru Langit
+  team_3: '#22c55e', // Hijau
+  team_4: '#facc15', // Kuning
+}
+
+export function normalizeTeamId(raw: unknown, fallbackIndex = 0): TeamId {
+  if (raw === 'team_1' || raw === 'team_2' || raw === 'team_3' || raw === 'team_4') {
+    return raw
+  }
+  return TEAM_IDS[Math.abs(Math.trunc(fallbackIndex)) % 2] ?? 'team_1'
+}
 
 export const BOARD_SIZE = 40
 export const MIN_PLAYERS = 2
@@ -127,6 +150,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   skillDraftMode: 'pick',
   investorCardsEnabled: true,
   rentPhasePace: 'medium',
+  teamMode: false,
 }
 
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
@@ -180,6 +204,10 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       partial?.rentPhasePace === 'eternal'
         ? partial.rentPhasePace
         : DEFAULT_GAME_CONFIG.rentPhasePace,
+    teamMode:
+      typeof partial?.teamMode === 'boolean'
+        ? partial.teamMode
+        : DEFAULT_GAME_CONFIG.teamMode,
   }
 }
 

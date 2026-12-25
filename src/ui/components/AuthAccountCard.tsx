@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Loader2, Lock, LogIn, LogOut, Sparkles, Trophy, UserPlus } from 'lucide-react'
+import { DICE_SKINS } from '../../engine'
 import { useGameStore } from '../../store/gameStore'
 import { GameBadge } from './GameBadge'
 import { GameButton } from './GameButton'
@@ -36,7 +37,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
                   {accountProfile.totalWins} Menang
                 </span>
                 <span>•</span>
-                <span>{accountProfile.unlockedDice.length}/11 Dadu</span>
+                <span>{accountProfile.unlockedDice.length}/{DICE_SKINS.length} Dadu</span>
                 {accountProfile.availableGachaTickets > 0 && (
                   <button
                     type="button"

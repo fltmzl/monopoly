@@ -55,6 +55,7 @@ import {
   BOARD_TILES,
   COLOR_GROUP_LABELS,
   DEFAULT_GAME_CONFIG,
+  DEFAULT_TEAM_COLORS,
   JAIL_TILE_ID,
   PLAYER_COLORS,
   createInitialGameState,
@@ -80,6 +81,7 @@ import type {
   GameState,
   Player,
   PlayerSetupConfig,
+  TeamId,
   TokenShape,
 } from '../engine'
 
@@ -982,6 +984,7 @@ interface GameStoreState {
   onlineSeats: RoomSeat[]
   onlineMaxPlayers: number
   onlineGameConfig: GameConfig
+  onlineTeamColors: Record<TeamId, string>
   chatMessages: ChatMessage[]
   liveChatToasts: LiveChatToast[]
   onlineSaveId: string | null
@@ -1043,6 +1046,8 @@ interface GameStoreState {
     diceSkin?: DiceSkinId
   }) => void
   toggleOnlineBotSeat: (seatIndex: number) => void
+  setOnlineSeatTeam: (seatIndex: number, teamId: TeamId) => void
+  setOnlineTeamColor: (teamId: TeamId, color: string) => void
   setOnlineMaxPlayers: (maxPlayers: number) => void
   setOnlineGameConfig: (patch: Partial<GameConfig>) => void
   startOnlineGame: () => void
@@ -1108,6 +1113,7 @@ let lastSyncedActionSeq = 0
 let stateSyncRevision = 0
 let handoffRequestNonce = 0
 let localDispatchInFlight = false
+let pendingTeamModeServerCheck = false
 let onlinePendingTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearOnlinePendingTimer() {
@@ -1652,6 +1658,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         clearOnlinePendingTimer()
       }
 
+      const serverSupportsTeamMode =
+        typeof (snapshot.config as Partial<GameConfig> | undefined)?.teamMode === 'boolean'
+      let staleServerTeamError: string | null = null
+      if (pendingTeamModeServerCheck) {
+        pendingTeamModeServerCheck = false
+        if (!serverSupportsTeamMode) {
+          staleServerTeamError =
+            'Server multiplayer masih versi lama (belum mendukung Mode Team). Restart server backend (npm run server / npm run dev:all / docker compose server) lalu coba lagi.'
+        }
+      }
+
       set((curr) => {
         const nextOnlineConfig = normalizeGameConfig(snapshot.config ?? curr.onlineGameConfig)
         const normalizedGame = snapshot.game
@@ -1705,12 +1722,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
               ? true
               : curr.randomSkillRevealOpen,
           onlineConnecting: false,
+          onlineError: staleServerTeamError ?? curr.onlineError,
           onlineRoomId: snapshot.roomId,
           onlineRoomStatus: snapshot.status,
           onlineHostSessionId: snapshot.hostSessionId,
           localPlayerId: effectivePlayerId,
           onlineMaxPlayers: snapshot.maxPlayers,
           onlineGameConfig: nextOnlineConfig,
+          onlineTeamColors: snapshot.teamColors ?? curr.onlineTeamColors,
           onlineSeats: snapshot.seats,
           chatMessages: snapshot.chatMessages,
           onlineSaveId: snapshot.saveId ?? null,
@@ -2085,6 +2104,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineSeats: [],
     onlineMaxPlayers: 4,
     onlineGameConfig: { ...DEFAULT_GAME_CONFIG },
+    onlineTeamColors: { ...DEFAULT_TEAM_COLORS },
     chatMessages: [],
     liveChatToasts: [],
     onlineSaveId: null,
@@ -2179,6 +2199,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       clearSavedReconnectInfo()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
+      pendingTeamModeServerCheck = false
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
       set((state) => ({
@@ -2261,6 +2282,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
+      pendingTeamModeServerCheck = Boolean(options.config?.teamMode)
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
@@ -2302,6 +2324,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
+      pendingTeamModeServerCheck = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
@@ -2342,6 +2365,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
+      pendingTeamModeServerCheck = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({
@@ -2574,11 +2598,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeRoomInstance?.send('toggle_bot_seat', { seatIndex })
     },
 
+    setOnlineSeatTeam: (seatIndex, teamId) => {
+      activeRoomInstance?.send('set_seat_team', { seatIndex, teamId })
+    },
+
+    setOnlineTeamColor: (teamId, color) => {
+      activeRoomInstance?.send('set_team_color', { teamId, color })
+    },
+
     setOnlineMaxPlayers: (maxPlayers) => {
       activeRoomInstance?.send('set_max_players', { maxPlayers })
     },
 
     setOnlineGameConfig: (patch) => {
+      if (patch.teamMode === true) {
+        pendingTeamModeServerCheck = true
+      }
       activeRoomInstance?.send('set_game_config', patch)
     },
 
@@ -2645,6 +2680,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       await leaveActiveRoomSafely()
       clearOnlinePendingTimer()
       localDispatchInFlight = false
+      pendingTeamModeServerCheck = false
       stateSyncRevision += 1
       lastSyncedActionSeq = 0
       set({

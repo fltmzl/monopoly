@@ -18,8 +18,10 @@ import {
   getEffectivePropertyBuyPrice,
   getInvestorPremiumRate,
   getPickpocketTargets,
+  isTeammate,
   isTileProtectedByInvestor,
   ownsFullColorGroup,
+  teamOwnsFullColorGroup,
 } from './reducer'
 import type {
   AmnestyOffer,
@@ -79,6 +81,19 @@ export function computeBotTradeAcceptChance(state: GameState, trade: TradeOffer)
   const botId = trade.toPlayerId
   const giverId = trade.fromPlayerId
   const botPlayer = state.players.find((p) => p.id === botId)
+
+  if (isTeammate(state, botId, giverId)) {
+    const botCashAfter = (botPlayer?.cash ?? 0) - trade.requestCash + trade.offerCash
+    if (botCashAfter < 60 && trade.requestCash > 0) return 0
+    if (
+      state.phase === 'awaiting_debt_settlement' &&
+      state.pendingDebt?.playerId === giverId &&
+      trade.requestCash > 0
+    ) {
+      return 1
+    }
+    return 1
+  }
 
   let receivedValue = trade.offerCash + trade.offerJailCards * 65
   let botGainsMonopoly = false
@@ -243,7 +258,7 @@ function resolveDebtLiquidationAction(state: GameState, playerId: string): GameA
     for (const tile of BOARD_TILES) {
       if (state.owners[tile.id] === currentPlayer.id) {
         const isComplete = tile.group
-          ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
+          ? teamOwnsFullColorGroup(state, currentPlayer.id, tile.group)
           : false
         if (!isComplete) {
           const check = canMortgageProperty(state, currentPlayer.id, tile.id)
@@ -348,6 +363,13 @@ export function decideBotAction(
     const bidder = state.players[state.auction.currentBidderIndex]
     if (!bidder || !bidder.isBot || bidder.bankrupt) return null
 
+    if (
+      state.auction.highestBidderId &&
+      isTeammate(state, bidder.id, state.auction.highestBidderId)
+    ) {
+      return { type: 'PASS_AUCTION', playerId: bidder.id }
+    }
+
     const minBid = state.auction.highestBidderId
       ? state.auction.highestBid + AUCTION_MIN_STEP
       : AUCTION_MIN_STEP
@@ -355,9 +377,10 @@ export function decideBotAction(
     const basePrice = tile.price ?? 100
     const completesGroup =
       tile.group !== undefined &&
-      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
-        (t) => state.owners[t.id] === bidder.id,
-      )
+      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+        const oId = state.owners[t.id]
+        return Boolean(oId && (oId === bidder.id || isTeammate(state, bidder.id, oId)))
+      })
     const maxWilling = completesGroup
       ? Math.round(basePrice * 1.45)
       : Math.round(basePrice * 1.05)
@@ -397,7 +420,11 @@ export function decideBotAction(
       (currentPlayer.activeSkillCooldown ?? 0) === 0
     ) {
       const sk = currentPlayer.activeSkill
-      const pickpocketTargets = getPickpocketTargets(state.players, currentPlayer.id)
+      const pickpocketTargets = getPickpocketTargets(
+        state.players,
+        currentPlayer.id,
+        Boolean(state.config.teamMode),
+      )
       const oppHasCash = pickpocketTargets.some((t) => t.player.cash >= 300)
       const hasHouseOnBoard = Object.entries(state.owners).some(
         ([tidStr, ownerId]) =>
@@ -411,6 +438,7 @@ export function decideBotAction(
             return Boolean(
               oId &&
                 oId !== currentPlayer.id &&
+                !isTeammate(state, currentPlayer.id, oId) &&
                 !state.mortgaged[tid] &&
                 (state.houses[tid] ?? 0) >= 1,
             )
@@ -418,10 +446,18 @@ export function decideBotAction(
         )
       const canUpgradeAny = Object.entries(state.owners).some(
         ([tidStr, oId]) =>
-          oId === currentPlayer.id && canFreeUpgradeTile(state, currentPlayer.id, Number(tidStr), true),
+          (oId === currentPlayer.id || isTeammate(state, currentPlayer.id, oId)) &&
+          canFreeUpgradeTile(state, currentPlayer.id, Number(tidStr), true),
       )
       const activeOppIds = new Set(
-        state.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id).map((p) => p.id),
+        state.players
+          .filter(
+            (p) =>
+              !p.bankrupt &&
+              p.id !== currentPlayer.id &&
+              !isTeammate(state, currentPlayer.id, p.id),
+          )
+          .map((p) => p.id),
       )
       const oppHasGroup = Object.entries(state.owners).some(
         ([tidStr, oId]) => activeOppIds.has(oId) && Boolean(getTileById(Number(tidStr)).group),
@@ -462,9 +498,10 @@ export function decideBotAction(
 
     const completesGroup =
       tile.group !== undefined &&
-      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
-        (t) => state.owners[t.id] === currentPlayer.id,
-      )
+      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+        const oId = state.owners[t.id]
+        return Boolean(oId && (oId === currentPlayer.id || isTeammate(state, currentPlayer.id, oId)))
+      })
 
     const keepsHealthyReserve = currentPlayer.cash - price >= SAFETY_CASH_RESERVE
     const earlyGameExpansion = ownedCount < 3 && currentPlayer.cash >= price
@@ -486,9 +523,12 @@ export function decideBotAction(
       if (isOwnableTile(tile) && !state.owners[tile.id] && currentPlayer.cash >= (tile.price ?? 0)) {
         const completesGroup =
           tile.group !== undefined &&
-          BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every(
-            (t) => state.owners[t.id] === currentPlayer.id,
-          )
+          BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+            const oId = state.owners[t.id]
+            return Boolean(
+              oId && (oId === currentPlayer.id || isTeammate(state, currentPlayer.id, oId)),
+            )
+          })
         const val = estimateTileStrategicValue(state, tile.id, currentPlayer.id) + (completesGroup ? 400 : 0)
         if (val > bestScore) {
           bestScore = val
@@ -577,7 +617,14 @@ export function decideBotAction(
       for (const [tidStr, ownerId] of Object.entries(state.owners)) {
         const tid = Number(tidStr)
         const owner = state.players.find((p) => p.id === ownerId)
-        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        if (
+          !owner ||
+          owner.bankrupt ||
+          owner.id === currentPlayer.id ||
+          isTeammate(state, currentPlayer.id, owner.id)
+        ) {
+          continue
+        }
         if ((state.houses[tid] ?? 0) >= 5 || isTileProtectedByInvestor(state, tid)) continue
         const score =
           estimateTileStrategicValue(state, tid, currentPlayer.id) +
@@ -615,7 +662,12 @@ export function decideBotAction(
           const tid = Number(tidStr)
           const opp = state.players.find((p) => p.id === owner)
           return (
-            Boolean(opp && !opp.bankrupt && opp.id !== currentPlayer.id) &&
+            Boolean(
+              opp &&
+                !opp.bankrupt &&
+                opp.id !== currentPlayer.id &&
+                !isTeammate(state, currentPlayer.id, opp.id),
+            ) &&
             (state.houses[tid] ?? 0) < 5 &&
             !isTileProtectedByInvestor(state, tid)
           )
@@ -674,7 +726,11 @@ export function decideBotAction(
 
     if (kind === 'swap_position') {
       const candidates = state.players.filter(
-        (p) => !p.bankrupt && p.id !== currentPlayer.id && !p.inJail,
+        (p) =>
+          !p.bankrupt &&
+          p.id !== currentPlayer.id &&
+          !isTeammate(state, currentPlayer.id, p.id) &&
+          !p.inJail,
       )
       if (candidates.length > 0) {
         const richest = [...candidates].sort((a, b) => b.cash - a.cash)[0]
@@ -693,7 +749,13 @@ export function decideBotAction(
       for (const [tidStr, ownerId] of Object.entries(state.owners)) {
         const tid = Number(tidStr)
         const owner = state.players.find((p) => p.id === ownerId)
-        if (!owner || owner.bankrupt || owner.id === currentPlayer.id || state.mortgaged[tid]) {
+        if (
+          !owner ||
+          owner.bankrupt ||
+          owner.id === currentPlayer.id ||
+          isTeammate(state, currentPlayer.id, owner.id) ||
+          state.mortgaged[tid]
+        ) {
           continue
         }
         const t = getTileById(tid)
@@ -725,7 +787,14 @@ export function decideBotAction(
         const lvl = state.houses[tid] ?? 0
         if (lvl <= 0) continue
         const owner = state.players.find((p) => p.id === ownerId)
-        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        if (
+          !owner ||
+          owner.bankrupt ||
+          owner.id === currentPlayer.id ||
+          isTeammate(state, currentPlayer.id, owner.id)
+        ) {
+          continue
+        }
         const tile = getTileById(tid)
         const shieldPenalty = (owner.takeoverShieldCards ?? 0) > 0 ? -400 : 0
         const score = lvl * 120 + (tile.baseRent ?? 20) * 5 + shieldPenalty
@@ -750,7 +819,14 @@ export function decideBotAction(
         if (!tile.group) continue
         const ownerId = state.owners[tile.id]
         const owner = state.players.find((p) => p.id === ownerId)
-        if (!owner || owner.bankrupt || owner.id === currentPlayer.id) continue
+        if (
+          !owner ||
+          owner.bankrupt ||
+          owner.id === currentPlayer.id ||
+          isTeammate(state, currentPlayer.id, owner.id)
+        ) {
+          continue
+        }
         const lvl = state.houses[tile.id] ?? 0
         const val = (tile.baseRent ?? 15) * (1 + lvl * 4)
         groupScores.set(tile.group, (groupScores.get(tile.group) ?? 0) + val)
@@ -775,7 +851,11 @@ export function decideBotAction(
 
     if (kind === 'deport_opponent') {
       const candidates = state.players.filter(
-        (p) => !p.bankrupt && p.id !== currentPlayer.id && !p.inJail,
+        (p) =>
+          !p.bankrupt &&
+          p.id !== currentPlayer.id &&
+          !isTeammate(state, currentPlayer.id, p.id) &&
+          !p.inJail,
       )
       if (candidates.length > 0) {
         const richest = [...candidates].sort((a, b) => b.cash - a.cash)[0]
@@ -863,9 +943,11 @@ export function decideBotAction(
     }
 
     if (kind === 'pickpocket') {
-      const targets = getPickpocketTargets(state.players, currentPlayer.id).sort(
-        (a, b) => b.player.cash - a.player.cash,
-      )
+      const targets = getPickpocketTargets(
+        state.players,
+        currentPlayer.id,
+        Boolean(state.config.teamMode),
+      ).sort((a, b) => b.player.cash - a.player.cash)
       if (targets.length > 0) {
         return {
           type: 'RESOLVE_CARD_TARGET',
@@ -897,7 +979,9 @@ export function decideBotAction(
         (t) => t.id !== JAIL_TILE_ID && t.id !== 30 && !ownTrapTileIds.has(t.id),
       )
       if (validTiles.length > 0) {
-        const opponents = state.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id)
+        const opponents = state.players.filter(
+          (p) => !p.bankrupt && p.id !== currentPlayer.id && !isTeammate(state, currentPlayer.id, p.id),
+        )
         const activeOnBoard = opponents.filter((p) => !p.inJail)
         const sortedOpps = [...(activeOnBoard.length > 0 ? activeOnBoard : opponents)].sort(
           (a, b) => b.cash - a.cash,
@@ -989,9 +1073,14 @@ export function decideBotAction(
       }
     }
 
-    // 5b. Build houses/hotels evenly on complete color groups while keeping reserve
+    // 5b. Build houses/hotels evenly on complete team/own color groups while keeping reserve
     for (const tile of BOARD_TILES) {
-      if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
+      const tileOwnerId = state.owners[tile.id]
+      if (
+        tileOwnerId &&
+        (tileOwnerId === currentPlayer.id || isTeammate(state, currentPlayer.id, tileOwnerId)) &&
+        tile.type === 'property'
+      ) {
         const useDiscount =
           (currentPlayer.buildDiscountCards ?? 0) > 0 && (tile.houseCost ?? 100) >= 100
         const check = canBuildHouse(state, currentPlayer.id, tile.id, useDiscount)
@@ -1012,7 +1101,7 @@ export function decideBotAction(
       for (const tile of BOARD_TILES) {
         if (state.owners[tile.id] === currentPlayer.id) {
           const isComplete = tile.group
-            ? ownsFullColorGroup(state.owners, currentPlayer.id, tile.group)
+            ? teamOwnsFullColorGroup(state, currentPlayer.id, tile.group)
             : false
           if (!isComplete) {
             const check = canMortgageProperty(state, currentPlayer.id, tile.id)

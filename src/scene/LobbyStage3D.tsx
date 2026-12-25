@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { Check, Crown, Bot, Clock, UserPlus, WifiOff } from 'lucide-react'
-import type { DiceSkinId, TokenShape } from '../engine'
+import { TEAM_LABELS, type DiceSkinId, type TeamId, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { DiceCubeVisual3D, DiceSkinAuraFX } from './Dice3D'
 import { TokenModel, type TokenMotionState } from './Token3D'
@@ -13,6 +13,7 @@ export interface LobbyStageSeat {
   seatIndex: number
   name: string
   color: string
+  teamId?: TeamId | null
   token: TokenShape
   diceSkin?: DiceSkinId
   filled: boolean
@@ -496,6 +497,11 @@ function LobbyPedestal({
             }`}
             style={{ backgroundColor: nameplateBg }}
           >
+            {seat.teamId && (
+              <span className="rounded-full bg-slate-950/55 px-1.5 py-0.2 text-[9px] font-black text-amber-200 uppercase">
+                {TEAM_LABELS[seat.teamId]}
+              </span>
+            )}
             {seat.isMe && (
               <span className="hidden rounded-full bg-slate-950/35 px-1.5 py-0.2 text-[9px] font-black uppercase sm:inline">
                 KAMU

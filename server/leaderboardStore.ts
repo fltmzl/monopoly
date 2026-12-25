@@ -87,9 +87,15 @@ export interface RecordMatchInput {
   roomCode: string
   humanUsernames: string[]
   winnerUsername: string | null
+  winnerUsernames?: string[]
   playerCount: number
   turnNumber: number
   allowSoloDevTest?: boolean
+}
+
+export interface RecordMatchWinnerOutcome {
+  username: string
+  eligibleForGacha: boolean
 }
 
 export interface RecordMatchOutcome {
@@ -97,6 +103,7 @@ export interface RecordMatchOutcome {
   eligibleForGacha: boolean
   humanCount: number
   winnerUsername: string | null
+  winnerEntries?: RecordMatchWinnerOutcome[]
 }
 
 export function createLeaderboardStore(customDbPath?: string) {
@@ -152,6 +159,14 @@ export function createLeaderboardStore(customDbPath?: string) {
       victory_gacha_opened INTEGER NOT NULL DEFAULT 0,
       victory_gacha_dice_id TEXT,
       finished_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS match_team_winners (
+      match_id TEXT NOT NULL,
+      username_lower TEXT NOT NULL,
+      gacha_opened INTEGER NOT NULL DEFAULT 0,
+      gacha_dice_id TEXT,
+      PRIMARY KEY (match_id, username_lower)
     );
 
     CREATE INDEX IF NOT EXISTS idx_profiles_wins
@@ -358,20 +373,35 @@ export function createLeaderboardStore(customDbPath?: string) {
         throw new AccountStoreError('Profil akun tidak ditemukan.', 404)
       }
 
+      let isTeamWinnerEntry = false
       if (matchId) {
-        const matchRow = db
-          .prepare('SELECT winner_username_lower, victory_gacha_opened FROM match_history WHERE match_id = ?')
-          .get(matchId) as
-          | { winner_username_lower: string | null; victory_gacha_opened: number }
-          | undefined
-        if (!matchRow) {
-          throw new AccountStoreError('Riwayat kemenangan match ini tidak ditemukan.', 404)
-        }
-        if (matchRow.winner_username_lower !== usernameLower) {
-          throw new AccountStoreError('Hanya pemenang match yang berhak membuka gacha ini.', 403)
-        }
-        if (matchRow.victory_gacha_opened) {
-          throw new AccountStoreError('Gacha untuk kemenangan match ini sudah dibuka.', 409)
+        const teamRow = db
+          .prepare(
+            'SELECT gacha_opened FROM match_team_winners WHERE match_id = ? AND username_lower = ?',
+          )
+          .get(matchId, usernameLower) as { gacha_opened: number } | undefined
+        if (teamRow) {
+          isTeamWinnerEntry = true
+          if (teamRow.gacha_opened) {
+            throw new AccountStoreError('Gacha untuk kemenangan match ini sudah dibuka.', 409)
+          }
+        } else {
+          const matchRow = db
+            .prepare(
+              'SELECT winner_username_lower, victory_gacha_opened FROM match_history WHERE match_id = ?',
+            )
+            .get(matchId) as
+            | { winner_username_lower: string | null; victory_gacha_opened: number }
+            | undefined
+          if (!matchRow) {
+            throw new AccountStoreError('Riwayat kemenangan match ini tidak ditemukan.', 404)
+          }
+          if (matchRow.winner_username_lower !== usernameLower) {
+            throw new AccountStoreError('Hanya pemenang match yang berhak membuka gacha ini.', 403)
+          }
+          if (matchRow.victory_gacha_opened) {
+            throw new AccountStoreError('Gacha untuk kemenangan match ini sudah dibuka.', 409)
+          }
         }
       }
 
@@ -388,9 +418,15 @@ export function createLeaderboardStore(customDbPath?: string) {
       const now = Date.now()
       if (availablePool.length === 0) {
         if (matchId) {
-          db.prepare(
-            'UPDATE match_history SET victory_gacha_opened = 1 WHERE match_id = ?',
-          ).run(matchId)
+          if (isTeamWinnerEntry) {
+            db.prepare(
+              'UPDATE match_team_winners SET gacha_opened = 1 WHERE match_id = ? AND username_lower = ?',
+            ).run(matchId, usernameLower)
+          } else {
+            db.prepare(
+              'UPDATE match_history SET victory_gacha_opened = 1 WHERE match_id = ?',
+            ).run(matchId)
+          }
         }
         return {
           alreadyComplete: true,
@@ -412,11 +448,19 @@ export function createLeaderboardStore(customDbPath?: string) {
       ).run(now, usernameLower)
 
       if (matchId) {
-        db.prepare(
-          `UPDATE match_history
-           SET victory_gacha_opened = 1, victory_gacha_dice_id = ?
-           WHERE match_id = ?`,
-        ).run(picked.id, matchId)
+        if (isTeamWinnerEntry) {
+          db.prepare(
+            `UPDATE match_team_winners
+             SET gacha_opened = 1, gacha_dice_id = ?
+             WHERE match_id = ? AND username_lower = ?`,
+          ).run(picked.id, matchId, usernameLower)
+        } else {
+          db.prepare(
+            `UPDATE match_history
+             SET victory_gacha_opened = 1, victory_gacha_dice_id = ?
+             WHERE match_id = ?`,
+          ).run(picked.id, matchId)
+        }
       }
 
       return {
@@ -467,13 +511,24 @@ export function createLeaderboardStore(customDbPath?: string) {
         }
       }
 
-      const winnerRow = input.winnerUsername
-        ? findRowByLower(input.winnerUsername.trim().toLowerCase())
-        : null
-      const winnerLower = winnerRow && seen.has(winnerRow.username_lower)
-        ? winnerRow.username_lower
-        : null
-      const winnerCanonicalName = winnerLower && winnerRow ? winnerRow.username : null
+      const rawWinnerNames =
+        input.winnerUsernames && input.winnerUsernames.length > 0
+          ? input.winnerUsernames
+          : input.winnerUsername
+            ? [input.winnerUsername]
+            : []
+      const uniqueWinners: { lower: string; canonical: string }[] = []
+      const seenWinnerLowers = new Set<string>()
+      for (const rawW of rawWinnerNames) {
+        const wRow = findRowByLower(rawW.trim().toLowerCase())
+        if (!wRow || !seen.has(wRow.username_lower) || seenWinnerLowers.has(wRow.username_lower)) {
+          continue
+        }
+        seenWinnerLowers.add(wRow.username_lower)
+        uniqueWinners.push({ lower: wRow.username_lower, canonical: wRow.username })
+      }
+      const primaryWinnerLower = uniqueWinners[0]?.lower ?? null
+      const winnerCanonicalName = uniqueWinners[0]?.canonical ?? null
 
       const now = Date.now()
       const insertMatch = db
@@ -486,7 +541,7 @@ export function createLeaderboardStore(customDbPath?: string) {
         .run(
           input.matchId,
           input.roomCode,
-          winnerLower,
+          primaryWinnerLower,
           winnerCanonicalName,
           uniqueHumanLowers.length,
           Math.max(2, Math.trunc(input.playerCount)),
@@ -510,22 +565,36 @@ export function createLeaderboardStore(customDbPath?: string) {
         updateParticipant.run(now, lower)
       }
 
-      let eligibleForGacha = false
-      if (winnerLower && winnerRow) {
-        db.prepare(
-          `UPDATE player_profiles
-           SET total_wins = total_wins + 1, last_win_at = ?, updated_at = ?
-           WHERE username_lower = ?`,
-        ).run(now, now, winnerLower)
-        const unlockedCount = getUnlockedDice(winnerLower).length
-        eligibleForGacha = unlockedCount < DICE_SKINS.length
+      const winnerEntries: RecordMatchWinnerOutcome[] = []
+      const updateWinner = db.prepare(
+        `UPDATE player_profiles
+         SET total_wins = total_wins + 1, last_win_at = ?, updated_at = ?
+         WHERE username_lower = ?`,
+      )
+      const insertTeamWinner = db.prepare(
+        `INSERT OR IGNORE INTO match_team_winners (match_id, username_lower, gacha_opened, gacha_dice_id)
+         VALUES (?, ?, 0, NULL)`,
+      )
+      for (const w of uniqueWinners) {
+        updateWinner.run(now, now, w.lower)
+        if (uniqueWinners.length > 1) {
+          insertTeamWinner.run(input.matchId, w.lower)
+        }
+        const unlockedCount = getUnlockedDice(w.lower).length
+        winnerEntries.push({
+          username: w.canonical,
+          eligibleForGacha: unlockedCount < DICE_SKINS.length,
+        })
       }
+
+      const eligibleForGacha = winnerEntries.some((e) => e.eligibleForGacha)
 
       return {
         recorded: true,
         eligibleForGacha,
         humanCount: uniqueHumanLowers.length,
         winnerUsername: winnerCanonicalName,
+        winnerEntries,
       }
     })
   }

@@ -72,7 +72,7 @@ export function DiceCollectionModal() {
 
     if (!res) return
     if (res.alreadyComplete || !res.unlockedDiceId) {
-      setGachaMessage('Semua 10 Dadu Gacha sudah lengkap di koleksimu!')
+      setGachaMessage(`Semua ${GACHA_DICE_SKINS.length} Dadu Gacha sudah lengkap di koleksimu!`)
       return
     }
     const wonMeta = getDiceSkinMeta(res.unlockedDiceId)
@@ -98,7 +98,7 @@ export function DiceCollectionModal() {
               </h2>
             </div>
             <p className="mt-0.5 text-xs font-semibold text-slate-300">
-              1 Dadu Bawaan + 10 Dadu Eksklusif Gacha • Setiap menang Multiplayer (min. 2 manusia)
+              1 Dadu Bawaan + {GACHA_DICE_SKINS.length} Dadu Eksklusif Gacha • Setiap menang Multiplayer (min. 2 manusia)
               langsung dapat 1× buka Gacha!
             </p>
           </div>
@@ -176,7 +176,7 @@ export function DiceCollectionModal() {
                 {rolling
                   ? 'MENGUNDI DADU...'
                   : allCollected
-                    ? 'KOLEKSI LENGKAP (11/11)'
+                    ? `KOLEKSI LENGKAP (${DICE_SKINS.length}/${DICE_SKINS.length})`
                     : tickets > 0
                       ? `BUKA GACHA DADU (${tickets} Tiket)`
                       : 'MENANG MULTIPLAYER UNTUK GACHA'}
@@ -185,18 +185,18 @@ export function DiceCollectionModal() {
               {accountProfile && (
                 <span className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-slate-900 px-2.5 py-1 text-[11px] font-extrabold text-amber-300">
                   <Trophy className="h-3 w-3" />
-                  {accountProfile.totalWins} Win • {unlockedSet.size}/11 Terbuka
+                  {accountProfile.totalWins} Win • {unlockedSet.size}/{DICE_SKINS.length} Terbuka
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* All 11 Dice Grid (1 Starter + 10 Gacha) */}
+        {/* All Dice Grid (1 Starter + Gacha) */}
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between text-xs font-extrabold tracking-wide text-slate-300 uppercase">
-            <span>Daftar 11 Dadu (1 Bawaan + 10 Gacha)</span>
-            <span className="text-amber-300">{unlockedSet.size} / 11 Dimiliki</span>
+            <span>Daftar {DICE_SKINS.length} Dadu (1 Bawaan + {GACHA_DICE_SKINS.length} Gacha)</span>
+            <span className="text-amber-300">{unlockedSet.size} / {DICE_SKINS.length} Dimiliki</span>
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

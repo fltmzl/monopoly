@@ -254,9 +254,28 @@ export function DebtModal() {
         {confirmBankrupt ? (
           <div className="rounded-2xl border-2 border-rose-500/70 bg-rose-950/50 p-3.5">
             <p className="mb-3 text-xs leading-relaxed font-bold text-rose-100">
-              Yakin menyatakan bangkrut? Semua sisa uang dan propertimu akan diserahkan kepada{' '}
-              <strong>{creditor ? creditor.name : 'Bank'}</strong> dan kamu keluar dari
-              permainan.
+              Yakin menyatakan bangkrut?{' '}
+              {creditor ? (
+                <>
+                  Semua sisa uang dan propertimu akan diserahkan kepada{' '}
+                  <strong>{creditor.name}</strong> dan kamu keluar dari permainan.
+                </>
+              ) : game.config.teamMode &&
+                debtor.teamId &&
+                game.players.some(
+                  (p) => !p.bankrupt && p.id !== debtor.id && p.teamId === debtor.teamId,
+                ) ? (
+                <>
+                  Properti &amp; kartu simpananmu akan{' '}
+                  <strong className="text-emerald-300">diwariskan ke rekan setim</strong> yang masih
+                  aktif agar timmu tetap berjuang!
+                </>
+              ) : (
+                <>
+                  Semua sisa uang dan propertimu akan diserahkan kepada <strong>Bank</strong> dan
+                  kamu keluar dari permainan.
+                </>
+              )}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <GameButton

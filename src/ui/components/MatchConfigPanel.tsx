@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Dices, RotateCcw, Shuffle, SlidersHorizontal, Sparkles } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  Dices,
+  RotateCcw,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
+  Swords,
+  User,
+} from 'lucide-react'
 import {
   DEFAULT_GAME_CONFIG,
   RENT_PHASE_PACE_LABELS,
@@ -123,6 +133,7 @@ export function MatchConfigPanel({
   const [expanded, setExpanded] = useState(false)
 
   const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
+  const isTeamMode = Boolean(config.teamMode)
   const isSkillsOn = Boolean(config.skillsEnabled)
   const isRandomSkills = isSkillsOn && config.skillDraftMode === 'random'
   const rentPhasePace: RentPhasePace = config.rentPhasePace ?? 'medium'
@@ -130,6 +141,48 @@ export function MatchConfigPanel({
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
+      {/* Always-visible 1-click Match Mode (Solo vs Team) */}
+      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="font-display text-[11px] font-extrabold tracking-wide text-sky-200 uppercase">
+            Format Pertandingan
+          </span>
+          {readOnly && (
+            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+              Diatur Host
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange({ teamMode: false })}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              !isTeamMode
+                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <User className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span>Solo (FFA)</span>
+          </button>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange({ teamMode: true })}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              isTeamMode
+                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <Swords className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            <span>Mode Team (2–4 Tim)</span>
+          </button>
+        </div>
+      </div>
+
       {/* Always-visible 1-click Skill Mode Selector */}
       <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
         <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -209,6 +262,7 @@ export function MatchConfigPanel({
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
             {config.investorCardsEnabled !== false ? ' • Investor Kompleks' : ''}
             {` • Fase ${paceMeta.name}`}
+            {isTeamMode ? ' • Mode Team' : ' • Solo FFA'}
             {isSkillsOn ? (isRandomSkills ? ' • Skill Acak' : ' • Pilih Skill') : ' • Tanpa Skill'}
             {!config.auctionEnabled ? ' • Tanpa Lelang' : ''}
           </div>

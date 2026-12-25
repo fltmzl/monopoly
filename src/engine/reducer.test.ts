@@ -3295,4 +3295,138 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(validAccepted.state.complexInvestors?.pink?.investorId).toBe('p1')
     expect(validAccepted.state.complexInvestors?.pink?.sharePercent).toBe(25)
   })
+
+  it('supports Mode Team (flexible teams, $0 teammate rent, direct teammate build, Team Monopoly, immunity, asset inheritance & team win)', () => {
+    // 2v2v1 (3 teams, uneven formation, shared team colors preserved)
+    const teamPlayers = [
+      { id: 'p1', name: 'Red 1', isBot: false, color: '#ef4444', teamId: 'team_1' as const, token: 'crown' as const },
+      { id: 'p2', name: 'Red 2', isBot: false, color: '#ef4444', teamId: 'team_1' as const, token: 'rocket' as const },
+      { id: 'p3', name: 'Blue 1', isBot: false, color: '#38bdf8', teamId: 'team_2' as const, token: 'car' as const },
+      { id: 'p4', name: 'Blue 2', isBot: false, color: '#38bdf8', teamId: 'team_2' as const, token: 'hat' as const },
+      { id: 'p5', name: 'Green Solo', isBot: false, color: '#22c55e', teamId: 'team_3' as const, token: 'ship' as const },
+    ]
+    const init = createInitialGameState(teamPlayers, {
+      shuffleDecks: false,
+      config: { rollForOrder: false, firstRoundSafe: false, teamMode: true, skillsEnabled: false },
+    })
+    expect(init.config.teamMode).toBe(true)
+    expect(init.players[0].color).toBe('#ef4444')
+    expect(init.players[1].color).toBe('#ef4444')
+    expect(init.players[4].teamId).toBe('team_3')
+
+    // Split brown complex between Team 1 members (p1 owns 1, p2 owns 3) -> Team Monopoly!
+    const splitBrown: GameState = {
+      ...init,
+      owners: { 1: 'p1', 3: 'p2' },
+      players: init.players.map((p) => ({ ...p, position: 38, cash: 1000, laps: 2 })),
+    }
+
+    // 1) p1 can directly build on teammate p2's tile 3 without landing there first!
+    const helpBuild = gameReducer(splitBrown, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 3 })
+    expect(helpBuild.state.houses[3]).toBe(1)
+    expect(helpBuild.state.owners[3]).toBe('p2')
+    expect(helpBuild.state.players[0].cash).toBeLessThan(1000)
+
+    // 2) p2 lands on p1's tile 1 (38 + 3 = 1) -> $0 teammate rent & no investment offer!
+    const p2TurnState: GameState = { ...helpBuild.state, currentPlayerIndex: 1, phase: 'awaiting_roll' }
+    const p2LandsOnP1 = gameReducer(p2TurnState, { type: 'ROLL_DICE', playerId: 'p2', forcedDice: [1, 2] })
+    expect(p2LandsOnP1.state.pendingRent).toBeNull()
+    expect(p2LandsOnP1.state.pendingInvestmentOffer ?? null).toBeNull()
+    expect(p2LandsOnP1.state.players[1].cash).toBe(1200) // +200 from passing START, $0 rent paid
+
+    // 3) Enemy p3 lands on p1's unbuilt tile 1 (38 + 3 = 1) -> Team Monopoly doubles empty land rent!
+    const tile1BaseRent = getTileById(1).baseRent ?? 2
+    const p3TurnState: GameState = {
+      ...helpBuild.state,
+      currentPlayerIndex: 2,
+      phase: 'awaiting_roll',
+    }
+    const p3LandsOnP1 = gameReducer(p3TurnState, {
+      type: 'ROLL_DICE',
+      playerId: 'p3',
+      forcedDice: [1, 2],
+    })
+    const rentEv = p3LandsOnP1.events.find(
+      (e): e is Extract<(typeof p3LandsOnP1.events)[number], { type: 'RENT_PAID' }> =>
+        e.type === 'RENT_PAID',
+    )
+    expect(rentEv?.amount).toBe(tile1BaseRent * 2)
+
+    // 4) Pickpocket & Net Snare & Forced Takeover ignore teammates
+    expect(getPickpocketTargets(splitBrown.players, 'p1', true).some((t) => t.player.id === 'p2')).toBe(false)
+    const netTrapState: GameState = {
+      ...splitBrown,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_roll',
+      players: splitBrown.players.map((p) => (p.id === 'p2' ? { ...p, position: 0 } : p)),
+      hiddenTraps: [{ id: 't-net', tileId: 5, ownerId: 'p1', kind: 'net_snare' }],
+    }
+    const p2WalksNearTeammateNet = gameReducer(netTrapState, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3],
+    })
+    expect(p2WalksNearTeammateNet.state.players[1].position).toBe(4)
+    expect(p2WalksNearTeammateNet.events.some((e) => e.type === 'TRAP_TRIGGERED')).toBe(false)
+
+    const takeoverTeamAttempt = gameReducer(
+      {
+        ...splitBrown,
+        currentPlayerIndex: 0,
+        phase: 'awaiting_card_target',
+        pendingCardAction: {
+          kind: 'forced_takeover',
+          playerId: 'p1',
+          cardTitle: 'Takeover',
+          nextPhaseAfter: 'awaiting_end_turn',
+        },
+      },
+      { type: 'RESOLVE_CARD_TARGET', playerId: 'p1', targetTileId: 3 },
+    )
+    expect(takeoverTeamAttempt.state.owners[3]).toBe('p2')
+
+    // 5) Bankrupt to Bank (no creditor) while teammate survives -> teammate inherits properties intact!
+    const bankDebtState: GameState = {
+      ...helpBuild.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_debt_settlement',
+      pendingDebt: {
+        playerId: 'p1',
+        amount: 5000,
+        creditorId: null,
+        reasonLabel: 'Pajak Besar',
+        tileId: null,
+        taxTileId: 38,
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    }
+    const p1Bankrupt = gameReducer(bankDebtState, { type: 'DECLARE_BANKRUPT', playerId: 'p1' })
+    expect(p1Bankrupt.state.players[0].bankrupt).toBe(true)
+    expect(p1Bankrupt.state.owners[1]).toBe('p2')
+    expect(p1Bankrupt.state.houses[3]).toBe(1)
+    expect(p1Bankrupt.state.phase).not.toBe('game_over')
+
+    // 6) Eliminate Team 2 & Team 3 -> Team 1 wins!
+    const almostWon: GameState = {
+      ...p1Bankrupt.state,
+      players: p1Bankrupt.state.players.map((p) =>
+        p.teamId === 'team_2' || p.id === 'p5' ? (p.id === 'p5' ? p : { ...p, bankrupt: true }) : p,
+      ),
+      currentPlayerIndex: 4,
+      phase: 'awaiting_debt_settlement',
+      pendingDebt: {
+        playerId: 'p5',
+        amount: 5000,
+        creditorId: 'p2',
+        reasonLabel: 'Sewa',
+        tileId: 3,
+        taxTileId: null,
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    }
+    const teamWin = gameReducer(almostWon, { type: 'DECLARE_BANKRUPT', playerId: 'p5' })
+    expect(teamWin.state.phase).toBe('game_over')
+    expect(teamWin.state.winnerTeamId).toBe('team_1')
+    expect(teamWin.events.some((e) => e.type === 'GAME_WON' && e.winnerTeamId === 'team_1')).toBe(true)
+  })
 })

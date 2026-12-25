@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Swords,
   Trash2,
   Trophy,
   Upload,
@@ -36,14 +37,20 @@ import {
 import {
   DEFAULT_DICE_SKIN,
   DEFAULT_GAME_CONFIG,
+  DEFAULT_TEAM_COLORS,
+  DICE_SKINS,
   GACHA_DICE_SKINS,
   RENT_PHASE_PACE_LABELS,
+  TEAM_IDS,
+  TEAM_LABELS,
   getDiceSkinMeta,
   normalizeGameConfig,
+  normalizeTeamId,
   pickUnusedColor,
   type DiceSkinId,
   type GameConfig,
   type PlayerSetupConfig,
+  type TeamId,
 } from '../engine'
 import {
   clearHandedOffRoomInfo,
@@ -139,6 +146,7 @@ export function LobbyModal() {
   const onlineSeats = useGameStore((s) => s.onlineSeats)
   const onlineMaxPlayers = useGameStore((s) => s.onlineMaxPlayers)
   const onlineGameConfig = useGameStore((s) => s.onlineGameConfig)
+  const onlineTeamColors = useGameStore((s) => s.onlineTeamColors)
   const onlineIsResumedRoom = useGameStore((s) => s.onlineIsResumedRoom)
   const onlineSavedSeatBindings = useGameStore((s) => s.onlineSavedSeatBindings)
   const onlinePendingClaimants = useGameStore((s) => s.onlinePendingClaimants)
@@ -152,6 +160,8 @@ export function LobbyModal() {
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const updateOnlineProfile = useGameStore((s) => s.updateOnlineProfile)
   const toggleOnlineBotSeat = useGameStore((s) => s.toggleOnlineBotSeat)
+  const setOnlineSeatTeam = useGameStore((s) => s.setOnlineSeatTeam)
+  const setOnlineTeamColor = useGameStore((s) => s.setOnlineTeamColor)
   const setOnlineMaxPlayers = useGameStore((s) => s.setOnlineMaxPlayers)
   const setOnlineGameConfig = useGameStore((s) => s.setOnlineGameConfig)
   const startOnlineGame = useGameStore((s) => s.startOnlineGame)
@@ -183,7 +193,12 @@ export function LobbyModal() {
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true)
   const [showAuthPopover, setShowAuthPopover] = useState(false)
   const [playerCount, setPlayerCount] = useState<number>(4)
-  const [setups, setSetups] = useState<PlayerSetupConfig[]>(DEFAULT_PLAYER_PRESETS)
+  const [setups, setSetups] = useState<PlayerSetupConfig[]>(() =>
+    DEFAULT_PLAYER_PRESETS.map((s, idx) => ({ ...s, teamId: TEAM_IDS[idx % 2] })),
+  )
+  const [localTeamColors, setLocalTeamColors] = useState<Record<TeamId, string>>({
+    ...DEFAULT_TEAM_COLORS,
+  })
   const [selectedSeatIdx, setSelectedSeatIdx] = useState<number>(0)
   const [openColorPicker, setOpenColorPicker] = useState<string | null>(null)
   const [localConfig, setLocalConfig] = useState<GameConfig>({ ...DEFAULT_GAME_CONFIG })
@@ -204,7 +219,24 @@ export function LobbyModal() {
   const savedReconnect = reconnectDismissed ? null : getSavedReconnectInfo()
   const handedOffReturn = handedOffDismissed ? null : getHandedOffRoomInfo()
 
-  const activeSetups = setups.slice(0, playerCount)
+  const activeSetups = useMemo(() => {
+    const sliced = setups.slice(0, playerCount)
+    if (!localConfig.teamMode) return sliced
+    return sliced.map((s, idx) => {
+      const tid = normalizeTeamId(s.teamId, idx)
+      return {
+        ...s,
+        teamId: tid,
+        color: localTeamColors[tid] ?? s.color,
+      }
+    })
+  }, [setups, playerCount, localConfig.teamMode, localTeamColors])
+
+  const localTeamValid = useMemo(() => {
+    if (!localConfig.teamMode) return true
+    return new Set(activeSetups.map((s, idx) => normalizeTeamId(s.teamId, idx))).size >= 2
+  }, [localConfig.teamMode, activeSetups])
+
   const updateSeat = (index: number, patch: Partial<PlayerSetupConfig>) => {
     setSetups((prev) => prev.map((seat, idx) => (idx === index ? { ...seat, ...patch } : seat)))
   }
@@ -229,6 +261,16 @@ export function LobbyModal() {
   const isHost = Boolean(onlineSessionId && onlineHostSessionId === onlineSessionId)
   const visibleSeats = onlineSeats.slice(0, onlineMaxPlayers)
   const filledSeatCount = visibleSeats.filter((s) => s.filled).length
+  const onlineTeamValid = useMemo(() => {
+    if (!onlineGameConfig.teamMode) return true
+    return (
+      new Set(
+        visibleSeats
+          .filter((s) => s.filled)
+          .map((s) => normalizeTeamId(s.teamId, s.seatIndex)),
+      ).size >= 2
+    )
+  }, [onlineGameConfig.teamMode, visibleSeats])
 
   useEffect(() => {
     if (onlineConnecting || onlineError) {
@@ -277,11 +319,17 @@ export function LobbyModal() {
         const isMe = seat.playerId === localPlayerId
         const isSeatHost = Boolean(seat.sessionId && seat.sessionId === onlineHostSessionId)
         const savedInfo = onlineSavedSeatBindings.find((b) => b.playerId === seat.playerId)
+        const seatTeamId = onlineGameConfig.teamMode
+          ? normalizeTeamId(seat.teamId, seat.seatIndex)
+          : null
+        const resolvedColor =
+          seatTeamId && onlineTeamColors[seatTeamId] ? onlineTeamColors[seatTeamId] : seat.color
         return {
           key: seat.playerId,
           seatIndex: seat.seatIndex,
           name: seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1}`,
-          color: seat.color,
+          color: resolvedColor,
+          teamId: seatTeamId,
           token: seat.token,
           diceSkin: isMe ? activeOnlineDiceSkin : seat.diceSkin,
           filled: seat.filled,
@@ -320,6 +368,7 @@ export function LobbyModal() {
       seatIndex: idx,
       name: seat.name.trim() || `Pemain ${idx + 1}`,
       color: seat.color,
+      teamId: localConfig.teamMode ? normalizeTeamId(seat.teamId, idx) : null,
       token: seat.token,
       diceSkin: idx === 0 ? activeOnlineDiceSkin : DEFAULT_DICE_SKIN,
       filled: true,
@@ -337,12 +386,15 @@ export function LobbyModal() {
     onlineSavedSeatBindings,
     showSavedSeatMode,
     activeOnlineDiceSkin,
+    onlineGameConfig.teamMode,
+    onlineTeamColors,
     tab,
     activeOnlineName,
     onlineColor,
     onlineToken,
     accountProfile,
     activeSetups,
+    localConfig.teamMode,
   ])
 
   const clampedSeatIdx = Math.min(selectedSeatIdx, Math.max(0, stageSeats.length - 1))
@@ -417,10 +469,20 @@ export function LobbyModal() {
 
   const handleUpdateWardrobeColor = (hex: string) => {
     if (tab === 'local' && !inWaitingRoom) {
-      updateSeat(clampedSeatIdx, { color: hex })
+      if (localConfig.teamMode) {
+        const tid = normalizeTeamId(selectedLocalSeat?.teamId, clampedSeatIdx)
+        setLocalTeamColors((prev) => ({ ...prev, [tid]: hex }))
+      } else {
+        updateSeat(clampedSeatIdx, { color: hex })
+      }
     } else if (inWaitingRoom && selectedOnlineSeat?.playerId === localPlayerId && !showSavedSeatMode) {
-      setOnlineColor(hex)
-      updateOnlineProfile({ color: hex })
+      if (onlineGameConfig.teamMode) {
+        const tid = normalizeTeamId(selectedOnlineSeat.teamId, selectedOnlineSeat.seatIndex)
+        setOnlineTeamColor(tid, hex)
+      } else {
+        setOnlineColor(hex)
+        updateOnlineProfile({ color: hex })
+      }
     } else {
       setOnlineColor(hex)
     }
@@ -439,11 +501,21 @@ export function LobbyModal() {
 
   const usedColorsForWardrobe =
     tab === 'local' && !inWaitingRoom
-      ? activeSetups.filter((_, i) => i !== clampedSeatIdx).map((s) => s.color)
+      ? localConfig.teamMode
+        ? TEAM_IDS.filter((t) => t !== normalizeTeamId(selectedLocalSeat?.teamId, clampedSeatIdx)).map(
+            (t) => localTeamColors[t],
+          )
+        : activeSetups.filter((_, i) => i !== clampedSeatIdx).map((s) => s.color)
       : inWaitingRoom
-        ? visibleSeats
-            .filter((s) => s.filled && s.playerId !== localPlayerId)
-            .map((s) => s.color)
+        ? onlineGameConfig.teamMode
+          ? TEAM_IDS.filter(
+              (t) =>
+                t !==
+                normalizeTeamId(selectedOnlineSeat?.teamId, selectedOnlineSeat?.seatIndex ?? 0),
+            ).map((t) => onlineTeamColors[t])
+          : visibleSeats
+              .filter((s) => s.filled && s.playerId !== localPlayerId)
+              .map((s) => s.color)
         : []
 
   const activeMatchConfig = inWaitingRoom ? onlineGameConfig : localConfig
@@ -579,7 +651,7 @@ export function LobbyModal() {
             className="flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-lg backdrop-blur-sm transition hover:border-amber-300 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
           >
             <Dices className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
-            <span>{accountProfile ? `${accountProfile.unlockedDice.length}/11` : '11 Dadu'}</span>
+            <span>{accountProfile ? `${accountProfile.unlockedDice.length}/${DICE_SKINS.length}` : `${DICE_SKINS.length} Dadu`}</span>
             {(accountProfile?.availableGachaTickets ?? 0) > 0 && (
               <span className="animate-pulse rounded-full bg-pink-500 px-1.5 py-0.5 text-[9px] font-black text-white">
                 {accountProfile!.availableGachaTickets}!
@@ -718,10 +790,41 @@ export function LobbyModal() {
                     </div>
                   </div>
 
+                  {/* Quick Mode Toggle: Solo vs Team */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-slate-900/75 p-1">
+                    <button
+                      type="button"
+                      onClick={() => updateLocalConfig({ teamMode: false })}
+                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                        !localConfig.teamMode
+                          ? 'bg-amber-400 text-slate-950 shadow'
+                          : 'text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <User className="h-3 w-3" />
+                      Solo (FFA)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateLocalConfig({ teamMode: true })}
+                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                        localConfig.teamMode
+                          ? 'bg-emerald-400 text-slate-950 shadow'
+                          : 'text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <Swords className="h-3 w-3" />
+                      Mode Team
+                    </button>
+                  </div>
+
                   {/* Quick Seat Chips (synced with 3D Podium Click!) */}
                   <div className="flex flex-wrap gap-1.5">
                     {activeSetups.map((seat, idx) => {
                       const active = clampedSeatIdx === idx
+                      const seatTeam = localConfig.teamMode
+                        ? normalizeTeamId(seat.teamId, idx)
+                        : null
                       return (
                         <button
                           key={seat.id}
@@ -740,6 +843,11 @@ export function LobbyModal() {
                             className="h-2.5 w-2.5 rounded-full"
                             style={{ backgroundColor: seat.color }}
                           />
+                          {seatTeam && (
+                            <span className="rounded bg-white/15 px-1 text-[9px] font-black text-amber-200">
+                              T{TEAM_IDS.indexOf(seatTeam) + 1}
+                            </span>
+                          )}
                           <span className="max-w-[75px] truncate">{seat.name || `P${idx + 1}`}</span>
                         </button>
                       )
@@ -818,7 +926,57 @@ export function LobbyModal() {
                       </GamePillButton>
                     </div>
 
-                    {openColorPicker === 'local-focus' && (
+                    {localConfig.teamMode && (() => {
+                      const curTeam = normalizeTeamId(selectedLocalSeat.teamId, clampedSeatIdx)
+                      const otherTeamColors = TEAM_IDS.filter((t) => t !== curTeam).map(
+                        (t) => localTeamColors[t],
+                      )
+                      return (
+                        <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-400/30 bg-slate-950/75 p-2">
+                          <div className="flex items-center justify-between text-[10px] font-extrabold text-emerald-300 uppercase">
+                            <span>Kubu Tim ({TEAM_LABELS[curTeam]})</span>
+                            {!localTeamValid && (
+                              <span className="text-rose-300">Minimal 2 tim berbeda!</span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {TEAM_IDS.map((tid, tIdx) => {
+                              const picked = curTeam === tid
+                              return (
+                                <button
+                                  key={tid}
+                                  type="button"
+                                  onClick={() => updateSeat(clampedSeatIdx, { teamId: tid })}
+                                  className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-black transition ${
+                                    picked
+                                      ? 'border-white bg-white/20 text-white shadow'
+                                      : 'border-white/15 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                                  }`}
+                                >
+                                  <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: localTeamColors[tid] }}
+                                  />
+                                  Tim {tIdx + 1}
+                                </button>
+                              )
+                            })}
+                          </div>
+                          {openColorPicker === 'local-focus' && (
+                            <ColorPalettePicker
+                              selectedColor={localTeamColors[curTeam]}
+                              usedColors={otherTeamColors}
+                              onSelect={(hex) => {
+                                setLocalTeamColors((prev) => ({ ...prev, [curTeam]: hex }))
+                                setOpenColorPicker(null)
+                              }}
+                            />
+                          )}
+                        </div>
+                      )
+                    })()}
+
+                    {!localConfig.teamMode && openColorPicker === 'local-focus' && (
                       <ColorPalettePicker
                         selectedColor={selectedLocalSeat.color}
                         usedColors={activeSetups
@@ -949,6 +1107,41 @@ export function LobbyModal() {
                           </GamePillButton>
                         ))}
                       </div>
+                    </div>
+
+                    {/* Quick Mode Toggle: Solo vs Team (Online Pre-Join) */}
+                    <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-slate-900/75 p-1">
+                        <button
+                          type="button"
+                          onClick={() => updateLocalConfig({ teamMode: false })}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                            !localConfig.teamMode
+                              ? 'bg-amber-400 text-slate-950 shadow'
+                              : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <User className="h-3 w-3" />
+                          Solo (FFA)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateLocalConfig({ teamMode: true })}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                            localConfig.teamMode
+                              ? 'bg-emerald-400 text-slate-950 shadow'
+                              : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <Swords className="h-3 w-3" />
+                          Mode Team
+                        </button>
+                      </div>
+                      {localConfig.teamMode && (
+                        <p className="px-1 text-[10px] font-semibold text-emerald-300/90">
+                          Pembagian tim &amp; warna tim diatur di Waiting Room setelah room dibuat.
+                        </p>
+                      )}
                     </div>
 
                     <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-slate-900/75 px-3 py-2 text-xs font-bold text-slate-200">
@@ -1133,6 +1326,45 @@ export function LobbyModal() {
                     </div>
                   )}
 
+                  {/* Quick Mode Toggle: Solo vs Team (Online Waiting Room) */}
+                  {!showSavedSeatMode && (
+                    isHost ? (
+                      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-slate-900/75 p-1">
+                        <button
+                          type="button"
+                          onClick={() => setOnlineGameConfig({ teamMode: false })}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                            !onlineGameConfig.teamMode
+                              ? 'bg-amber-400 text-slate-950 shadow'
+                              : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <User className="h-3 w-3" />
+                          Solo (FFA)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOnlineGameConfig({ teamMode: true })}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-[11px] font-extrabold transition ${
+                            onlineGameConfig.teamMode
+                              ? 'bg-emerald-400 text-slate-950 shadow'
+                              : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <Swords className="h-3 w-3" />
+                          Mode Team
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-slate-900/75 px-3 py-1.5 text-xs">
+                        <span className="font-display font-bold text-slate-300">Format</span>
+                        <GameBadge tone={onlineGameConfig.teamMode ? 'emerald' : 'amber'}>
+                          {onlineGameConfig.teamMode ? 'Mode Team' : 'Solo (FFA)'}
+                        </GameBadge>
+                      </div>
+                    )
+                  )}
+
                   {/* Quick Seat Chips */}
                   <div className="flex flex-wrap gap-1.5">
                     {visibleSeats.map((seat) => {
@@ -1155,6 +1387,11 @@ export function LobbyModal() {
                             className="h-2 w-2 rounded-full"
                             style={{ backgroundColor: seat.filled ? seat.color : '#64748b' }}
                           />
+                          {onlineGameConfig.teamMode && seat.filled && (
+                            <span className="rounded bg-white/15 px-1 text-[9px] font-black text-amber-200">
+                              T{TEAM_IDS.indexOf(normalizeTeamId(seat.teamId, seat.seatIndex)) + 1}
+                            </span>
+                          )}
                           <span className="max-w-[70px] truncate">
                             {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1}`}
                           </span>
@@ -1307,7 +1544,7 @@ export function LobbyModal() {
                               )}
                             </div>
 
-                            {openColorPicker === 'online-focus' && (
+                            {!onlineGameConfig.teamMode && openColorPicker === 'online-focus' && (
                               <ColorPalettePicker
                                 selectedColor={seat.color}
                                 usedColors={usedByOthers}
@@ -1320,6 +1557,77 @@ export function LobbyModal() {
                             )}
                           </div>
                         )}
+
+                        {onlineGameConfig.teamMode && !showSavedSeatMode && (isHost || isMe) && (() => {
+                          const curTeam = normalizeTeamId(seat.teamId, seat.seatIndex)
+                          const otherTeamColors = TEAM_IDS.filter((t) => t !== curTeam).map(
+                            (t) => onlineTeamColors[t],
+                          )
+                          return (
+                            <div className="space-y-1.5 rounded-xl border border-emerald-400/30 bg-slate-950/75 p-2">
+                              <div className="flex items-center justify-between text-[10px] font-extrabold text-emerald-300 uppercase">
+                                <span>Pilih Kubu ({TEAM_LABELS[curTeam]})</span>
+                                {!onlineTeamValid && (
+                                  <span className="text-rose-300">Minimal 2 tim aktif!</span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-4 gap-1">
+                                {TEAM_IDS.map((tid, tIdx) => {
+                                  const picked = curTeam === tid
+                                  return (
+                                    <button
+                                      key={tid}
+                                      type="button"
+                                      onClick={() => setOnlineSeatTeam(seat.seatIndex, tid)}
+                                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-black transition ${
+                                        picked
+                                          ? 'border-white bg-white/20 text-white shadow'
+                                          : 'border-white/15 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                                      }`}
+                                    >
+                                      <span
+                                        className="h-2 w-2 rounded-full"
+                                        style={{ backgroundColor: onlineTeamColors[tid] }}
+                                      />
+                                      Tim {tIdx + 1}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                              {(isHost || isMe) && (
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  <span className="mr-1 text-[9px] font-bold text-slate-400">
+                                    Warna Tim:
+                                  </span>
+                                  {PLAYER_COLORS.map((hex) => {
+                                    const lower = hex.toLowerCase()
+                                    const isCurColor =
+                                      onlineTeamColors[curTeam].toLowerCase() === lower
+                                    const taken = otherTeamColors.some(
+                                      (c) => c.toLowerCase() === lower,
+                                    )
+                                    return (
+                                      <button
+                                        key={hex}
+                                        type="button"
+                                        disabled={taken}
+                                        onClick={() => setOnlineTeamColor(curTeam, hex)}
+                                        className={`h-4 w-4 rounded-full border transition ${
+                                          isCurColor
+                                            ? 'scale-110 cursor-pointer border-white ring-1 ring-amber-300'
+                                            : taken
+                                              ? 'cursor-not-allowed border-white/10 opacity-25'
+                                              : 'cursor-pointer border-white/50 hover:scale-110'
+                                        }`}
+                                        style={{ backgroundColor: hex }}
+                                      />
+                                    )
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })()}
                       </div>
                     )
                   })()}
@@ -1362,6 +1670,12 @@ export function LobbyModal() {
                     <span className="text-amber-300">
                       ${activeMatchConfig.startingCash.toLocaleString()} / $
                       {activeMatchConfig.goSalary}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
+                    <span className="text-sky-100">Format</span>
+                    <span className="text-emerald-300 uppercase">
+                      {activeMatchConfig.teamMode ? 'Mode Team' : 'Solo (FFA)'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between rounded-xl bg-slate-950/35 px-2.5 py-1.5">
@@ -1785,7 +2099,7 @@ export function LobbyModal() {
                   disabled={
                     onlineIsResumedRoom
                       ? visibleSeats.every((s) => s.sessionId === null)
-                      : filledSeatCount < 2
+                      : filledSeatCount < 2 || !onlineTeamValid
                   }
                   onClick={() => {
                     if (onlineIsResumedRoom) {
@@ -1827,6 +2141,7 @@ export function LobbyModal() {
             ) : (
               <button
                 type="button"
+                disabled={!localTeamValid}
                 onClick={() =>
                   startGame(
                     activeSetups.map((s, i) => ({
@@ -1837,7 +2152,7 @@ export function LobbyModal() {
                     localConfig,
                   )
                 }
-                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 md:w-auto md:gap-3 md:px-8 md:py-3.5 md:text-xl"
+                className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-white bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 px-6 py-3 font-display text-lg font-black tracking-wide text-slate-950 shadow-[0_5px_0_#b45309,0_12px_26px_rgba(0,0,0,0.45)] transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-1 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto md:gap-3 md:px-8 md:py-3.5 md:text-xl"
               >
                 <Play className="h-5 w-5 fill-current md:h-6 md:w-6" />
                 <span>MAIN SEKARANG!</span>
@@ -1872,15 +2187,56 @@ export function VictoryModal() {
     setSpinRevealId(null)
   }, [onlineVictoryGacha?.matchId])
 
+  const open = game.phase === 'game_over' && Boolean(game.winnerId)
+  const winner = game.players.find((p) => p.id === game.winnerId)
+  const isTeamWin = Boolean(game.config.teamMode && game.winnerTeamId)
+  const winningTeamMembers = isTeamWin
+    ? game.players.filter((p) => p.teamId === game.winnerTeamId)
+    : winner
+      ? [winner]
+      : []
+  const sorted = [...game.players].sort((a, b) => {
+    if (isTeamWin) {
+      const aWin = a.teamId === game.winnerTeamId ? 1 : 0
+      const bWin = b.teamId === game.winnerTeamId ? 1 : 0
+      if (aWin !== bWin) return bWin - aWin
+    }
+    if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1
+    return b.cash - a.cash
+  })
+
+  const gachaEntries = onlineVictoryGacha?.entries ?? []
+  const myGachaEntry =
+    playMode === 'online' && localPlayerId
+      ? gachaEntries.find((e) => e.playerId === localPlayerId) ?? null
+      : null
+  const activeDisplayEntry =
+    myGachaEntry ??
+    gachaEntries.find((e) => e.status === 'revealed') ??
+    gachaEntries[0] ??
+    null
+
+  const isWinnerClient = Boolean(
+    playMode === 'online' &&
+      onlineVictoryGacha &&
+      localPlayerId &&
+      (myGachaEntry
+        ? true
+        : localPlayerId === onlineVictoryGacha.winnerPlayerId),
+  )
+  const effectiveStatus = activeDisplayEntry?.status ?? onlineVictoryGacha?.status ?? 'complete'
+  const effectiveUsername =
+    activeDisplayEntry?.username ?? onlineVictoryGacha?.winnerUsername ?? ''
+  const effectiveUnlockedId =
+    activeDisplayEntry?.unlockedDiceId ?? onlineVictoryGacha?.unlockedDiceId ?? null
+  const effectiveEligible = activeDisplayEntry?.eligible ?? onlineVictoryGacha?.eligible ?? false
+
   useEffect(() => {
-    if (
-      !onlineVictoryGacha ||
-      onlineVictoryGacha.status !== 'revealed' ||
-      !onlineVictoryGacha.unlockedDiceId
-    ) {
+    if (effectiveStatus !== 'revealed' || !effectiveUnlockedId || !onlineVictoryGacha?.matchId) {
       return
     }
-    if (revealDoneForMatchId === onlineVictoryGacha.matchId) return
+    const key = `${onlineVictoryGacha.matchId}:${effectiveUsername}`
+    if (revealDoneForMatchId === key) return
 
     let idx = 0
     const spinInterval = setInterval(() => {
@@ -1890,47 +2246,28 @@ export function VictoryModal() {
 
     const finishTimer = setTimeout(() => {
       clearInterval(spinInterval)
-      setSpinRevealId(onlineVictoryGacha.unlockedDiceId)
-      setRevealDoneForMatchId(onlineVictoryGacha.matchId)
+      setSpinRevealId(effectiveUnlockedId)
+      setRevealDoneForMatchId(key)
     }, 2000)
 
     return () => {
       clearInterval(spinInterval)
       clearTimeout(finishTimer)
     }
-  }, [
-    onlineVictoryGacha?.matchId,
-    onlineVictoryGacha?.status,
-    onlineVictoryGacha?.unlockedDiceId,
-    revealDoneForMatchId,
-  ])
+  }, [onlineVictoryGacha?.matchId, effectiveStatus, effectiveUnlockedId, effectiveUsername, revealDoneForMatchId])
 
-  const open = game.phase === 'game_over' && Boolean(game.winnerId)
-  const winner = game.players.find((p) => p.id === game.winnerId)
-  const sorted = [...game.players].sort((a, b) => {
-    if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1
-    return b.cash - a.cash
-  })
-
-  const isWinnerClient = Boolean(
-    playMode === 'online' &&
-      onlineVictoryGacha &&
-      localPlayerId &&
-      localPlayerId === onlineVictoryGacha.winnerPlayerId,
-  )
+  const revealKey = onlineVictoryGacha?.matchId
+    ? `${onlineVictoryGacha.matchId}:${effectiveUsername}`
+    : ''
   const isRevealing = Boolean(
-    onlineVictoryGacha?.status === 'revealed' &&
-      onlineVictoryGacha.unlockedDiceId &&
-      revealDoneForMatchId !== onlineVictoryGacha.matchId,
+    effectiveStatus === 'revealed' && effectiveUnlockedId && revealDoneForMatchId !== revealKey,
   )
   const isRevealFinished = Boolean(
-    onlineVictoryGacha?.status === 'revealed' &&
-      onlineVictoryGacha.unlockedDiceId &&
-      revealDoneForMatchId === onlineVictoryGacha.matchId,
+    effectiveStatus === 'revealed' && effectiveUnlockedId && revealDoneForMatchId === revealKey,
   )
   const displayGachaSkinId = isRevealing
     ? (spinRevealId ?? GACHA_DICE_SKINS[0].id)
-    : onlineVictoryGacha?.unlockedDiceId ?? null
+    : effectiveUnlockedId
   const displayGachaMeta = displayGachaSkinId ? getDiceSkinMeta(displayGachaSkinId) : null
 
   return (
@@ -1941,23 +2278,27 @@ export function VictoryModal() {
         </div>
 
         <h2 className="mt-2.5 font-display text-2xl font-extrabold text-amber-300 game-text-stroke">
-          {winner?.name} MENANG!
+          {isTeamWin && game.winnerTeamId
+            ? `${TEAM_LABELS[game.winnerTeamId].toUpperCase()} MENANG!`
+            : `${winner?.name} MENANG!`}
         </h2>
         <p className="mt-1 text-xs font-bold text-sky-200">
-          Taipan Tak Terkalahkan di PolyVille!
+          {isTeamWin
+            ? `Selamat untuk ${winningTeamMembers.map((m) => m.name).join(' & ')}!`
+            : 'Taipan Tak Terkalahkan di PolyVille!'}
         </p>
 
         {/* Live End-of-Match Multiplayer Victory Gacha Showcase (Spectated by all!) */}
         {playMode === 'online' && onlineVictoryGacha && (
           <div className="mt-3.5 rounded-2xl border-2 border-amber-300/55 bg-slate-950/75 p-3.5 text-center">
             {onlineVictoryGacha.eligible ? (
-              onlineVictoryGacha.status === 'ready' ? (
+              effectiveStatus === 'ready' ? (
                 <div className="space-y-2">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-0.5 text-[11px] font-black text-amber-300 uppercase">
                     <Gift className="h-3.5 w-3.5" />
                     Sesi Gacha Pemenang
                   </div>
-                  {isWinnerClient ? (
+                  {isWinnerClient && effectiveEligible ? (
                     <>
                       <p className="text-xs font-bold text-slate-200">
                         Seluruh pemain sedang menyaksikan! Buka Gacha Dadu kemenanganmu sekarang!
@@ -1974,21 +2315,21 @@ export function VictoryModal() {
                     </>
                   ) : (
                     <p className="animate-pulse text-xs font-extrabold text-amber-200">
-                      👀 Menunggu @{onlineVictoryGacha.winnerUsername} membuka Gacha Dadu kemenangan...
+                      👀 Menunggu @{effectiveUsername} membuka Gacha Dadu kemenangan...
                     </p>
                   )}
                 </div>
-              ) : onlineVictoryGacha.status === 'complete' ? (
+              ) : effectiveStatus === 'complete' ? (
                 <div className="text-xs font-extrabold text-emerald-300">
-                  🏆 Koleksi 11/11 Dadu @{onlineVictoryGacha.winnerUsername} sudah lengkap!
+                  🏆 Koleksi {DICE_SKINS.length}/{DICE_SKINS.length} Dadu @{effectiveUsername} sudah lengkap!
                 </div>
               ) : (
                 <div className="space-y-2">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/20 px-3 py-0.5 text-[11px] font-black text-amber-300 uppercase">
                     <Sparkles className="h-3.5 w-3.5" />
                     {isRevealing
-                      ? `@${onlineVictoryGacha.winnerUsername} sedang mengundi dadu...`
-                      : `👑 @${onlineVictoryGacha.winnerUsername} mendapatkan:`}
+                      ? `@${effectiveUsername} sedang mengundi dadu...`
+                      : `👑 @${effectiveUsername} mendapatkan:`}
                   </div>
                   {displayGachaSkinId && displayGachaMeta && (
                     <div className="flex flex-col items-center">
@@ -2041,6 +2382,31 @@ export function VictoryModal() {
                 {onlineVictoryGacha.reason ?? 'Pertandingan selesai.'}
               </p>
             )}
+
+            {gachaEntries.length > 1 && (
+              <div className="mt-2.5 space-y-1 border-t border-white/10 pt-2 text-left text-[11px]">
+                {gachaEntries.map((ent) => {
+                  const unlockedMeta = ent.unlockedDiceId
+                    ? getDiceSkinMeta(ent.unlockedDiceId)
+                    : null
+                  return (
+                    <div
+                      key={ent.playerId}
+                      className="flex items-center justify-between rounded-lg bg-slate-900/80 px-2 py-1"
+                    >
+                      <span className="font-extrabold text-slate-200">@{ent.username}</span>
+                      <span className="font-bold text-amber-300">
+                        {ent.status === 'ready'
+                          ? 'Menunggu spin...'
+                          : unlockedMeta
+                            ? `🎲 ${unlockedMeta.name}`
+                            : 'Koleksi lengkap'}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -2059,6 +2425,11 @@ export function VictoryModal() {
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="shrink-0 text-amber-300">#{i + 1}</span>
                 <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
+                {isTeamWin && p.teamId && (
+                  <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-black text-amber-200">
+                    {TEAM_LABELS[p.teamId]}
+                  </span>
+                )}
                 <span className={`truncate ${p.bankrupt ? 'text-slate-400 line-through' : 'text-white'}`}>
                   {p.name}
                 </span>
@@ -2096,6 +2467,7 @@ export function VictoryModal() {
                     name: p.name,
                     isBot: p.isBot,
                     color: p.color,
+                    teamId: p.teamId,
                     token: p.token,
                     diceSkin: p.diceSkin,
                   })),

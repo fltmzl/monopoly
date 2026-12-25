@@ -5,6 +5,7 @@ import {
   type GameEvent,
   type GameState,
   type PlayerSetupConfig,
+  type TeamId,
   type TokenShape,
 } from '../engine'
 
@@ -38,6 +39,14 @@ export interface GachaRollResponse {
   profile: PlayerAccountProfile
 }
 
+export interface VictoryGachaEntry {
+  playerId: string
+  username: string
+  eligible: boolean
+  status: 'ready' | 'revealed' | 'complete'
+  unlockedDiceId: DiceSkinId | null
+}
+
 export interface VictoryGachaState {
   matchId: string
   winnerPlayerId: string
@@ -46,6 +55,7 @@ export interface VictoryGachaState {
   status: 'ready' | 'revealed' | 'complete'
   unlockedDiceId: DiceSkinId | null
   reason?: string
+  entries?: VictoryGachaEntry[]
 }
 
 export interface RoomSeat {
@@ -57,6 +67,7 @@ export interface RoomSeat {
   diceSkin?: DiceSkinId
   isBot: boolean
   color: string
+  teamId?: TeamId
   token: TokenShape
   connected: boolean
   filled: boolean
@@ -79,6 +90,7 @@ export interface PublicSavedSeatBinding {
   playerId: string
   name: string
   color: string
+  teamId?: TeamId | null
   token: TokenShape
   wasBot: boolean
   cash: number
@@ -131,6 +143,7 @@ export interface RoomSnapshot {
   hostSessionId: string | null
   maxPlayers: number
   config: GameConfig
+  teamColors?: Record<TeamId, string>
   seats: RoomSeat[]
   game: GameState | null
   chatMessages: ChatMessage[]
@@ -205,15 +218,25 @@ export const DEFAULT_SEAT_TOKENS: TokenShape[] = [
   'cat',
 ]
 
-export function seatsToPlayerSetups(seats: RoomSeat[]): PlayerSetupConfig[] {
+export function seatsToPlayerSetups(
+  seats: RoomSeat[],
+  teamMode = false,
+  teamColors?: Partial<Record<TeamId, string>>,
+): PlayerSetupConfig[] {
   return seats
     .filter((s) => s.filled)
-    .map((s) => ({
-      id: s.playerId,
-      name: s.name,
-      isBot: s.isBot,
-      color: s.color,
-      token: s.token,
-      diceSkin: s.diceSkin,
-    }))
+    .map((s) => {
+      const resolvedTeamId = s.teamId ?? 'team_1'
+      const resolvedColor =
+        teamMode && teamColors?.[resolvedTeamId] ? teamColors[resolvedTeamId]! : s.color
+      return {
+        id: s.playerId,
+        name: s.name,
+        isBot: s.isBot,
+        color: resolvedColor,
+        teamId: teamMode ? resolvedTeamId : null,
+        token: s.token,
+        diceSkin: s.diceSkin,
+      }
+    })
 }

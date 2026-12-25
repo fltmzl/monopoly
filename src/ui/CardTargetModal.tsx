@@ -29,6 +29,7 @@ import {
   getPickpocketCandidates,
   getTileById,
   isOwnableTile,
+  isTeammate,
   isTileProtectedByInvestor,
   matchesTileSearchQuery,
 } from '../engine'
@@ -103,7 +104,12 @@ export function CardTargetModal() {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
       return (
-        Boolean(owner && !owner.bankrupt && owner.id !== cardPlayer.id) &&
+        Boolean(
+          owner &&
+            !owner.bankrupt &&
+            owner.id !== cardPlayer.id &&
+            !isTeammate(game, cardPlayer.id, owner.id),
+        ) &&
         (game.houses[t.id] ?? 0) < 5 &&
         !isTileProtectedByInvestor(game, t.id)
       )
@@ -120,20 +126,32 @@ export function CardTargetModal() {
 
   const swappableOpponents = useMemo(() => {
     if (!cardPlayer) return []
-    return game.players.filter((p) => !p.bankrupt && p.id !== cardPlayer.id && !p.inJail)
-  }, [cardPlayer, game.players])
+    return game.players.filter(
+      (p) =>
+        !p.bankrupt &&
+        p.id !== cardPlayer.id &&
+        !isTeammate(game, cardPlayer.id, p.id) &&
+        !p.inJail,
+    )
+  }, [cardPlayer, game])
 
   const pickpocketOpponents = useMemo(() => {
     if (!cardPlayer) return []
-    return getPickpocketCandidates(game.players, cardPlayer.id)
-  }, [cardPlayer, game.players])
+    return getPickpocketCandidates(game.players, cardPlayer.id, Boolean(game.config?.teamMode))
+  }, [cardPlayer, game.players, game.config?.teamMode])
 
   const oppMortgageableTiles = useMemo(() => {
     if (!cardPlayer) return []
     return BOARD_TILES.filter((t) => {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
-      if (!owner || owner.bankrupt || owner.id === cardPlayer.id || game.mortgaged[t.id]) {
+      if (
+        !owner ||
+        owner.bankrupt ||
+        owner.id === cardPlayer.id ||
+        isTeammate(game, cardPlayer.id, owner.id) ||
+        game.mortgaged[t.id]
+      ) {
         return false
       }
       if (t.group) {
@@ -141,16 +159,22 @@ export function CardTargetModal() {
       }
       return (game.houses[t.id] ?? 0) === 0
     })
-  }, [cardPlayer, game.owners, game.players, game.mortgaged, game.houses])
+  }, [cardPlayer, game])
 
   const oppDemolishableTiles = useMemo(() => {
     if (!cardPlayer) return []
     return BOARD_TILES.filter((t) => {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
-      return Boolean(owner && !owner.bankrupt && owner.id !== cardPlayer.id && (game.houses[t.id] ?? 0) > 0)
+      return Boolean(
+        owner &&
+          !owner.bankrupt &&
+          owner.id !== cardPlayer.id &&
+          !isTeammate(game, cardPlayer.id, owner.id) &&
+          (game.houses[t.id] ?? 0) > 0,
+      )
     })
-  }, [cardPlayer, game.owners, game.players, game.houses])
+  }, [cardPlayer, game])
 
   const oppEmbargoGroups = useMemo(() => {
     if (!cardPlayer) return []
@@ -159,7 +183,14 @@ export function CardTargetModal() {
       if (!t.group) continue
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
-      if (!owner || owner.bankrupt || owner.id === cardPlayer.id) continue
+      if (
+        !owner ||
+        owner.bankrupt ||
+        owner.id === cardPlayer.id ||
+        isTeammate(game, cardPlayer.id, owner.id)
+      ) {
+        continue
+      }
       const prev = groups.get(t.group) ?? { group: t.group, ownerNames: [], totalHouses: 0 }
       if (!prev.ownerNames.includes(owner.name)) prev.ownerNames.push(owner.name)
       prev.totalHouses += game.houses[t.id] ?? 0

@@ -12,6 +12,7 @@ import {
   ACTIVE_SKILLS,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
+  DICE_SKINS,
   MAX_PLAYER_INVESTED_COMPLEXES,
   PASSIVE_SKILLS,
   RAILROAD_RENT_LEVELS,
@@ -622,7 +623,7 @@ export function ManualBookModal() {
                     </div>
                   </ManualSection>
 
-                  <ManualSection title="3. Peringkat Multiplayer & Gacha 11 Skin Dadu" accent="emerald">
+                  <ManualSection title={`3. Peringkat Multiplayer & Gacha ${DICE_SKINS.length} Skin Dadu`} accent="emerald">
                     <div className="flex items-start gap-2.5">
                       <Trophy className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                       <div>
@@ -630,9 +631,40 @@ export function ManualBookModal() {
                         kemenanganmu lintas perangkat. Setiap kemenangan{' '}
                         <strong>Multiplayer Online (minimal 2 pemain manusia)</strong> otomatis
                         membuka sesi <strong>Buka Gacha Dadu</strong> yang disaksikan semua pemain di
-                        room untuk mengoleksi seluruh <strong>11 Skin Dadu 3D</strong> unik!
+                        room untuk mengoleksi seluruh <strong>{DICE_SKINS.length} Skin Dadu 3D</strong> unik!
                       </div>
                     </div>
+                  </ManualSection>
+
+                  <ManualSection title="4. Mode Team (2–4 Tim Fleksibel)" accent="sky">
+                    <ul className="list-disc space-y-1 pl-4 text-xs">
+                      <li>
+                        Host/pemain bisa memilih <strong>Mode Team</strong> (2v2, 3v3, 2v2v2,
+                        hingga formasi bebas 1v2/2v3) dengan warna kubu bebas sesuai palet yang
+                        tersedia.
+                      </li>
+                      <li>
+                        <strong>Sewa $0 &amp; Bantu Bangun</strong>: Mendarat di kota rekan setim
+                        gratis ($0). Baik pemilik maupun rekan setim boleh langsung bantu bangun
+                        Rumah/Hotel kapan saja saat gilirannya tanpa harus mendarat dulu.
+                      </li>
+                      <li>
+                        <strong>Team Monopoly</strong>: Komplek warna yang lengkap dimiliki gabungan
+                        anggota tim otomatis aktif sebagai komplek penuh (sewa tanah <strong>2×</strong>{' '}
+                        &amp; bisa dibangun Rumah/Hotel).
+                      </li>
+                      <li>
+                        <strong>Kebal Sabotase &amp; Bailout</strong>: Rekan setim kebal dari Jaring
+                        Taktis, Copet, Embargo, maupun Takeover teman; bisa Trade bebas untuk bantu
+                        dana saat terancam utang. Jika bangkrut ke Bank/Pajak, aset otomatis
+                        diwariskan ke rekan setim yang masih bertahan.
+                      </li>
+                      <li>
+                        <strong>Kemenangan Tim &amp; Gacha</strong>: Tim terakhir yang bertahan menang
+                        mutlak, dan semua anggota manusia di tim pemenang berhak membuka{' '}
+                        <strong>Gacha Dadu Kemenangan</strong>!
+                      </li>
+                    </ul>
                   </ManualSection>
                 </>
               )}

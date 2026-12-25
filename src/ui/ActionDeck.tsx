@@ -45,6 +45,7 @@ import {
   getRentPhaseMultiplier,
   getRentPhaseStartRound,
   getTileById,
+  isTeammate,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
 import { GameBadge, GameButton, GamePanel, GamePillButton } from './components'
@@ -1027,7 +1028,8 @@ export function ActionDeck() {
   const activeSkillCooldown = currentPlayer?.activeSkillCooldown ?? 0
   const activeSkillNeedsFirstLap = Boolean(currentPlayer && currentPlayer.laps < 1)
   const hasPickpocketTarget = Boolean(
-    currentPlayer && getPickpocketTargets(game.players, currentPlayer.id).length > 0,
+    currentPlayer &&
+      getPickpocketTargets(game.players, currentPlayer.id, Boolean(game.config?.teamMode)).length > 0,
   )
   const canUseActiveSkill = Boolean(
     activeSkillDef &&
@@ -1047,13 +1049,14 @@ export function ActionDeck() {
                   owner &&
                     !owner.bankrupt &&
                     o !== currentPlayer.id &&
+                    !isTeammate(game, currentPlayer.id, o) &&
                     getTileById(Number(tid)).group,
                 )
               })
             : activeSkillDef.id === 'quick_upgrade'
               ? Object.entries(game.owners).some(
                   ([tidStr, o]) =>
-                    o === currentPlayer.id &&
+                    (o === currentPlayer.id || isTeammate(game, currentPlayer.id, o)) &&
                     canFreeUpgradeTile(game, currentPlayer.id, Number(tidStr), true),
                 )
               : true),

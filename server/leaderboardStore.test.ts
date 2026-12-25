@@ -107,8 +107,9 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       const stillLocked = GACHA_DICE_SKINS.find((d) => !equipped.unlockedDice.includes(d.id))!
       expect(() => store.equipDiceSkin(p1.authToken, stillLocked.id)).toThrowError(AccountStoreError)
 
-      // Win 9 more multiplayer matches -> unlocks remaining 9 gacha dice (total 11/11 without duplicates!)
-      for (let i = 2; i <= 10; i += 1) {
+      // Win remaining multiplayer matches -> unlocks all remaining gacha dice without duplicates!
+      const totalGacha = GACHA_DICE_SKINS.length
+      for (let i = 2; i <= totalGacha; i += 1) {
         const res = store.recordMultiplayerMatchResult({
           matchId: `match-multi-${i}`,
           roomCode: 'CCC333',
@@ -123,23 +124,24 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       }
 
       const completeProfile = store.getProfileByToken(p1.authToken)!
-      expect(completeProfile.totalWins).toBe(10)
-      expect(completeProfile.unlockedDice.length).toBe(DICE_SKINS.length) // 11/11!
+      expect(completeProfile.totalWins).toBe(totalGacha)
+      expect(completeProfile.unlockedDice.length).toBe(DICE_SKINS.length)
 
-      // 11th win handles alreadyComplete cleanly
+      // Next win handles alreadyComplete cleanly
+      const extraMatchNumber = totalGacha + 1
       store.recordMultiplayerMatchResult({
-        matchId: 'match-multi-11',
+        matchId: `match-multi-${extraMatchNumber}`,
         roomCode: 'CCC333',
         humanUsernames: ['Aliye', 'Najla'],
         winnerUsername: 'Aliye',
         playerCount: 2,
         turnNumber: 45,
       })
-      const extraRoll = store.rollVictoryGachaByRoom('match-multi-11', 'Aliye')
+      const extraRoll = store.rollVictoryGachaByRoom(`match-multi-${extraMatchNumber}`, 'Aliye')
       expect(extraRoll.alreadyComplete).toBe(true)
       expect(extraRoll.unlockedDiceId).toBeNull()
 
-      // Najla wins 2 matches -> Leaderboard ranks strictly by totalWins DESC (Aliye 11, Najla 2)
+      // Najla wins 2 matches -> Leaderboard ranks strictly by totalWins DESC
       store.recordMultiplayerMatchResult({
         matchId: 'match-najla-1',
         roomCode: 'DDD444',
@@ -161,11 +163,39 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       expect(leaderboard).toHaveLength(2)
       expect(leaderboard[0].username).toBe('Aliye')
       expect(leaderboard[0].rank).toBe(1)
-      expect(leaderboard[0].totalWins).toBe(11)
-      expect(leaderboard[0].unlockedCount).toBe(11)
+      expect(leaderboard[0].totalWins).toBe(extraMatchNumber)
+      expect(leaderboard[0].unlockedCount).toBe(DICE_SKINS.length)
       expect(leaderboard[1].username).toBe('Najla')
       expect(leaderboard[1].rank).toBe(2)
       expect(leaderboard[1].totalWins).toBe(2)
+
+      // Team match: Aliye & Najla win together vs Budi -> BOTH gain win & roll individual victory gacha
+      store.registerUsername('Budi')
+      const teamOutcome = store.recordMultiplayerMatchResult({
+        matchId: 'match-team-1',
+        roomCode: 'TEAM01',
+        humanUsernames: ['Aliye', 'Najla', 'Budi'],
+        winnerUsername: 'Aliye',
+        winnerUsernames: ['Aliye', 'Najla'],
+        playerCount: 3,
+        turnNumber: 25,
+      })
+      expect(teamOutcome.recorded).toBe(true)
+      expect(teamOutcome.winnerEntries).toHaveLength(2)
+
+      // Budi (losing team) cannot open team victory gacha; Najla can open her own team victory gacha!
+      expect(() => store.rollVictoryGachaByRoom('match-team-1', 'Budi')).toThrowError(
+        AccountStoreError,
+      )
+      const najlaGacha = store.rollVictoryGachaByRoom('match-team-1', 'Najla')
+      expect(najlaGacha.alreadyComplete).toBe(false)
+      expect(najlaGacha.unlockedDiceId).not.toBeNull()
+      expect(() => store.rollVictoryGachaByRoom('match-team-1', 'Najla')).toThrowError(
+        AccountStoreError,
+      )
+      // Aliye already owns all dice -> her slot resolves cleanly as alreadyComplete
+      const aliyeTeamGacha = store.rollVictoryGachaByRoom('match-team-1', 'Aliye')
+      expect(aliyeTeamGacha.alreadyComplete).toBe(true)
     } finally {
       store.close()
       rmSync(dir, { recursive: true, force: true })

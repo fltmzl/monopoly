@@ -10,6 +10,7 @@ export type DiceSkinId =
   | 'dragon'
   | 'crystal'
   | 'card'
+  | 'black_cat'
 
 export type DiceSkinRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic'
 export type DicePipStyle = 'circle' | 'square' | 'diamond' | 'star'
@@ -25,6 +26,7 @@ export type DiceModelAccent =
   | 'dragon_claws'
   | 'crystal_facets'
   | 'card_suits'
+  | 'black_cat_charm'
 
 export interface DiceSkinDefinition {
   id: DiceSkinId
@@ -318,6 +320,31 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.3,
     previewGradient: 'linear-gradient(135deg, #111827 0%, #991b1b 52%, #eab308 100%)',
     faceTextureBasePath: '/dice-skins/card',
+    faceTextureExt: 'png',
+  },
+  {
+    id: 'black_cat',
+    name: 'Black Cat',
+    rarity: 'epic',
+    unlockMethod: 'gacha',
+    gachaWeight: 18,
+    description:
+      'Dadu kucing hitam misterius bermata emas berkilau, hidung pink imut & jejak cakar emas.',
+    bodyColor: '#1c1c21',
+    roughness: 0.2,
+    metalness: 0.18,
+    clearcoat: 0.9,
+    emissiveColor: '#422006',
+    emissiveIntensity: 0.16,
+    accent: 'black_cat_charm',
+    accentColor: '#fbbf24',
+    pipStyle: 'circle',
+    pipColorPrimary: '#fbbf24',
+    pipColorHighlight: '#f472b6',
+    pipEmissive: '#f59e0b',
+    pipEmissiveIntensity: 0.55,
+    previewGradient: 'linear-gradient(135deg, #18181b 0%, #27272a 55%, #fbbf24 100%)',
+    faceTextureBasePath: '/dice-skins/black-cat',
     faceTextureExt: 'png',
   },
 ] as const

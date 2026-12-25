@@ -39,6 +39,8 @@ export type TokenShape =
 
 export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
 
+export type TeamId = 'team_1' | 'team_2' | 'team_3' | 'team_4'
+
 export interface Tile {
   id: number
   name: string
@@ -150,6 +152,7 @@ export interface Player {
   name: string
   isBot: boolean
   color: string
+  teamId?: TeamId | null
   token: TokenShape
   diceSkin?: DiceSkinId
   cash: number
@@ -333,6 +336,7 @@ export interface GameConfig {
   skillDraftMode?: SkillDraftMode
   investorCardsEnabled?: boolean
   rentPhasePace?: RentPhasePace
+  teamMode?: boolean
 }
 
 export interface GameState {
@@ -371,6 +375,7 @@ export interface GameState {
   communityChestCursor: number
   lastDrawnCard: { card: GameCard; playerId: string } | null
   winnerId: string | null
+  winnerTeamId?: TeamId | null
   logs: string[]
 }
 
@@ -751,6 +756,7 @@ export type GameEvent =
   | {
       type: 'GAME_WON'
       winnerId: string
+      winnerTeamId?: TeamId | null
     }
   | {
       type: 'ANGEL_CARD_USED'
@@ -965,6 +971,7 @@ export interface PlayerSetupConfig {
   name: string
   isBot: boolean
   color: string
+  teamId?: TeamId | null
   token: TokenShape
   diceSkin?: DiceSkinId
 }

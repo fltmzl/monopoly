@@ -6,7 +6,8 @@ import {
   canMortgageProperty,
   canSellHouse,
   canUnmortgageProperty,
-  ownsFullColorGroup,
+  isTeammate,
+  teamOwnsFullColorGroup,
 } from '../../engine'
 import type { Tile } from '../../engine'
 import { isPlayerControlledLocally, useGameStore } from '../../store/gameStore'
@@ -28,16 +29,22 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const useDiscount = discountCards > 0 && preferDiscount
 
   const isDebtSettlement = game.phase === 'awaiting_debt_settlement'
+  const tileOwnerId = game.owners[tile.id]
+  const isOwnTile = tileOwnerId === currentPlayer?.id
+  const isTeammateTile = Boolean(
+    currentPlayer && tileOwnerId && isTeammate(game, currentPlayer.id, tileOwnerId),
+  )
   const canManage = Boolean(
     !isAnimating &&
       isPlayerControlledLocally(playMode, localPlayerId, currentPlayer) &&
       (game.phase === 'awaiting_roll' ||
         game.phase === 'awaiting_end_turn' ||
         isDebtSettlement) &&
-      game.owners[tile.id] === currentPlayer?.id,
+      (isOwnTile || isTeammateTile),
   )
 
   if (!canManage || !currentPlayer) return null
+  const tileOwner = tileOwnerId ? game.players.find((p) => p.id === tileOwnerId) : null
 
   const rawBuildCheck = canBuildHouse(game, currentPlayer.id, tile.id, useDiscount)
   const buildCheck = isDebtSettlement
@@ -45,9 +52,15 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
     : rawBuildCheck
   const buildOwnerCost = buildCheck.ownerCost ?? buildCheck.cost
   const buildInvestorCost = buildCheck.investorCost ?? 0
-  const sellCheck = canSellHouse(game, currentPlayer.id, tile.id)
-  const mortgageCheck = canMortgageProperty(game, currentPlayer.id, tile.id)
-  const rawUnmortgageCheck = canUnmortgageProperty(game, currentPlayer.id, tile.id)
+  const sellCheck = isOwnTile
+    ? canSellHouse(game, currentPlayer.id, tile.id)
+    : { ok: false, reason: 'Hanya pemilik asli yang bisa menjual bangunan.', refund: 0, nextLevel: 0 }
+  const mortgageCheck = isOwnTile
+    ? canMortgageProperty(game, currentPlayer.id, tile.id)
+    : { ok: false, reason: 'Hanya pemilik asli yang bisa menggadaikan.', amount: 0 }
+  const rawUnmortgageCheck = isOwnTile
+    ? canUnmortgageProperty(game, currentPlayer.id, tile.id)
+    : { ok: false, reason: 'Hanya pemilik asli yang bisa menebus gadai.', cost: 0 }
   const unmortgageCheck = isDebtSettlement
     ? { ...rawUnmortgageCheck, ok: false, reason: 'Lunasi tagihan dulu sebelum menebus gadai.' }
     : rawUnmortgageCheck
@@ -57,7 +70,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const hasFullGroup = Boolean(
     tile.type === 'property' &&
       tile.group &&
-      ownsFullColorGroup(game.owners, currentPlayer.id, tile.group),
+      teamOwnsFullColorGroup(game, currentPlayer.id, tile.group),
   )
   const rawGroupBuild = hasFullGroup
     ? canBuildGroupHouses(game, currentPlayer.id, tile.group)
@@ -71,6 +84,11 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
 
   return (
     <div className="space-y-2">
+      {isTeammateTile && tileOwner && (
+        <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-200">
+          🤝 Properti rekan setim ({tileOwner.name}) — kamu bisa langsung bantu bangun!
+        </div>
+      )}
       {showBuildSection && (
         <>
           {discountCards > 0 && currentLevel < 5 && (
@@ -115,30 +133,32 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
               {currentLevel >= 5
                 ? 'Max Hotel'
                 : currentLevel === 4
-                  ? `Bangun Hotel ($${buildOwnerCost})`
-                  : `Bangun Rumah ($${buildOwnerCost})`}
+                  ? `${isTeammateTile ? 'Bantu Hotel' : 'Bangun Hotel'} ($${buildOwnerCost})`
+                  : `${isTeammateTile ? 'Bantu Rumah' : 'Bangun Rumah'} ($${buildOwnerCost})`}
             </GameButton>
 
-            <GameButton
-              variant="slate"
-              size="sm"
-              disabled={!sellCheck.ok}
-              title={sellCheck.reason}
-              onClick={() =>
-                void dispatchAction({
-                  type: 'SELL_HOUSE',
-                  playerId: currentPlayer.id,
-                  tileId: tile.id,
-                })
-              }
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              {currentLevel === 0
-                ? 'Jual Rumah (0)'
-                : currentLevel >= 5
-                  ? `Jual Hotel (+$${sellCheck.refund})`
-                  : `Jual 1 Rumah (+$${sellCheck.refund})`}
-            </GameButton>
+            {isOwnTile && (
+              <GameButton
+                variant="slate"
+                size="sm"
+                disabled={!sellCheck.ok}
+                title={sellCheck.reason}
+                onClick={() =>
+                  void dispatchAction({
+                    type: 'SELL_HOUSE',
+                    playerId: currentPlayer.id,
+                    tileId: tile.id,
+                  })
+                }
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                {currentLevel === 0
+                  ? 'Jual Rumah (0)'
+                  : currentLevel >= 5
+                    ? `Jual Hotel (+$${sellCheck.refund})`
+                    : `Jual 1 Rumah (+$${sellCheck.refund})`}
+              </GameButton>
+            )}
           </div>
 
           {showBuildSection && (buildInvestorCost > 0 || buildCheck.investorWillDilute || groupBuild?.investorCost || groupBuild?.investorWillDilute) && (
@@ -177,7 +197,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
         </>
       )}
 
-      {isMortgaged ? (
+      {isOwnTile && (isMortgaged ? (
         <GameButton
           variant="gold"
           size="sm"
@@ -213,7 +233,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
           <Landmark className="h-3.5 w-3.5" />
           Gadai Tanah (+${mortgageCheck.amount})
         </GameButton>
-      )}
+      ))}
     </div>
   )
 }

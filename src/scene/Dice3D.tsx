@@ -427,6 +427,7 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
   const isSakura = skin.id === 'sakura'
   const isCrystal = skin.id === 'crystal'
   const isCard = skin.id === 'card'
+  const isBlackCat = skin.id === 'black_cat'
   const mats = BOX_GROUP_FACE_VALUES.map((faceVal) => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
@@ -439,13 +440,15 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
               ? 0.1
               : isCard || isFirstPlace
                 ? 0.16
-                : isDragon
-                  ? 0.28
-                  : isFuture
-                    ? 0.22
-                    : isConqueror
-                      ? 0.38
-                      : Math.max(0.12, skin.roughness),
+                : isBlackCat
+                  ? 0.2
+                  : isDragon
+                    ? 0.28
+                    : isFuture
+                      ? 0.22
+                      : isConqueror
+                        ? 0.38
+                        : Math.max(0.12, skin.roughness),
       metalness: isDragon
         ? 0.32
         : isFuture
@@ -464,7 +467,7 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
             ? 0.55
             : isFuture
               ? 0.85
-              : isFirstPlace || isCard
+              : isFirstPlace || isCard || isBlackCat
                 ? 0.94
                 : isConqueror
                   ? 0.45
@@ -487,9 +490,11 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
               ? '#fb923c'
               : isFuture
                 ? '#38bdf8'
-                : isFirstPlace || isCard
-                  ? '#fef08a'
-                  : '#ffffff',
+                : isBlackCat
+                  ? '#fbbf24'
+                  : isFirstPlace || isCard
+                    ? '#fef08a'
+                    : '#ffffff',
       emissiveIntensity: isPoring
         ? 0.08
         : isSakura
@@ -502,11 +507,13 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
                 ? 0.34
                 : isFuture
                   ? 0.36
-                  : isFirstPlace || isCard
-                    ? 0.15
-                    : isConqueror
-                      ? 0.42
-                      : 0.24,
+                  : isBlackCat
+                    ? 0.18
+                    : isFirstPlace || isCard
+                      ? 0.15
+                      : isConqueror
+                        ? 0.42
+                        : 0.24,
       alphaTest: isPoring ? 0.18 : 0,
     })
 
@@ -1173,6 +1180,16 @@ const SHARED_MINI_CARD_MAT = new THREE.MeshStandardMaterial({
   emissiveIntensity: 0.18,
 })
 const CARD_CASINO_COLORS = ['#dc2626', '#1e293b', '#facc15', '#fef3c7'] as const
+
+const SHARED_BLACK_CAT_SPARK_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.92,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const BLACK_CAT_SPARK_COLORS = ['#fde047', '#fbbf24', '#f59e0b', '#f472b6', '#fef08a'] as const
 
 function hash01(seedValue: number): number {
   const x = Math.sin(seedValue) * 43758.5453123
@@ -2262,6 +2279,114 @@ export function CardCasinoFX({
   )
 }
 
+interface BlackCatSparkSpec {
+  orbitAngle: number
+  orbitSpeed: number
+  orbitRadius: number
+  yLane: number
+  bobFreq: number
+  twinkleFreq: number
+  phaseOffset: number
+  baseScale: number
+  colorHex: string
+}
+
+/**
+ * Mystic golden eye-glints & soft pink starlight sparkles orbiting the Black Cat die.
+ * Shares SHARED_CHAMPION_STAR_GEO on 1 InstancedMesh with zero dynamic lights.
+ */
+export function BlackCatMysticFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 14,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const sparks = useMemo<BlackCatSparkSpec[]>(() => {
+    const items: BlackCatSparkSpec[] = []
+    for (let i = 0; i < count; i += 1) {
+      const r1 = hash01((i + 1) * 21.37 + seed * 43.19)
+      const r2 = hash01((i + 1) * 53.11 + seed * 17.83)
+      const r3 = hash01((i + 1) * 89.47 + seed * 61.29)
+      items.push({
+        orbitAngle: (i / count) * Math.PI * 2 + r1 * 0.45,
+        orbitSpeed: (i % 2 === 0 ? 0.56 : -0.42) + (r2 - 0.5) * 0.2,
+        orbitRadius: 0.4 + r1 * 0.16,
+        yLane: -0.2 + r3 * 0.62,
+        bobFreq: 1.7 + r2 * 1.4,
+        twinkleFreq: 3.1 + r3 * 3.4,
+        phaseOffset: r1 * Math.PI * 2,
+        baseScale: 0.018 + r2 * 0.02,
+        colorHex: BLACK_CAT_SPARK_COLORS[i % BLACK_CAT_SPARK_COLORS.length],
+      })
+    }
+    return items
+  }, [count, seed])
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    sparks.forEach((sp, i) => {
+      col.set(sp.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [sparks])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < sparks.length; i += 1) {
+      const sp = sparks[i]
+      const angle = sp.orbitAngle + t * sp.orbitSpeed
+      const twinkle = 0.25 + 0.85 * Math.pow(Math.max(0, Math.sin(t * sp.twinkleFreq + sp.phaseOffset)), 2)
+      const sc = sp.baseScale * scaleFactor * twinkle
+      const r = sp.orbitRadius * scaleFactor
+      const by = oy + (sp.yLane + Math.sin(t * sp.bobFreq + sp.phaseOffset) * 0.065) * scaleFactor
+
+      dummy.position.set(ox + Math.cos(angle) * r, by, oz + Math.sin(angle) * r)
+      dummy.rotation.set(t * 1.6 + i, angle + t * 2.1, Math.sin(t + i) * 0.3)
+      dummy.scale.set(sc * 0.75, sc * 1.6, sc * 0.75)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_CHAMPION_STAR_GEO, SHARED_BLACK_CAT_SPARK_MAT, sparks.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
 /**
  * Shared aura dispatcher for animated dice skins (board dice, preview cards, and lobby hero).
  */
@@ -2387,6 +2512,18 @@ export function DiceSkinAuraFX({
         scaleFactor={scaleFactor}
         count={scaleCount(10)}
         seed={seedOffset + 81}
+      />
+    )
+  }
+  if (skinId === 'black_cat') {
+    return (
+      <BlackCatMysticFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(14)}
+        seed={seedOffset + 91}
       />
     )
   }

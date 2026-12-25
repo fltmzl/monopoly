@@ -3,8 +3,10 @@ import { CloseCode, Room, type Client } from 'colyseus'
 import {
   DEFAULT_DICE_SKIN,
   DEFAULT_GAME_CONFIG,
+  DEFAULT_TEAM_COLORS,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  TEAM_IDS,
   createInitialGameState,
   decideAfkTurnAction,
   decideBotAction,
@@ -13,11 +15,13 @@ import {
   normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
+  normalizeTeamId,
   pickUnusedColor,
   type DiceSkinId,
   type GameAction,
   type GameConfig,
   type GameState,
+  type TeamId,
   type TokenShape,
 } from '../src/engine'
 import {
@@ -37,6 +41,7 @@ import {
   type RoomSnapshot,
   type SavedSeatBinding,
   type SavedSessionPayload,
+  type VictoryGachaEntry,
   type VictoryGachaState,
 } from '../src/multiplayer/protocol'
 import { defaultLeaderboardStore } from './leaderboardStore'
@@ -81,6 +86,7 @@ export class MonopolyRoom extends Room {
   private hostSessionId: string | null = null
   private maxSeats = 4
   private gameConfig: GameConfig = { ...DEFAULT_GAME_CONFIG }
+  private teamColors: Record<TeamId, string> = { ...DEFAULT_TEAM_COLORS }
   private seats: RoomSeat[] = []
   private gameState: GameState | null = null
   private chatMessages: ChatMessage[] = []
@@ -152,7 +158,10 @@ export class MonopolyRoom extends Room {
         accountUsername: null,
         diceSkin: DEFAULT_DICE_SKIN,
         isBot: defaultBot,
-        color: DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0],
+        color: this.gameConfig.teamMode
+          ? this.teamColors[TEAM_IDS[idx % 2]]
+          : (DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0]),
+        teamId: TEAM_IDS[idx % 2],
         token: DEFAULT_SEAT_TOKENS[idx] ?? 'crown',
         connected: false,
         filled: defaultBot,
@@ -258,6 +267,7 @@ export class MonopolyRoom extends Room {
           diceSkin: linkedProfile?.equippedDice ?? DEFAULT_DICE_SKIN,
           isBot: binding.wasBot,
           color: binding.color,
+          teamId: normalizeTeamId(binding.teamId, idx),
           token: binding.token,
           connected: false,
           filled: binding.wasBot,
@@ -272,6 +282,7 @@ export class MonopolyRoom extends Room {
         diceSkin: DEFAULT_DICE_SKIN,
         isBot: false,
         color: DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0],
+        teamId: TEAM_IDS[idx % 2],
         token: DEFAULT_SEAT_TOKENS[idx] ?? 'crown',
         connected: false,
         filled: false,
@@ -293,6 +304,7 @@ export class MonopolyRoom extends Room {
         playerId: p.id,
         name: p.name,
         color: p.color,
+        teamId: p.teamId ?? null,
         token: p.token,
         wasBot: !wasHuman,
         resumeKey,
@@ -347,6 +359,25 @@ export class MonopolyRoom extends Room {
     return this.getUsedColors(excludePlayerId).some((c) => c.toLowerCase() === lower)
   }
 
+  private syncTeamColorsToSeats() {
+    if (this.gameConfig.teamMode) {
+      for (const seat of this.seats) {
+        const tid = normalizeTeamId(seat.teamId, seat.seatIndex)
+        seat.teamId = tid
+        seat.color = this.teamColors[tid] ?? DEFAULT_TEAM_COLORS[tid]
+      }
+      return
+    }
+    const used: string[] = []
+    for (let i = 0; i < this.maxSeats; i += 1) {
+      const seat = this.seats[i]
+      if (!seat) continue
+      const unique = pickUnusedColor(used, seat.color)
+      used.push(unique)
+      seat.color = unique
+    }
+  }
+
   private stopAllTimers() {
     if (this.botTimer) {
       clearTimeout(this.botTimer)
@@ -391,6 +422,7 @@ export class MonopolyRoom extends Room {
           seat.name = payload.name.trim().slice(0, 20)
         }
         if (
+          !this.gameConfig.teamMode &&
           typeof payload.color === 'string' &&
           /^#[0-9a-fA-F]{6}$/.test(payload.color) &&
           !this.isColorTaken(payload.color, seat.playerId)
@@ -416,11 +448,53 @@ export class MonopolyRoom extends Room {
         !this.gameState ||
         this.gameState.phase !== 'game_over' ||
         !this.victoryGacha ||
-        !this.victoryGacha.eligible ||
-        this.victoryGacha.status !== 'ready'
+        !this.victoryGacha.eligible
       ) {
         return
       }
+      const callerSeat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!callerSeat || !callerSeat.accountUsername) return
+
+      const entries = this.victoryGacha.entries
+      if (entries && entries.length > 0) {
+        const entryIdx = entries.findIndex(
+          (e) => e.playerId === callerSeat.playerId && e.eligible && e.status === 'ready',
+        )
+        if (entryIdx === -1) return
+        const targetEntry = entries[entryIdx]
+        try {
+          const res = defaultLeaderboardStore.rollVictoryGachaByRoom(
+            this.victoryGacha.matchId,
+            targetEntry.username,
+          )
+          const nextEntries = entries.map((e, i) =>
+            i === entryIdx
+              ? {
+                  ...e,
+                  status: (res.alreadyComplete ? 'complete' : 'revealed') as VictoryGachaEntry['status'],
+                  unlockedDiceId: res.unlockedDiceId,
+                }
+              : e,
+          )
+          const isPrimary = this.victoryGacha.winnerPlayerId === callerSeat.playerId
+          this.victoryGacha = {
+            ...this.victoryGacha,
+            status: isPrimary
+              ? res.alreadyComplete
+                ? 'complete'
+                : 'revealed'
+              : this.victoryGacha.status,
+            unlockedDiceId: isPrimary ? res.unlockedDiceId : this.victoryGacha.unlockedDiceId,
+            entries: nextEntries,
+          }
+          this.broadcast('victory_gacha_update', this.victoryGacha)
+        } catch (err) {
+          console.warn('[MonopolyRoom] Failed to open team victory gacha:', err)
+        }
+        return
+      }
+
+      if (this.victoryGacha.status !== 'ready') return
       const winnerSeat = this.seats.find(
         (s) => s.playerId === this.victoryGacha?.winnerPlayerId && s.sessionId === client.sessionId,
       )
@@ -451,14 +525,17 @@ export class MonopolyRoom extends Room {
         if (!winnerSeat) return
 
         this.stopAllTimers()
-        const nextPlayers = this.gameState.players.map((p) =>
-          p.id === winnerSeat.playerId ? { ...p, bankrupt: false } : { ...p, bankrupt: true },
-        )
+        const winTeamId = this.gameState.config.teamMode ? (winnerSeat.teamId ?? 'team_1') : null
+        const nextPlayers = this.gameState.players.map((p) => {
+          const staysAlive = winTeamId ? p.teamId === winTeamId : p.id === winnerSeat.playerId
+          return staysAlive ? { ...p, bankrupt: false } : { ...p, bankrupt: true }
+        })
         this.gameState = {
           ...this.gameState,
           players: nextPlayers,
           phase: 'game_over',
           winnerId: winnerSeat.playerId,
+          winnerTeamId: winTeamId,
           pendingPropertyTileId: null,
           auction: null,
           pendingTrade: null,
@@ -529,9 +606,54 @@ export class MonopolyRoom extends Room {
         seat.accountUsername = null
         seat.diceSkin = DEFAULT_DICE_SKIN
         seat.name = `Bot ${BOT_NAMES[seat.seatIndex] ?? seat.seatIndex + 1}`
-        seat.color = pickUnusedColor(this.getUsedColors(seat.playerId), seat.color)
+        seat.teamId = normalizeTeamId(seat.teamId, seat.seatIndex)
+        seat.color = this.gameConfig.teamMode
+          ? (this.teamColors[seat.teamId] ?? DEFAULT_TEAM_COLORS[seat.teamId])
+          : pickUnusedColor(this.getUsedColors(seat.playerId), seat.color)
       }
       this.clearSeatResumeKeys(seat.playerId)
+      this.broadcastSnapshot()
+    })
+
+    this.onMessage<{ seatIndex?: number; teamId: TeamId }>('set_seat_team', (client, payload) => {
+      if (this.status !== 'waiting' || this.isResumedRoom) return
+      const targetSeat =
+        typeof payload?.seatIndex === 'number'
+          ? this.seats[payload.seatIndex]
+          : this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!targetSeat || targetSeat.seatIndex >= this.maxSeats) return
+      const isHost = client.sessionId === this.hostSessionId
+      const isOwnSeat = targetSeat.sessionId === client.sessionId
+      if (!isHost && !isOwnSeat) return
+
+      const nextTeamId = normalizeTeamId(payload?.teamId, targetSeat.seatIndex)
+      targetSeat.teamId = nextTeamId
+      if (this.gameConfig.teamMode) {
+        targetSeat.color = this.teamColors[nextTeamId] ?? DEFAULT_TEAM_COLORS[nextTeamId]
+      }
+      this.broadcastSnapshot()
+    })
+
+    this.onMessage<{ teamId: TeamId; color: string }>('set_team_color', (client, payload) => {
+      if (this.status !== 'waiting' || this.isResumedRoom) return
+      if (!payload || typeof payload.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(payload.color)) {
+        return
+      }
+      const nextTeamId = normalizeTeamId(payload.teamId)
+      const isHost = client.sessionId === this.hostSessionId
+      const callerSeat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!isHost && callerSeat?.teamId !== nextTeamId) return
+
+      const lower = payload.color.toLowerCase()
+      const takenByOtherTeam = TEAM_IDS.some(
+        (tid) => tid !== nextTeamId && this.teamColors[tid].toLowerCase() === lower,
+      )
+      if (takenByOtherTeam) return
+
+      this.teamColors[nextTeamId] = payload.color
+      if (this.gameConfig.teamMode) {
+        this.syncTeamColorsToSeats()
+      }
       this.broadcastSnapshot()
     })
 
@@ -560,7 +682,11 @@ export class MonopolyRoom extends Room {
       if (this.status !== 'waiting' || this.isResumedRoom || client.sessionId !== this.hostSessionId) {
         return
       }
+      const prevTeamMode = Boolean(this.gameConfig.teamMode)
       this.gameConfig = normalizeGameConfig({ ...this.gameConfig, ...payload })
+      if (Boolean(this.gameConfig.teamMode) !== prevTeamMode) {
+        this.syncTeamColorsToSeats()
+      }
       this.broadcastSnapshot()
     })
 
@@ -568,8 +694,16 @@ export class MonopolyRoom extends Room {
       if (this.status !== 'waiting' || this.isResumedRoom || client.sessionId !== this.hostSessionId) {
         return
       }
-      const activeSetups = seatsToPlayerSetups(this.seats.slice(0, this.maxSeats))
+      const activeSetups = seatsToPlayerSetups(
+        this.seats.slice(0, this.maxSeats),
+        Boolean(this.gameConfig.teamMode),
+        this.teamColors,
+      )
       if (activeSetups.length < 2) return
+      if (this.gameConfig.teamMode) {
+        const distinctTeams = new Set(activeSetups.map((s) => s.teamId).filter(Boolean))
+        if (distinctTeams.size < 2) return
+      }
 
       this.status = 'playing'
       this.pausedByHost = false
@@ -1208,7 +1342,11 @@ export class MonopolyRoom extends Room {
       seat.accountUsername = null
       seat.diceSkin = normalizeDiceSkinId(options.diceSkin)
     }
-    if (
+    if (this.gameConfig.teamMode) {
+      const tid = normalizeTeamId(seat.teamId, seat.seatIndex)
+      seat.teamId = tid
+      seat.color = this.teamColors[tid] ?? DEFAULT_TEAM_COLORS[tid]
+    } else if (
       typeof options.color === 'string' &&
       /^#[0-9a-fA-F]{6}$/.test(options.color) &&
       !this.isColorTaken(options.color, seat.playerId)
@@ -1498,10 +1636,17 @@ export class MonopolyRoom extends Room {
       .filter((u): u is string => Boolean(u))
     const winnerSeat = activeSeats.find((s) => s.playerId === this.gameState?.winnerId)
     const winnerPlayer = this.gameState.players.find((p) => p.id === this.gameState?.winnerId)
-    const winnerAccount =
-      winnerSeat && !winnerSeat.isBot && winnerSeat.accountUsername
-        ? winnerSeat.accountUsername
-        : null
+    const winnerTeamId = this.gameState.config.teamMode ? this.gameState.winnerTeamId ?? null : null
+    const winningTeamSeats =
+      winnerTeamId !== null
+        ? activeSeats.filter((s) => !s.isBot && s.accountUsername && s.teamId === winnerTeamId)
+        : winnerSeat && !winnerSeat.isBot && winnerSeat.accountUsername
+          ? [winnerSeat]
+          : []
+    const winnerUsernames = winningTeamSeats
+      .map((s) => s.accountUsername)
+      .filter((u): u is string => Boolean(u))
+    const winnerAccount = winnerUsernames[0] ?? null
 
     const matchId =
       this.matchId ?? `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
@@ -1510,19 +1655,35 @@ export class MonopolyRoom extends Room {
       roomCode: this.roomId,
       humanUsernames,
       winnerUsername: winnerAccount,
+      winnerUsernames,
       playerCount: this.gameState.players.length,
       turnNumber: this.gameState.turnNumber,
       allowSoloDevTest: allowSoloDevTest && process.env.NODE_ENV !== 'production',
     })
 
     if (outcome.recorded && outcome.winnerUsername && winnerAccount) {
+      const entries: VictoryGachaEntry[] = winningTeamSeats.map((s) => {
+        const outEntry = outcome.winnerEntries?.find(
+          (e) => e.username.toLowerCase() === s.accountUsername!.toLowerCase(),
+        )
+        const eligible = outEntry ? outEntry.eligibleForGacha : outcome.eligibleForGacha
+        return {
+          playerId: s.playerId,
+          username: outEntry?.username ?? s.accountUsername!,
+          eligible,
+          status: eligible ? 'ready' : 'complete',
+          unlockedDiceId: null,
+        }
+      })
+      const primaryEntry = entries[0]
       this.victoryGacha = {
         matchId,
-        winnerPlayerId: this.gameState.winnerId ?? '',
-        winnerUsername: outcome.winnerUsername,
-        eligible: true,
+        winnerPlayerId: primaryEntry?.playerId ?? this.gameState.winnerId ?? '',
+        winnerUsername: primaryEntry?.username ?? outcome.winnerUsername,
+        eligible: outcome.eligibleForGacha,
         status: outcome.eligibleForGacha ? 'ready' : 'complete',
         unlockedDiceId: null,
+        entries,
       }
     } else {
       this.victoryGacha = {
@@ -1642,6 +1803,7 @@ export class MonopolyRoom extends Room {
       playerId: b.playerId,
       name: b.name,
       color: b.color,
+      teamId: b.teamId ?? null,
       token: b.token,
       wasBot: b.wasBot,
       cash: b.cash,
@@ -1658,6 +1820,7 @@ export class MonopolyRoom extends Room {
       hostSessionId: this.hostSessionId,
       maxPlayers: this.maxSeats,
       config: this.gameConfig,
+      teamColors: this.teamColors,
       seats: this.seats,
       game: this.gameState,
       chatMessages: this.chatMessages,

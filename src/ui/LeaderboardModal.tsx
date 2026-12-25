@@ -1,5 +1,5 @@
 import { Dices, Loader2, RefreshCw, Trophy, X } from 'lucide-react'
-import { getDiceSkinMeta } from '../engine'
+import { DICE_SKINS, getDiceSkinMeta } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import {
   AuthAccountCard,
@@ -118,7 +118,7 @@ export function LeaderboardModal() {
                         <span>•</span>
                         <span className="inline-flex items-center gap-1 text-sky-300">
                           <Dices className="h-3 w-3" />
-                          {skinMeta.name} ({entry.unlockedCount}/11)
+                          {skinMeta.name} ({entry.unlockedCount}/{DICE_SKINS.length})
                         </span>
                       </div>
                     </div>

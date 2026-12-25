@@ -37,6 +37,7 @@ import {
   getRentPhaseMultiplier,
   getTileById,
   matchesTileSearchQuery,
+  teamOwnsFullColorGroup,
 } from '../engine'
 import type { ColorGroup, ComplexInvestment, GameState, HeldDeckCard, HiddenTrapKind, Player, Tile } from '../engine'
 import { canViewPlayerHiddenTraps, isPlayerControlledLocally, useGameStore } from '../store/gameStore'
@@ -700,7 +701,27 @@ export function PropertyWalletModal() {
                           ? utilityCount >= 2
                             ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
                             : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
-                          : `$${calculateTileRent(tile, owners, 7, houses, mortgaged, rentBoostByPlayer, embargoedGroups, player.passiveSkill, skillRentBoostByPlayer, rentPhase, complexInvestors)}`
+                          : `$${calculateTileRent(
+                              tile,
+                              owners,
+                              7,
+                              houses,
+                              mortgaged,
+                              rentBoostByPlayer,
+                              embargoedGroups,
+                              player.passiveSkill,
+                              skillRentBoostByPlayer,
+                              rentPhase,
+                              complexInvestors,
+                              Boolean(
+                                tile.group &&
+                                  teamOwnsFullColorGroup(
+                                    { owners, players, config: useGameStore.getState().game.config },
+                                    player.id,
+                                    tile.group,
+                                  ),
+                              ),
+                            )}`
 
                     return (
                       <button
@@ -838,6 +859,14 @@ export function PropertyWalletModal() {
                       skillRentBoostByPlayer,
                       rentPhase,
                       complexInvestors,
+                      Boolean(
+                        inspectTile.group &&
+                          teamOwnsFullColorGroup(
+                            { owners, players, config: useGameStore.getState().game.config },
+                            player.id,
+                            inspectTile.group,
+                          ),
+                      ),
                     )
             }
             note={

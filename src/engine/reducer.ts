@@ -6,6 +6,7 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   RAILROAD_RENT_LEVELS,
+  TEAM_LABELS,
   UTILITY_DICE_MULTIPLIERS,
   formatRentMultiplier,
   getBoardRoundFromPlayers,
@@ -15,6 +16,7 @@ import {
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
   normalizeGameConfig,
+  normalizeTeamId,
   pickUnusedColor,
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
@@ -51,6 +53,7 @@ import type {
   Player,
   PlayerSetupConfig,
   ReducerResult,
+  TeamId,
   Tile,
   TradeOffer,
 } from './types'
@@ -121,6 +124,37 @@ export function ownsFullColorGroup(
   if (!group) return false
   const groupTiles = BOARD_TILES.filter((t) => t.group === group)
   return groupTiles.length > 0 && groupTiles.every((t) => owners[t.id] === ownerId)
+}
+
+export function isTeammate(
+  state: Partial<Pick<GameState, 'players' | 'config'>>,
+  playerIdA: string | null | undefined,
+  playerIdB: string | null | undefined,
+): boolean {
+  if (!state.config?.teamMode || !playerIdA || !playerIdB || playerIdA === playerIdB) {
+    return false
+  }
+  const players = state.players ?? []
+  const pA = players.find((p) => p.id === playerIdA)
+  const pB = players.find((p) => p.id === playerIdB)
+  return Boolean(pA?.teamId && pB?.teamId && pA.teamId === pB.teamId)
+}
+
+export function teamOwnsFullColorGroup(
+  state: Pick<GameState, 'owners'> & Partial<Pick<GameState, 'players' | 'config'>>,
+  playerId: string,
+  group: Tile['group'],
+): boolean {
+  if (!group) return false
+  if (!state.config?.teamMode) {
+    return ownsFullColorGroup(state.owners, playerId, group)
+  }
+  const groupTiles = BOARD_TILES.filter((t) => t.group === group)
+  if (groupTiles.length === 0) return false
+  return groupTiles.every((t) => {
+    const owner = state.owners[t.id]
+    return Boolean(owner && (owner === playerId || isTeammate(state, playerId, owner)))
+  })
 }
 
 export function getColorGroupTiles(group: Tile['group']): Tile[] {
@@ -400,6 +434,7 @@ export function calculateTileRent(
   skillRentBoostByPlayer: Record<string, boolean> = {},
   rentPhase = 1,
   complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {},
+  isTeamFullGroup = false,
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId || mortgaged[tile.id]) return 0
@@ -420,7 +455,7 @@ export function calculateTileRent(
       ]
       rent = levels[level] ?? base
     } else {
-      rent = ownsFullColorGroup(owners, ownerId, tile.group) ? base * 2 : base
+      rent = ownsFullColorGroup(owners, ownerId, tile.group) || isTeamFullGroup ? base * 2 : base
     }
   } else if (tile.type === 'railroad') {
     const count = countOwnedByType(owners, ownerId, 'railroad')
@@ -461,15 +496,19 @@ export function calculateTileRent(
 }
 
 export function canFreeUpgradeTile(
-  state: Pick<GameState, 'owners' | 'houses' | 'mortgaged'>,
+  state: Pick<GameState, 'owners' | 'houses' | 'mortgaged'> & Partial<Pick<GameState, 'players' | 'config'>>,
   playerId: string,
   tileId: number,
   requireFullGroupEven = false,
 ): boolean {
   const tile = getTileById(tileId)
   const currLevel = state.houses[tileId] ?? 0
+  const ownerId = state.owners[tileId]
+  const canAccessTile = Boolean(
+    ownerId && (ownerId === playerId || isTeammate(state, playerId, ownerId)),
+  )
   if (
-    state.owners[tileId] !== playerId ||
+    !canAccessTile ||
     tile.type !== 'property' ||
     state.mortgaged[tileId] ||
     currLevel >= 5
@@ -479,7 +518,7 @@ export function canFreeUpgradeTile(
   if (!requireFullGroupEven) {
     return true
   }
-  if (!tile.group || !ownsFullColorGroup(state.owners, playerId, tile.group)) {
+  if (!tile.group || !teamOwnsFullColorGroup(state, playerId, tile.group)) {
     return false
   }
   const groupTiles = getColorGroupTiles(tile.group)
@@ -502,11 +541,16 @@ export interface PickpocketCandidate {
 export function getPickpocketCandidates(
   players: readonly Player[],
   casterId: string,
+  teamMode = false,
 ): PickpocketCandidate[] {
   const caster = players.find((p) => p.id === casterId)
   if (!caster) return []
   return players
-    .filter((p) => !p.bankrupt && p.id !== casterId)
+    .filter((p) => {
+      if (p.bankrupt || p.id === casterId) return false
+      if (teamMode && caster.teamId && p.teamId && caster.teamId === p.teamId) return false
+      return true
+    })
     .map((p) => {
       const forward = (p.position - caster.position + BOARD_SIZE) % BOARD_SIZE
       const backward = (caster.position - p.position + BOARD_SIZE) % BOARD_SIZE
@@ -529,8 +573,9 @@ export function getPickpocketCandidates(
 export function getPickpocketTargets(
   players: readonly Player[],
   casterId: string,
+  teamMode = false,
 ): PickpocketCandidate[] {
-  return getPickpocketCandidates(players, casterId).filter((c) => c.inRange)
+  return getPickpocketCandidates(players, casterId, teamMode).filter((c) => c.inRange)
 }
 
 export function canBuildHouse(
@@ -551,16 +596,18 @@ export function canBuildHouse(
   const baseCost = tile.houseCost ?? 100
   const currLevel = state.houses[tileId] ?? 0
   const player = state.players.find((p) => p.id === playerId)
+  const ownerId = state.owners[tileId]
   const cost = getEffectiveHouseCost(baseCost, player, useDiscount)
-  const split = getBuildPaymentSplit(state, playerId, tile.group, cost)
+  const split = getBuildPaymentSplit(state, ownerId ?? playerId, tile.group, cost)
 
   if (tile.type !== 'property' || !tile.group) {
     return { ok: false, reason: 'Bukan petak properti.', cost, nextLevel: currLevel }
   }
-  if (state.owners[tileId] !== playerId) {
-    return { ok: false, reason: 'Bukan milikmu.', cost, nextLevel: currLevel }
+  const canAccess = Boolean(ownerId && (ownerId === playerId || isTeammate(state, playerId, ownerId)))
+  if (!canAccess) {
+    return { ok: false, reason: 'Bukan milik tim kamu.', cost, nextLevel: currLevel }
   }
-  if (!ownsFullColorGroup(state.owners, playerId, tile.group)) {
+  if (!teamOwnsFullColorGroup(state, playerId, tile.group)) {
     return { ok: false, reason: 'Harus punya 1 komplek warna lengkap.', cost, nextLevel: currLevel }
   }
   const groupTiles = getColorGroupTiles(tile.group)
@@ -620,7 +667,7 @@ export function canBuildGroupHouses(
     return { ok: false, reason: 'Tidak memiliki grup warna.', tileIds: [], totalCost: 0, nextLevel: 0, isCatchUp: false }
   }
   const groupTiles = getColorGroupTiles(group)
-  if (!ownsFullColorGroup(state.owners, playerId, group)) {
+  if (!teamOwnsFullColorGroup(state, playerId, group)) {
     return {
       ok: false,
       reason: 'Harus punya 1 komplek warna lengkap.',
@@ -657,7 +704,8 @@ export function canBuildGroupHouses(
     (sum, t) => sum + getEffectiveHouseCost(t.houseCost ?? 100, player, false),
     0,
   )
-  const split = getBuildPaymentSplit(state, playerId, group, totalCost)
+  const complexOwnerId = getComplexSingleOwner(state.owners, group) ?? playerId
+  const split = getBuildPaymentSplit(state, complexOwnerId, group, totalCost)
   const isCatchUp = targetTiles.length < groupTiles.length
 
   if (!player || player.cash < split.ownerCost) {
@@ -816,9 +864,20 @@ function findNextActivePlayerIndex(players: Player[], fromIndex: number): number
   return fromIndex
 }
 
-function checkWinner(players: Player[]): Player | null {
+function checkWinner(
+  players: Player[],
+  teamMode = false,
+): { player: Player; teamId: TeamId | null } | null {
   const active = players.filter((p) => !p.bankrupt)
-  return active.length === 1 ? active[0] : null
+  if (active.length === 0) return null
+  if (!teamMode) {
+    return active.length === 1 ? { player: active[0], teamId: null } : null
+  }
+  const activeTeams = new Set(active.map((p) => p.teamId).filter((tid): tid is TeamId => Boolean(tid)))
+  if (activeTeams.size <= 1) {
+    return { player: active[0], teamId: active[0].teamId ?? null }
+  }
+  return null
 }
 
 function returnCardsToDeckBottom(
@@ -1057,8 +1116,11 @@ export function createInitialGameState(
   const activeOrder = useRandomSkills ? createDeckOrder(ACTIVE_SKILLS.length, shuffle) : []
   const assignedColors: string[] = []
   const players: Player[] = setups.map((s, idx) => {
-    const uniqueColor = pickUnusedColor(assignedColors, s.color)
+    const uniqueColor = config.teamMode
+      ? s.color
+      : pickUnusedColor(assignedColors, s.color)
     assignedColors.push(uniqueColor)
+    const teamId: TeamId | null = config.teamMode ? normalizeTeamId(s.teamId, idx) : null
     const passiveSkill = useRandomSkills
       ? PASSIVE_SKILLS[passiveOrder[idx % passiveOrder.length]].id
       : null
@@ -1070,6 +1132,7 @@ export function createInitialGameState(
       name: s.name,
       isBot: s.isBot,
       color: uniqueColor,
+      teamId,
       token: s.token,
       diceSkin: normalizeDiceSkinId(s.diceSkin),
       cash: config.startingCash,
@@ -1155,6 +1218,7 @@ export function createInitialGameState(
     communityChestCursor: 0,
     lastDrawnCard: null,
     winnerId: null,
+    winnerTeamId: null,
     logs: [
       chooseSkills
         ? 'Persiapan Skill: Setiap pemain memilih 1 Skill Pasif & 1 Skill Aktif sebelum undi urutan!'
@@ -1204,7 +1268,7 @@ export function normalizeGameState(
 ): GameState {
   const config = normalizeGameConfig(raw.config ?? fallbackConfig)
   const players: Player[] = Array.isArray(raw.players)
-    ? raw.players.map((p) => {
+    ? raw.players.map((p, idx) => {
         const heldJailCards = Array.isArray(p.heldJailCards)
           ? p.heldJailCards.filter(
               (c): c is HeldDeckCard =>
@@ -1247,6 +1311,7 @@ export function normalizeGameState(
           : []
         return {
           ...p,
+          teamId: config.teamMode ? normalizeTeamId(p.teamId, idx) : null,
           diceSkin: normalizeDiceSkinId(p.diceSkin),
           cash: typeof p.cash === 'number' && Number.isFinite(p.cash) ? p.cash : config.startingCash,
           position:
@@ -1496,6 +1561,7 @@ export function normalizeGameState(
         : 0,
     lastDrawnCard: raw.lastDrawnCard ?? null,
     winnerId: raw.winnerId ?? null,
+    winnerTeamId: config.teamMode && raw.winnerTeamId ? normalizeTeamId(raw.winnerTeamId) : null,
     logs: Array.isArray(raw.logs) ? raw.logs.slice(0, MAX_LOGS) : [],
   }
 }
@@ -1947,7 +2013,11 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
   }
 
   if (skillDef.id === 'pickpocket') {
-    const targets = getPickpocketTargets(state.players, currentPlayer.id)
+    const targets = getPickpocketTargets(
+      state.players,
+      currentPlayer.id,
+      Boolean(state.config.teamMode),
+    )
     if (targets.length === 0) return { state, events: [] }
     return {
       state: {
@@ -2003,7 +2073,14 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
 
   if (skillDef.id === 'freeze_rent') {
     const activeOppIds = new Set(
-      state.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id).map((p) => p.id),
+      state.players
+        .filter(
+          (p) =>
+            !p.bankrupt &&
+            p.id !== currentPlayer.id &&
+            !isTeammate(state, currentPlayer.id, p.id),
+        )
+        .map((p) => p.id),
     )
     const hasOppGroup = Object.entries(state.owners).some(([tidStr, owner]) => {
       if (!activeOppIds.has(owner)) return false
@@ -2031,9 +2108,9 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
     }
   }
 
-  // quick_upgrade (wajib set lengkap + bangun merata)
+  // quick_upgrade (wajib set lengkap + bangun merata; izinkan bantu bangun petak rekan setim)
   const hasUpgradeable = Object.entries(state.owners).some(([tidStr, owner]) => {
-    if (owner !== currentPlayer.id) return false
+    if (owner !== currentPlayer.id && !isTeammate(state, currentPlayer.id, owner)) return false
     return canFreeUpgradeTile(state, currentPlayer.id, Number(tidStr), true)
   })
   if (!hasUpgradeable) return { state, events: [] }
@@ -2562,7 +2639,13 @@ function findFirstOpponentTrapAlongPath(
     const cand = (from + step) % BOARD_SIZE
     const trap = traps.find((tr) => {
       if (tr.kind === 'net_snare') return false // Nets only trigger on exact/±1 landing, never mid-roll pass
-      if (tr.tileId !== cand || tr.ownerId === player.id) return false
+      if (
+        tr.tileId !== cand ||
+        tr.ownerId === player.id ||
+        isTeammate(state, player.id, tr.ownerId)
+      ) {
+        return false
+      }
       const owner = state.players.find((p) => p.id === tr.ownerId)
       return Boolean(owner && !owner.bankrupt)
     })
@@ -2585,7 +2668,7 @@ function findMatchingOpponentNetSnare(
   const traps = state.hiddenTraps ?? []
   if (traps.length === 0) return null
   const isOwnerActive = (ownerId: string) => {
-    if (ownerId === player.id) return false
+    if (ownerId === player.id || isTeammate(state, player.id, ownerId)) return false
     const owner = state.players.find((p) => p.id === ownerId)
     return Boolean(owner && !owner.bankrupt)
   }
@@ -3269,7 +3352,7 @@ function maybeTransitionToInvestmentOffer(
     return { state: { ...state, phase: fallbackPhase }, events }
   }
   const ownerId = state.owners[tileId]
-  if (!ownerId || ownerId === playerId) {
+  if (!ownerId || ownerId === playerId || isTeammate(state, playerId, ownerId)) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
   const owner = state.players.find((p) => p.id === ownerId && !p.bankrupt)
@@ -3843,6 +3926,20 @@ function resolveTileLanding(
       }
     }
 
+    if (isTeammate(state, playerId, ownerId)) {
+      const ownerName = state.players.find((p) => p.id === ownerId)?.name ?? 'rekan setim'
+      const message = `🤝 Singgah gratis ($0) di ${landedTile.name} milik rekan setim (${ownerName})!`
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, message),
+        },
+        events,
+      }
+    }
+
     if (state.mortgaged[landedTile.id]) {
       const message = `${landedTile.name} sedang digadaikan — bebas sewa!`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
@@ -3905,6 +4002,9 @@ function resolveTileLanding(
     }
 
     const ownerPassive = state.reverseRentCasterId ? null : owner?.passiveSkill
+    const isTeamFullGroup = Boolean(
+      landedTile.group && teamOwnsFullColorGroup(state, ownerId, landedTile.group),
+    )
     const rawRent = calculateTileRent(
       landedTile,
       state.owners,
@@ -3917,6 +4017,7 @@ function resolveTileLanding(
       state.skillRentBoostByPlayer,
       state.rentPhase ?? 1,
       state.complexInvestors,
+      isTeamFullGroup,
     )
     if (owner && !owner.bankrupt && rawRent > 0) {
       if (state.reverseRentCasterId) {
@@ -4639,9 +4740,12 @@ function handleBuildHouse(
   if (!check.ok) return { state, events: [] }
 
   const tile = getTileById(tileId)
+  const tileOwnerId = state.owners[tileId] ?? currentPlayer.id
+  const tileOwnerName = state.players.find((p) => p.id === tileOwnerId)?.name ?? 'rekan'
+  const isHelpingTeammate = tileOwnerId !== currentPlayer.id
   const costWithoutCard = getEffectiveHouseCost(tile.houseCost ?? 100, currentPlayer, false)
   const savedAmount = willUseDiscount ? Math.max(0, costWithoutCard - check.cost) : 0
-  const split = getBuildPaymentSplit(state, currentPlayer.id, tile.group, check.cost)
+  const split = getBuildPaymentSplit(state, tileOwnerId, tile.group, check.cost)
 
   let nextChanceOrder = state.chanceOrder
   let nextChestOrder = state.communityChestOrder
@@ -4714,7 +4818,7 @@ function handleBuildHouse(
       preVal,
       check.cost,
       shortfall,
-      currentPlayer.id,
+      tileOwnerId,
       `Bangun ${label} di ${tile.shortName}`,
       events,
     )
@@ -4724,13 +4828,15 @@ function handleBuildHouse(
 
   const coPaySuffix =
     split.investor && split.investorCost > 0
-      ? ` (Pemilik $${split.ownerCost}, Investor ${split.investor.name} $${split.investorCost})`
+      ? ` (Tim $${split.ownerCost}, Investor ${split.investor.name} $${split.investorCost})`
       : ''
+  const buildActionVerb = isHelpingTeammate ? `bantu bangun` : `membangun`
+  const ownerNote = isHelpingTeammate ? ` milik ${tileOwnerName}` : ''
   let logs = appendLog(
     state.logs,
     willUseDiscount
-      ? `🏷️ ${currentPlayer.name} pakai Voucher Diskon 50% membangun ${label} di ${tile.name} ($${check.cost}, hemat $${savedAmount})${coPaySuffix}!`
-      : `${currentPlayer.name} membangun ${label} di ${tile.name} ($${check.cost})${coPaySuffix}.`,
+      ? `🏷️ ${currentPlayer.name} pakai Voucher Diskon 50% ${buildActionVerb} ${label} di ${tile.name}${ownerNote} ($${check.cost}, hemat $${savedAmount})${coPaySuffix}!`
+      : `${currentPlayer.name} ${buildActionVerb} ${label} di ${tile.name}${ownerNote} ($${check.cost})${coPaySuffix}.`,
   )
   for (const dl of dilutionLogs) logs = appendLog(logs, dl)
 
@@ -4759,7 +4865,8 @@ function handleBuildGroupHouses(
   const plan = canBuildGroupHouses(state, currentPlayer.id, group)
   if (!plan.ok || plan.tileIds.length === 0) return { state, events: [] }
 
-  const split = getBuildPaymentSplit(state, currentPlayer.id, group, plan.totalCost)
+  const complexOwnerId = getComplexSingleOwner(state.owners, group) ?? currentPlayer.id
+  const split = getBuildPaymentSplit(state, complexOwnerId, group, plan.totalCost)
   const players = state.players.map((p) => {
     if (p.id === currentPlayer.id) return { ...p, cash: p.cash - split.ownerCost }
     if (split.investor && p.id === split.investor.id && split.investorCost > 0) {
@@ -4803,7 +4910,7 @@ function handleBuildGroupHouses(
       preVal,
       plan.totalCost,
       shortfall,
-      currentPlayer.id,
+      complexOwnerId,
       `Bangun Sekomplek ${COLOR_GROUP_LABELS[group]}`,
       events,
     )
@@ -5725,13 +5832,23 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     }
   }
 
+  const teamInheritor =
+    !creditor && state.config.teamMode && currentPlayer.teamId
+      ? workingPlayers
+          .filter(
+            (p) => !p.bankrupt && p.id !== currentPlayer.id && p.teamId === currentPlayer.teamId,
+          )
+          .sort((a, b) => b.cash - a.cash)[0]
+      : undefined
+  const assetRecipientId = creditor?.id ?? teamInheritor?.id
+
   const settled = settleBankruptcy(
     workingPlayers,
     state.owners,
     state.houses,
     state.mortgaged,
     currentPlayer.id,
-    creditor?.id,
+    assetRecipientId,
     state.complexInvestors ?? {},
   )
   const decksAfterBankrupt = returnCardsToDeckBottom(
@@ -5750,13 +5867,30 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     state.logs,
     `${currentPlayer.name} menyatakan BANGKRUT (tidak sanggup melunasi ${debt.reasonLabel})!`,
   )
+  if (teamInheritor) {
+    logs = appendLog(
+      logs,
+      `🤝 Harta warisan tim: aset properti & kartu ${currentPlayer.name} diwariskan ke rekan setim (${teamInheritor.name})!`,
+    )
+  }
   if (bankruptDividendLog) logs = appendLog(logs, bankruptDividendLog)
   for (const invLog of settled.investmentLogs) logs = appendLog(logs, invLog)
 
-  const winner = checkWinner(settled.players)
-  if (winner) {
-    events.push({ type: 'GAME_WON', winnerId: winner.id })
-    logs = appendLog(logs, `${winner.name} memenangkan permainan!`)
+  const winResult = checkWinner(settled.players, Boolean(state.config.teamMode))
+  if (winResult) {
+    const winLabel =
+      winResult.teamId && state.config.teamMode
+        ? `${TEAM_LABELS[winResult.teamId]} (${settled.players
+            .filter((p) => p.teamId === winResult.teamId)
+            .map((p) => p.name)
+            .join(' & ')})`
+        : winResult.player.name
+    events.push({
+      type: 'GAME_WON',
+      winnerId: winResult.player.id,
+      ...(winResult.teamId ? { winnerTeamId: winResult.teamId } : {}),
+    })
+    logs = appendLog(logs, `${winLabel} memenangkan permainan!`)
     return {
       state: {
         ...state,
@@ -5771,7 +5905,8 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         pendingDebt: null,
         pendingAmnesty: null,
         phase: 'game_over',
-        winnerId: winner.id,
+        winnerId: winResult.player.id,
+        winnerTeamId: winResult.teamId,
         logs,
       },
       events,
@@ -6093,6 +6228,7 @@ function handleResolveCardTarget(
     if (
       !fromOwner ||
       fromOwner.id === currentPlayer.id ||
+      isTeammate(state, currentPlayer.id, fromOwner.id) ||
       fromOwner.bankrupt ||
       (state.houses[tid] ?? 0) >= 5 ||
       isTileProtectedByInvestor(state, tid)
@@ -6144,6 +6280,7 @@ function handleResolveCardTarget(
     if (
       !opp ||
       opp.id === currentPlayer.id ||
+      isTeammate(state, currentPlayer.id, opp.id) ||
       opp.bankrupt ||
       (state.houses[targetId] ?? 0) >= 5 ||
       isTileProtectedByInvestor(state, targetId)
@@ -6219,7 +6356,13 @@ function handleResolveCardTarget(
     if (tid === undefined) return { state, events: [] }
     const ownerId = state.owners[tid]
     const owner = state.players.find((p) => p.id === ownerId)
-    if (!owner || owner.id === currentPlayer.id || owner.bankrupt || state.mortgaged[tid]) {
+    if (
+      !owner ||
+      owner.id === currentPlayer.id ||
+      isTeammate(state, currentPlayer.id, owner.id) ||
+      owner.bankrupt ||
+      state.mortgaged[tid]
+    ) {
       return { state, events: [] }
     }
     const tile = getTileById(tid)
@@ -6259,7 +6402,13 @@ function handleResolveCardTarget(
     const ownerId = state.owners[tid]
     const owner = state.players.find((p) => p.id === ownerId)
     const currLevel = state.houses[tid] ?? 0
-    if (!owner || owner.id === currentPlayer.id || owner.bankrupt || currLevel <= 0) {
+    if (
+      !owner ||
+      owner.id === currentPlayer.id ||
+      isTeammate(state, currentPlayer.id, owner.id) ||
+      owner.bankrupt ||
+      currLevel <= 0
+    ) {
       return { state, events: [] }
     }
     const blocked = tryConsumeDefenderShield(state, currentPlayer, owner, cardAct)
@@ -6300,7 +6449,7 @@ function handleResolveCardTarget(
     const groupTiles = getColorGroupTiles(group)
     const hasOppOwner = groupTiles.some((t) => {
       const o = state.owners[t.id]
-      return Boolean(o && o !== currentPlayer.id)
+      return Boolean(o && o !== currentPlayer.id && !isTeammate(state, currentPlayer.id, o))
     })
     if (!hasOppOwner) return { state, events: [] }
 
@@ -6328,7 +6477,9 @@ function handleResolveCardTarget(
 
   if (cardAct.kind === 'deport_opponent') {
     const targetPid = action.targetPlayerId
-    if (!targetPid || targetPid === currentPlayer.id) return { state, events: [] }
+    if (!targetPid || targetPid === currentPlayer.id || isTeammate(state, currentPlayer.id, targetPid)) {
+      return { state, events: [] }
+    }
     const targetPlayer = state.players.find((p) => p.id === targetPid)
     if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.inJail) {
       return { state, events: [] }
@@ -6487,7 +6638,11 @@ function handleResolveCardTarget(
 
   if (cardAct.kind === 'pickpocket') {
     const targetPid = action.targetPlayerId
-    const validTargets = getPickpocketTargets(state.players, currentPlayer.id)
+    const validTargets = getPickpocketTargets(
+      state.players,
+      currentPlayer.id,
+      Boolean(state.config.teamMode),
+    )
     const match = validTargets.find((t) => t.player.id === targetPid)
     if (!match) {
       return { state, events: [] }
@@ -6754,7 +6909,9 @@ function handleResolveCardTarget(
 
   if (cardAct.kind === 'swap_position') {
     const targetPid = action.targetPlayerId
-    if (!targetPid || targetPid === currentPlayer.id) return { state, events: [] }
+    if (!targetPid || targetPid === currentPlayer.id || isTeammate(state, currentPlayer.id, targetPid)) {
+      return { state, events: [] }
+    }
     const targetPlayer = state.players.find((p) => p.id === targetPid)
     if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.inJail) {
       return { state, events: [] }
@@ -7553,7 +7710,11 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
 
     const activeOpponentIds = new Set(
-      baseState.players.filter((p) => !p.bankrupt && p.id !== playerId).map((p) => p.id),
+      baseState.players
+        .filter(
+          (p) => !p.bankrupt && p.id !== playerId && !isTeammate(baseState, playerId, p.id),
+        )
+        .map((p) => p.id),
     )
     const myNonHotelTiles = Object.entries(baseState.owners)
       .filter(([tidStr, owner]) => {
@@ -7580,7 +7741,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
         const tid = Number(tidStr)
         const t = getTileById(tid)
         return (
-          owner === playerId &&
+          (owner === playerId || isTeammate(baseState, playerId, owner)) &&
           t.type === 'property' &&
           !baseState.mortgaged[tid] &&
           (baseState.houses[tid] ?? 0) < 5
@@ -7588,7 +7749,11 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       })
       .map(([tidStr]) => Number(tidStr))
     const swappableOpponents = baseState.players.filter(
-      (p) => !p.bankrupt && p.id !== playerId && !p.inJail,
+      (p) =>
+        !p.bankrupt &&
+        p.id !== playerId &&
+        !isTeammate(baseState, playerId, p.id) &&
+        !p.inJail,
     )
     const oppMortgageableTiles = Object.entries(baseState.owners)
       .filter(([tidStr, owner]) => {

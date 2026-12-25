@@ -11,6 +11,7 @@ import {
   getComplexInvestment,
   getComplexSingleOwner,
   getTileById,
+  isTeammate,
   isTileBlockedFromTrade,
   matchesTileSearchQuery,
   type ColorGroup,
@@ -939,6 +940,7 @@ export function TradeModal() {
           <div className="mb-4 flex flex-wrap gap-1.5">
             {partnerOptions.map((p) => {
               const selected = p.id === partner.id
+              const sameTeam = currentPlayer ? isTeammate(game, currentPlayer.id, p.id) : false
               return (
                 <button
                   key={p.id}
@@ -961,6 +963,15 @@ export function TradeModal() {
                     style={{ backgroundColor: p.color }}
                   />
                   <span className="max-w-[120px] truncate">{p.name}</span>
+                  {sameTeam && (
+                    <span
+                      className={`rounded px-1 text-[9px] font-black uppercase ${
+                        selected ? 'bg-slate-950/20 text-slate-950' : 'bg-emerald-500/25 text-emerald-300'
+                      }`}
+                    >
+                      🤝 Rekan
+                    </span>
+                  )}
                   <span className="shrink-0 opacity-75">(${p.cash})</span>
                 </button>
               )
