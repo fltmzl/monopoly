@@ -51,6 +51,7 @@ import {
   getTileHighlightTexture,
   getVignetteOverlayTexture,
   getWatArunTexture,
+  getJatengCourtyardTexture,
   getWorldMapTexture,
 } from './boardTextures'
 
@@ -1225,6 +1226,544 @@ function BuildFireworks3DFX({
   )
 }
 
+function MenaraTerataiHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Royal plaza plinth */}
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.31, 0.34, 0.028, 16]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.044, 0]} receiveShadow>
+        <cylinderGeometry args={[0.24, 0.27, 0.036, 16]} />
+        <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
+      </mesh>
+      {/* Ground pavilion */}
+      <mesh position={[0, 0.1, 0]} castShadow>
+        <cylinderGeometry args={[0.14, 0.18, 0.09, 12]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+      </mesh>
+      {/* Sleek central tower shaft */}
+      <mesh position={[0, 0.48, 0]} castShadow>
+        <cylinderGeometry args={[0.048, 0.072, 0.72, 12]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.3} metalness={0.15} />
+      </mesh>
+      {/* 4 vertical architectural ribs */}
+      {[0, 1, 2, 3].map((i) => {
+        const ang = (i * Math.PI) / 2
+        return (
+          <mesh key={i} position={[Math.cos(ang) * 0.06, 0.45, Math.sin(ang) * 0.06]} castShadow>
+            <boxGeometry args={[0.016, 0.66, 0.016]} />
+            <meshStandardMaterial color={ownerColor} roughness={0.35} />
+          </mesh>
+        )
+      })}
+      {/* Glowing observation deck cylinder */}
+      <mesh position={[0, 0.84, 0]} castShadow>
+        <cylinderGeometry args={[0.145, 0.115, 0.09, 16]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.55} roughness={0.2} />
+      </mesh>
+      {/* Sculpted 8-petal Lotus (Teratai) crown */}
+      {Array.from({ length: 8 }).map((_, i) => {
+        const ang = (i / 8) * Math.PI * 2
+        return (
+          <mesh
+            key={i}
+            position={[Math.cos(ang) * 0.13, 0.88, Math.sin(ang) * 0.13]}
+            rotation={[Math.sin(ang) * 0.45, -ang, -Math.cos(ang) * 0.45]}
+            castShadow
+          >
+            <coneGeometry args={[0.055, 0.19, 4]} />
+            <meshStandardMaterial color={ownerColor} roughness={0.3} metalness={0.2} />
+          </mesh>
+        )
+      })}
+      {/* Golden lotus heart & spire */}
+      <mesh position={[0, 0.96, 0]} castShadow>
+        <cylinderGeometry args={[0.008, 0.032, 0.24, 10]} />
+        <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={0.4} metalness={0.75} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 1.09, 0]}>
+        <sphereGeometry args={[0.022, 12, 10]} />
+        <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={0.8} />
+      </mesh>
+    </group>
+  )
+}
+
+function CandiBorobudurHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Owner royal plinth */}
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.68, 0.028, 0.46]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.4} />
+      </mesh>
+      {/* 3 stepped square volcanic-stone terraces */}
+      <mesh position={[0, 0.075, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.58, 0.095, 0.38]} />
+        <meshStandardMaterial color="#64748b" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.165, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.46, 0.09, 0.31]} />
+        <meshStandardMaterial color="#78716c" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.35, 0.085, 0.24]} />
+        <meshStandardMaterial color="#57534e" roughness={0.85} />
+      </mesh>
+      {/* 2 circular Arupadhatu terraces */}
+      <mesh position={[0, 0.325, 0]} castShadow>
+        <cylinderGeometry args={[0.16, 0.18, 0.065, 16]} />
+        <meshStandardMaterial color="#78716c" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 0.385, 0]} castShadow>
+        <cylinderGeometry args={[0.11, 0.13, 0.055, 16]} />
+        <meshStandardMaterial color="#64748b" roughness={0.8} />
+      </mesh>
+      {/* Surrounding miniature bell stupas */}
+      {Array.from({ length: 8 }).map((_, i) => {
+        const ang = (i / 8) * Math.PI * 2
+        return (
+          <group key={i} position={[Math.cos(ang) * 0.135, 0.365, Math.sin(ang) * 0.135]}>
+            <mesh castShadow>
+              <coneGeometry args={[0.024, 0.065, 8]} />
+              <meshStandardMaterial color="#44403c" roughness={0.8} />
+            </mesh>
+          </group>
+        )
+      })}
+      {/* Grand central Stupa Induk */}
+      <mesh position={[0, 0.48, 0]} castShadow>
+        <cylinderGeometry args={[0.042, 0.082, 0.14, 16]} />
+        <meshStandardMaterial color="#475569" roughness={0.75} />
+      </mesh>
+      <mesh position={[0, 0.61, 0]} castShadow>
+        <coneGeometry args={[0.022, 0.14, 10]} />
+        <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.35} metalness={0.7} roughness={0.25} />
+      </mesh>
+    </group>
+  )
+}
+
+function CandiPrambananHotelModel({ ownerColor }: { ownerColor: string }) {
+  const towers: { x: number; h: number; w: number }[] = [
+    { x: -0.19, h: 0.56, w: 0.13 },
+    { x: 0, h: 0.78, w: 0.17 },
+    { x: 0.19, h: 0.56, w: 0.13 },
+  ]
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.68, 0.028, 0.38]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.052, 0]} receiveShadow>
+        <boxGeometry args={[0.6, 0.05, 0.31]} />
+        <meshStandardMaterial color="#57534e" roughness={0.85} />
+      </mesh>
+      {towers.map((t, idx) => (
+        <group key={idx} position={[t.x, 0.077, 0]}>
+          <mesh position={[0, t.h * 0.22, 0]} castShadow>
+            <boxGeometry args={[t.w, t.h * 0.44, t.w]} />
+            <meshStandardMaterial color="#44403c" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, t.h * 0.54, 0]} castShadow>
+            <boxGeometry args={[t.w * 0.78, t.h * 0.22, t.w * 0.78]} />
+            <meshStandardMaterial color="#57534e" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, t.h * 0.74, 0]} castShadow>
+            <coneGeometry args={[t.w * 0.48, t.h * 0.32, 4]} />
+            <meshStandardMaterial color="#292524" roughness={0.8} />
+          </mesh>
+          <mesh position={[0, t.h * 0.93, 0]}>
+            <coneGeometry args={[0.018, 0.08, 8]} />
+            <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={0.4} metalness={0.7} roughness={0.25} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+function TuguJogjaHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.3, 0.33, 0.028, 16]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.3, 0.07, 0.3]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 0.14, 0]} castShadow>
+        <boxGeometry args={[0.21, 0.09, 0.21]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.35} />
+      </mesh>
+      {/* Classic white Tugu obelisk with gold trim */}
+      <mesh position={[0, 0.44, 0]} castShadow>
+        <cylinderGeometry args={[0.055, 0.082, 0.52, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.42, 0]}>
+        <torusGeometry args={[0.072, 0.011, 8, 16]} />
+        <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0.72, 0]} castShadow>
+        <boxGeometry args={[0.14, 0.04, 0.14]} />
+        <meshStandardMaterial color="#facc15" metalness={0.65} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, 0.85, 0]} castShadow>
+        <coneGeometry args={[0.048, 0.22, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.99, 0]}>
+        <sphereGeometry args={[0.032, 12, 10]} />
+        <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={0.85} metalness={0.7} roughness={0.2} />
+      </mesh>
+    </group>
+  )
+}
+
+function LawangSewuHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.7, 0.028, 0.38]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      {/* Main colonial wing */}
+      <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.62, 0.26, 0.24]} />
+        <meshStandardMaterial color="#fef3c7" roughness={0.45} />
+      </mesh>
+      {/* Terracotta main hip roof */}
+      <PitchedHipRoof
+        width={0.65}
+        depth={0.27}
+        height={0.14}
+        position={[0, 0.36, 0]}
+        color="#c2410c"
+      />
+      {/* Twin iconic Lawang Sewu corner towers & domes */}
+      {[-0.24, 0.24].map((x) => (
+        <group key={x} position={[x, 0.29, 0.04]}>
+          <mesh position={[0, 0.12, 0]} castShadow>
+            <cylinderGeometry args={[0.072, 0.08, 0.24, 8]} />
+            <meshStandardMaterial color="#fffbeb" roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 0.27, 0]} castShadow>
+            <sphereGeometry args={[0.072, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color={ownerColor} roughness={0.35} metalness={0.25} />
+          </mesh>
+          <mesh position={[0, 0.37, 0]}>
+            <coneGeometry args={[0.012, 0.1, 8]} />
+            <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
+      {/* Arched doors ("seribu pintu") */}
+      {[-0.14, -0.05, 0.05, 0.14].map((x) => (
+        <mesh key={x} position={[x, 0.13, 0.123]}>
+          <boxGeometry args={[0.045, 0.14, 0.01]} />
+          <meshStandardMaterial color="#1e3a8a" emissive="#38bdf8" emissiveIntensity={0.25} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function MenaraKudusHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.56, 0.028, 0.38]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.4} />
+      </mesh>
+      {/* Red-brick Hindu-Javanese stepped base */}
+      <mesh position={[0, 0.09, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.3, 0.13, 0.26]} />
+        <meshStandardMaterial color="#b45309" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.24, 0]} castShadow>
+        <boxGeometry args={[0.22, 0.18, 0.2]} />
+        <meshStandardMaterial color="#9a3412" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.42, 0]} castShadow>
+        <boxGeometry args={[0.16, 0.2, 0.16]} />
+        <meshStandardMaterial color="#b45309" roughness={0.85} />
+      </mesh>
+      {/* Upper wooden bedug pavilion */}
+      <mesh position={[0, 0.56, 0]} castShadow>
+        <boxGeometry args={[0.13, 0.1, 0.13]} />
+        <meshStandardMaterial color="#fef3c7" roughness={0.5} />
+      </mesh>
+      {/* 2-tier Javanese Meru roof in ownerColor */}
+      <PitchedHipRoof width={0.26} depth={0.26} height={0.1} position={[0, 0.65, 0]} color={ownerColor} />
+      <PitchedHipRoof width={0.17} depth={0.17} height={0.11} position={[0, 0.74, 0]} color={ownerColor} />
+      <mesh position={[0, 0.83, 0]}>
+        <coneGeometry args={[0.018, 0.08, 8]} />
+        <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.2} />
+      </mesh>
+    </group>
+  )
+}
+
+function PendopoKeratonHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Royal Pendopo courtyard plinth */}
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.68, 0.028, 0.42]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.048, 0]} receiveShadow>
+        <boxGeometry args={[0.58, 0.04, 0.34]} />
+        <meshStandardMaterial color="#fef3c7" roughness={0.5} />
+      </mesh>
+      {/* Inner carved Dalem wall */}
+      <mesh position={[0, 0.145, 0]} castShadow>
+        <boxGeometry args={[0.32, 0.16, 0.2]} />
+        <meshStandardMaterial color="#78350f" roughness={0.65} />
+      </mesh>
+      {/* 4 Soko Guru teak pillars */}
+      {[
+        [-0.22, -0.12],
+        [0.22, -0.12],
+        [-0.22, 0.12],
+        [0.22, 0.12],
+      ].map(([px, pz], idx) => (
+        <mesh key={idx} position={[px, 0.15, pz]} castShadow>
+          <cylinderGeometry args={[0.018, 0.022, 0.17, 8]} />
+          <meshStandardMaterial color="#92400e" roughness={0.55} />
+        </mesh>
+      ))}
+      {/* Grand 2-tier Joglo roof: wide lower skirt + soaring upper brunjung */}
+      <PitchedHipRoof width={0.64} depth={0.4} height={0.11} position={[0, 0.285, 0]} color={ownerColor} />
+      <PitchedHipRoof width={0.34} depth={0.24} height={0.22} position={[0, 0.44, 0]} color={ownerColor} />
+      {/* Golden mustaka ridge crown */}
+      <mesh position={[0, 0.57, 0]}>
+        <boxGeometry args={[0.14, 0.026, 0.026]} />
+        <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.35} metalness={0.75} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0.62, 0]}>
+        <coneGeometry args={[0.022, 0.09, 8]} />
+        <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} />
+      </mesh>
+    </group>
+  )
+}
+
+function MonumenBawangTegalHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Maritime coastal plaza plinth */}
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.31, 0.34, 0.028, 16]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.055, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.22, 0.26, 0.06, 12]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+      </mesh>
+      {/* Sculpted crimson-gold Bawang Merah Brebes monument dome */}
+      <mesh position={[0, 0.24, 0]} scale={[1, 1.15, 1]} castShadow>
+        <sphereGeometry args={[0.16, 14, 12]} />
+        <meshStandardMaterial color="#9f1239" roughness={0.35} metalness={0.2} />
+      </mesh>
+      {/* Golden onion-shoot crown spire */}
+      <mesh position={[0, 0.48, 0]} castShadow>
+        <coneGeometry args={[0.065, 0.26, 8]} />
+        <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.35} metalness={0.75} roughness={0.2} />
+      </mesh>
+      {/* 4 coastal monument pillars around plaza */}
+      {[0, 1, 2, 3].map((i) => {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4
+        return (
+          <mesh key={i} position={[Math.cos(ang) * 0.22, 0.17, Math.sin(ang) * 0.22]} castShadow>
+            <cylinderGeometry args={[0.022, 0.028, 0.22, 8]} />
+            <meshStandardMaterial color={ownerColor} roughness={0.35} />
+          </mesh>
+        )
+      })}
+    </group>
+  )
+}
+
+function MercusuarPantaiWiduriHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Turquoise sea & wooden pier base */}
+      <mesh position={[0, 0.012, 0]} receiveShadow>
+        <boxGeometry args={[0.68, 0.024, 0.42]} />
+        <meshStandardMaterial color="#0284c7" roughness={0.25} />
+      </mesh>
+      <mesh position={[-0.08, 0.04, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.46, 0.04, 0.3]} />
+        <meshStandardMaterial color="#b45309" roughness={0.7} />
+      </mesh>
+      {/* Tall striped coastal Lighthouse (Mercusuar) */}
+      <mesh position={[-0.14, 0.16, 0]} castShadow>
+        <cylinderGeometry args={[0.095, 0.115, 0.2, 12]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      <mesh position={[-0.14, 0.35, 0]} castShadow>
+        <cylinderGeometry args={[0.08, 0.095, 0.19, 12]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.35} />
+      </mesh>
+      <mesh position={[-0.14, 0.53, 0]} castShadow>
+        <cylinderGeometry args={[0.068, 0.08, 0.18, 12]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      {/* Glowing lighthouse beacon room + domed cap */}
+      <mesh position={[-0.14, 0.67, 0]}>
+        <cylinderGeometry args={[0.062, 0.062, 0.1, 12]} />
+        <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={1.1} roughness={0.15} />
+      </mesh>
+      <mesh position={[-0.14, 0.76, 0]} castShadow>
+        <coneGeometry args={[0.082, 0.11, 12]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      {/* Seaside beach cottage beside lighthouse */}
+      <mesh position={[0.14, 0.13, 0.02]} castShadow>
+        <boxGeometry args={[0.2, 0.14, 0.18]} />
+        <meshStandardMaterial color="#fffbeb" roughness={0.45} />
+      </mesh>
+      <PitchedHipRoof width={0.24} depth={0.22} height={0.1} position={[0.14, 0.25, 0.02]} color={ownerColor} />
+    </group>
+  )
+}
+
+function MuseumBatikPekalonganHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.7, 0.028, 0.4]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      {/* Wide heritage gallery main wing */}
+      <mesh position={[0, 0.15, -0.02]} castShadow receiveShadow>
+        <boxGeometry args={[0.62, 0.24, 0.24]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.4} />
+      </mesh>
+      {/* Front white neoclassical colonnade pillars */}
+      {[-0.22, -0.11, 0.11, 0.22].map((x) => (
+        <mesh key={x} position={[x, 0.14, 0.13]} castShadow>
+          <cylinderGeometry args={[0.018, 0.02, 0.22, 8]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+        </mesh>
+      ))}
+      {/* Central grand Batik pediment portico */}
+      <mesh position={[0, 0.21, 0.11]} castShadow>
+        <boxGeometry args={[0.22, 0.22, 0.12]} />
+        <meshStandardMaterial color="#fef3c7" roughness={0.45} />
+      </mesh>
+      {/* Golden Batik Kawung medallion emblem on pediment */}
+      <mesh position={[0, 0.26, 0.175]}>
+        <torusGeometry args={[0.048, 0.014, 8, 16]} />
+        <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.35} metalness={0.75} roughness={0.2} />
+      </mesh>
+      {/* Mansard heritage roof in ownerColor */}
+      <PitchedHipRoof width={0.66} depth={0.3} height={0.16} position={[0, 0.35, -0.01]} color={ownerColor} />
+      <mesh position={[0, 0.47, -0.01]} castShadow>
+        <sphereGeometry args={[0.065, 12, 10]} />
+        <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.22} />
+      </mesh>
+    </group>
+  )
+}
+
+function BentengPendemCilacapHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.7, 0.028, 0.42]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.4} />
+      </mesh>
+      {/* Historic red-brick & stone fortress main bastion */}
+      <mesh position={[0, 0.13, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.56, 0.2, 0.3]} />
+        <meshStandardMaterial color="#78716c" roughness={0.88} />
+      </mesh>
+      {/* Dark arched fortress tunnel entrance */}
+      <mesh position={[0, 0.1, 0.154]}>
+        <boxGeometry args={[0.12, 0.14, 0.015]} />
+        <meshStandardMaterial color="#1c1917" roughness={0.9} />
+      </mesh>
+      {/* Battlement merlons along front & back ramparts */}
+      {[-0.2, -0.09, 0.09, 0.2].map((x) => (
+        <mesh key={x} position={[x, 0.255, 0.13]} castShadow>
+          <boxGeometry args={[0.06, 0.05, 0.04]} />
+          <meshStandardMaterial color="#a8a29e" roughness={0.85} />
+        </mesh>
+      ))}
+      {/* Twin circular stone bastion watchtowers with ownerColor conical roofs */}
+      {[-0.27, 0.27].map((x) => (
+        <group key={x} position={[x, 0.028, 0.02]}>
+          <mesh position={[0, 0.19, 0]} castShadow>
+            <cylinderGeometry args={[0.09, 0.105, 0.38, 12]} />
+            <meshStandardMaterial color="#9a3412" roughness={0.82} />
+          </mesh>
+          <mesh position={[0, 0.43, 0]} castShadow>
+            <coneGeometry args={[0.11, 0.14, 12]} />
+            <meshStandardMaterial color={ownerColor} roughness={0.35} />
+          </mesh>
+        </group>
+      ))}
+      {/* Central fortress command keep */}
+      <mesh position={[0, 0.29, -0.03]} castShadow>
+        <boxGeometry args={[0.24, 0.14, 0.16]} />
+        <meshStandardMaterial color="#a8a29e" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.43, -0.03]}>
+        <cylinderGeometry args={[0.01, 0.01, 0.18, 6]} />
+        <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.25} />
+      </mesh>
+    </group>
+  )
+}
+
+function TebingMengantiGoaHotelModel({ ownerColor }: { ownerColor: string }) {
+  return (
+    <group>
+      {/* Ocean lagoon plinth */}
+      <mesh position={[0, 0.012, 0]} receiveShadow>
+        <boxGeometry args={[0.7, 0.024, 0.42]} />
+        <meshStandardMaterial color="#0ea5e9" roughness={0.22} />
+      </mesh>
+      {/* Dramatic sculpted coastal Karst cliff & cave arch */}
+      <mesh position={[-0.14, 0.18, -0.02]} castShadow receiveShadow>
+        <dodecahedronGeometry args={[0.22, 0]} />
+        <meshStandardMaterial color="#57534e" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.14, 0.15, -0.02]} castShadow receiveShadow>
+        <dodecahedronGeometry args={[0.19, 0]} />
+        <meshStandardMaterial color="#78716c" roughness={0.9} />
+      </mesh>
+      {/* Lush emerald grass hilltop cap */}
+      <mesh position={[-0.08, 0.34, -0.02]} scale={[1.3, 0.45, 0.95]} castShadow>
+        <dodecahedronGeometry args={[0.2, 1]} />
+        <meshStandardMaterial color="#16a34a" roughness={0.78} />
+      </mesh>
+      {/* Iconic white & ownerColor hilltop Menganti viewing gazebo */}
+      <mesh position={[-0.08, 0.46, -0.02]} castShadow>
+        <cylinderGeometry args={[0.09, 0.1, 0.12, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.35} />
+      </mesh>
+      <mesh position={[-0.08, 0.58, -0.02]} castShadow>
+        <coneGeometry args={[0.15, 0.14, 8]} />
+        <meshStandardMaterial color={ownerColor} roughness={0.35} />
+      </mesh>
+      {/* Glowing golden cave crystal arch light */}
+      <mesh position={[0.02, 0.1, 0.1]}>
+        <sphereGeometry args={[0.065, 10, 8]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.8} />
+      </mesh>
+    </group>
+  )
+}
+
 function PropertyBuildings3D({
   position,
   scale = 1,
@@ -1244,7 +1783,70 @@ function PropertyBuildings3D({
 }) {
   if (level <= 0) return null
 
+  const isJateng = Boolean(countryCode?.startsWith('jt_'))
+
   if (level >= 5) {
+    if (isJateng) {
+      const jtLandmarkKey =
+        countryCode === 'jt_purwokerto'
+          ? 'jt_teratai'
+          : tileId === 50
+            ? 'jt_prambanan'
+            : countryCode === 'jt_jogja'
+              ? 'jt_tugu'
+              : countryCode === 'jt_magelang'
+                ? 'jt_borobudur'
+                : countryCode === 'jt_semarang'
+                  ? 'jt_lawangsewu'
+                  : countryCode === 'jt_kudus'
+                    ? 'jt_menarakudus'
+                    : countryCode === 'jt_brebes'
+                      ? 'jt_bawang'
+                      : countryCode === 'jt_pemalang'
+                        ? 'jt_mercusuar'
+                        : countryCode === 'jt_pekalongan'
+                          ? 'jt_batik'
+                          : countryCode === 'jt_cilacap'
+                            ? 'jt_benteng'
+                            : countryCode === 'jt_kebumen'
+                              ? 'jt_menganti'
+                              : 'jt_pendopo'
+      return (
+        <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
+          <PopScaleGroup
+            position={[0, 0, 0]}
+            triggerKey={`hotel-${jtLandmarkKey}-${bounceNonce}`}
+          >
+            {jtLandmarkKey === 'jt_teratai' ? (
+              <MenaraTerataiHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_prambanan' ? (
+              <CandiPrambananHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_tugu' ? (
+              <TuguJogjaHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_borobudur' ? (
+              <CandiBorobudurHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_lawangsewu' ? (
+              <LawangSewuHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_menarakudus' ? (
+              <MenaraKudusHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_bawang' ? (
+              <MonumenBawangTegalHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_mercusuar' ? (
+              <MercusuarPantaiWiduriHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_batik' ? (
+              <MuseumBatikPekalonganHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_benteng' ? (
+              <BentengPendemCilacapHotelModel ownerColor={ownerColor} />
+            ) : jtLandmarkKey === 'jt_menganti' ? (
+              <TebingMengantiGoaHotelModel ownerColor={ownerColor} />
+            ) : (
+              <PendopoKeratonHotelModel ownerColor={ownerColor} />
+            )}
+          </PopScaleGroup>
+        </group>
+      )
+    }
+
     const region = getHotelRegion(countryCode)
     const landmarkKey =
       tileId === 8
@@ -1284,6 +1886,149 @@ function PropertyBuildings3D({
 
   const count = Math.min(4, Math.max(1, level))
   const offsets = HOUSE_ROW_X[count] ?? HOUSE_ROW_X[1]
+
+  if (isJateng) {
+    const jtHouseStyle =
+      countryCode === 'jt_brebes' ||
+      countryCode === 'jt_pemalang' ||
+      countryCode === 'jt_cilacap' ||
+      countryCode === 'jt_kebumen'
+        ? 'coastal'
+        : countryCode === 'jt_pekalongan' || countryCode === 'jt_semarang'
+          ? 'colonial'
+          : countryCode === 'jt_magelang' || countryCode === 'jt_kudus'
+            ? 'highland'
+            : 'joglo'
+
+    return (
+      <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
+        {offsets.map((x, idx) => {
+          const spec = HOUSE_STAGE_SPECS[idx] ?? HOUSE_STAGE_SPECS[0]
+          const wallH = Math.min(spec.wallH, 0.18 + idx * 0.03)
+          if (jtHouseStyle === 'coastal') {
+            // Villa Pesisir / Rumah Panggung Pantai
+            return (
+              <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-jt-c-${idx}-${bounceNonce}`}>
+                <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[spec.width + 0.02, 0.05, spec.depth + 0.02]} />
+                  <meshStandardMaterial color="#92400e" roughness={0.75} />
+                </mesh>
+                <mesh position={[0, 0.05 + wallH / 2, 0]} castShadow>
+                  <boxGeometry args={[spec.width * 0.9, wallH, spec.depth * 0.88]} />
+                  <meshStandardMaterial color="#f0f9ff" roughness={0.4} />
+                </mesh>
+                <mesh position={[0, 0.05 + wallH * 0.55, spec.depth * 0.45]}>
+                  <boxGeometry args={[spec.width * 0.52, wallH * 0.42, 0.012]} />
+                  <meshStandardMaterial color="#0284c7" emissive="#38bdf8" emissiveIntensity={0.25} />
+                </mesh>
+                <mesh position={[0, 0.05 + wallH + spec.roofH * 0.45, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+                  <coneGeometry args={[spec.width * 0.82, spec.roofH * 1.05, 4]} />
+                  <meshStandardMaterial color={ownerColor} roughness={0.4} />
+                </mesh>
+              </PopScaleGroup>
+            )
+          }
+          if (jtHouseStyle === 'colonial') {
+            // Rumah Indis / Heritage Kota Lama & Batik Pekalongan
+            return (
+              <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-jt-i-${idx}-${bounceNonce}`}>
+                <mesh position={[0, 0.015, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[spec.width + 0.024, 0.03, spec.depth + 0.024]} />
+                  <meshStandardMaterial color="#e7e5e4" roughness={0.5} />
+                </mesh>
+                <mesh position={[0, 0.03 + (wallH + 0.04) / 2, 0]} castShadow>
+                  <boxGeometry args={[spec.width, wallH + 0.04, spec.depth]} />
+                  <meshStandardMaterial color="#ffffff" roughness={0.38} />
+                </mesh>
+                <mesh position={[0, 0.03 + wallH + 0.045, 0]}>
+                  <boxGeometry args={[spec.width + 0.028, 0.02, spec.depth + 0.028]} />
+                  <meshStandardMaterial color={ownerColor} roughness={0.35} />
+                </mesh>
+                <PitchedHipRoof
+                  width={spec.width + 0.02}
+                  depth={spec.depth + 0.02}
+                  height={spec.roofH * 0.9}
+                  position={[0, 0.03 + wallH + 0.055 + (spec.roofH * 0.9) / 2, 0]}
+                  color="#c2410c"
+                />
+              </PopScaleGroup>
+            )
+          }
+          if (jtHouseStyle === 'highland') {
+            // Cottage Batu Candi / Meru Magelang & Kudus
+            return (
+              <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-jt-h-${idx}-${bounceNonce}`}>
+                <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[spec.width + 0.025, 0.08, spec.depth + 0.025]} />
+                  <meshStandardMaterial color="#57534e" roughness={0.88} />
+                </mesh>
+                <mesh position={[0, 0.08 + wallH * 0.45, 0]} castShadow>
+                  <boxGeometry args={[spec.width * 0.86, wallH * 0.9, spec.depth * 0.86]} />
+                  <meshStandardMaterial color="#b45309" roughness={0.75} />
+                </mesh>
+                <PitchedHipRoof
+                  width={spec.width + 0.04}
+                  depth={spec.depth + 0.04}
+                  height={spec.roofH * 0.6}
+                  position={[0, 0.08 + wallH * 0.9 + spec.roofH * 0.3, 0]}
+                  color={ownerColor}
+                />
+                <PitchedHipRoof
+                  width={spec.width * 0.7}
+                  depth={spec.depth * 0.7}
+                  height={spec.roofH * 0.6}
+                  position={[0, 0.08 + wallH * 0.9 + spec.roofH * 0.78, 0]}
+                  color={ownerColor}
+                />
+                <PitchedHipRoof
+                  width={spec.width * 0.42}
+                  depth={spec.depth * 0.42}
+                  height={spec.roofH * 0.55}
+                  position={[0, 0.08 + wallH * 0.9 + spec.roofH * 1.22, 0]}
+                  color={ownerColor}
+                />
+              </PopScaleGroup>
+            )
+          }
+          // Rumah Joglo Keraton (Solo, Jogja, Purwokerto)
+          return (
+            <PopScaleGroup key={idx} position={[x, 0, 0]} triggerKey={`house-jt-${idx}-${bounceNonce}`}>
+              <mesh position={[0, 0.014, 0]} castShadow receiveShadow>
+                <boxGeometry args={[spec.width + 0.028, 0.028, spec.depth + 0.028]} />
+                <meshStandardMaterial color="#d6d3d1" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, 0.028 + wallH / 2, 0]} castShadow receiveShadow>
+                <boxGeometry args={[spec.width * 0.92, wallH, spec.depth * 0.92]} />
+                <meshStandardMaterial color="#fef3c7" roughness={0.55} />
+              </mesh>
+              <mesh position={[0, 0.028 + wallH - 0.012, 0]}>
+                <boxGeometry args={[spec.width + 0.01, 0.022, spec.depth + 0.01]} />
+                <meshStandardMaterial color="#78350f" roughness={0.6} />
+              </mesh>
+              <PitchedHipRoof
+                width={spec.width + 0.06}
+                depth={spec.depth + 0.06}
+                height={spec.roofH * 0.65}
+                position={[0, 0.028 + wallH + (spec.roofH * 0.65) / 2, 0]}
+                color={ownerColor}
+              />
+              <PitchedHipRoof
+                width={spec.width * 0.62}
+                depth={spec.depth * 0.62}
+                height={spec.roofH * 0.95}
+                position={[0, 0.028 + wallH + spec.roofH * 0.6 + (spec.roofH * 0.95) / 2 - 0.015, 0]}
+                color={ownerColor}
+              />
+              <mesh position={[0, 0.028 + wallH + spec.roofH * 1.55, 0]}>
+                <sphereGeometry args={[0.014, 8, 8]} />
+                <meshStandardMaterial color="#facc15" metalness={0.75} roughness={0.25} />
+              </mesh>
+            </PopScaleGroup>
+          )
+        })}
+      </group>
+    )
+  }
 
   return (
     <group position={position} rotation={[0, Math.PI, 0]} scale={[scale, scale, scale]}>
@@ -2038,7 +2783,10 @@ export const Board3D = memo(function Board3D() {
   const metrics = useMemo(() => getBoardMetrics(boardSize), [boardSize])
   const transforms = useMemo(() => getTileTransforms(boardSize), [boardSize])
 
-  const worldMapTex = useMemo(() => getWorldMapTexture(), [])
+  const worldMapTex = useMemo(
+    () => (boardPreset === 'jateng_56' ? getJatengCourtyardTexture() : getWorldMapTexture()),
+    [boardPreset],
+  )
   const undianTex = useMemo(() => getCardDeckTexture('undian'), [])
   const pasporTex = useMemo(() => getCardDeckTexture('paspor'), [])
   const oakTexH = useMemo(() => getOakFrameTexture(false), [])

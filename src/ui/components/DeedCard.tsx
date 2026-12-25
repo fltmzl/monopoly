@@ -8,7 +8,32 @@ import {
   formatRentMultiplier,
   getRentPhaseMultiplier,
 } from '../../engine'
-import type { Tile } from '../../engine'
+import type { AsianCountryCode, Tile } from '../../engine'
+
+const REGION_LABEL_BY_CODE: Partial<Record<AsianCountryCode, string>> = {
+  jt_brebes: 'Brebes',
+  jt_pemalang: 'Pemalang',
+  jt_pekalongan: 'Pekalongan',
+  jt_cilacap: 'Cilacap',
+  jt_kebumen: 'Kebumen',
+  jt_kudus: 'Kudus',
+  jt_magelang: 'Magelang',
+  jt_semarang: 'Semarang',
+  jt_solo: 'Solo',
+  jt_jogja: 'Yogyakarta',
+  jt_purwokerto: 'Purwokerto',
+  vn: 'Vietnam',
+  kh: 'Kamboja',
+  th: 'Thailand',
+  my: 'Malaysia',
+  in: 'India',
+  id: 'Indonesia',
+  cn: 'Tiongkok',
+  kr: 'Korea Selatan',
+  jp: 'Jepang',
+  ae: 'UEA',
+  sg: 'Singapura',
+}
 import { CountryFlag } from './CountryFlag'
 
 export interface DeedCardProps {
@@ -237,14 +262,28 @@ export function DeedCard({
 
                   <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
                     <span
-                      className={`max-w-[68px] text-[10px] leading-tight font-extrabold lowercase ${
+                      className={`max-w-[90px] text-[10px] leading-tight font-extrabold lowercase ${
                         useDarkTextOnFront ? 'text-slate-800/80' : 'text-white/90'
                       }`}
                     >
                       {subtitle}
                     </span>
-                    {tile.isCountryHub && tile.countryCode && (
-                      <CountryFlag code={tile.countryCode} className="h-5 w-8" />
+                    {tile.countryCode && (
+                      <div className="flex items-center gap-1.5">
+                        <CountryFlag
+                          code={tile.countryCode}
+                          className={tile.countryCode.startsWith('jt_') ? 'h-8 w-8 sm:h-9 sm:w-9' : 'h-5 w-8'}
+                        />
+                        {REGION_LABEL_BY_CODE[tile.countryCode] && (
+                          <span
+                            className={`text-[11px] font-black tracking-wide sm:text-xs ${
+                              useDarkTextOnFront ? 'text-slate-900' : 'text-white game-text-shadow'
+                            }`}
+                          >
+                            {REGION_LABEL_BY_CODE[tile.countryCode]}
+                          </span>
+                        )}
+                      </div>
                     )}
                     {phaseMultiplier > 1 && (
                       <span className="inline-flex items-center whitespace-nowrap rounded-full border border-amber-300/60 bg-slate-950/75 px-2.5 py-0.5 text-[10px] font-black text-amber-300 shadow-xs backdrop-blur-xs">

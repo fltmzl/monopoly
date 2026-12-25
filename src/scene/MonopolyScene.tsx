@@ -88,7 +88,9 @@ export function MonopolyScene() {
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
   const currentPlayerId = players[currentPlayerIndex]?.id
+  const isJateng = boardPreset === 'jateng_56'
   const isMegaTropical = boardPreset === 'mega_56'
+  const isLargeBoard = isMegaTropical || isJateng
 
   const enableShadows = graphicsQuality !== 'low'
   const dpr: [number, number] =
@@ -98,7 +100,7 @@ export function MonopolyScene() {
         ? [1, 1.25]
         : [1, 1.5]
   const shadowMapSize = graphicsQuality === 'high' ? 2048 : 1024
-  const shadowBound = isMegaTropical ? 16 : 12
+  const shadowBound = isLargeBoard ? 16 : 12
 
   return (
     <div className="absolute inset-0 h-full w-full touch-none">
@@ -110,27 +112,30 @@ export function MonopolyScene() {
         gl={{ powerPreference: 'high-performance', antialias: graphicsQuality !== 'low' }}
         camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 220 }}
       >
-        <color attach="background" args={[isMegaTropical ? '#f4bc8e' : '#2b1b10']} />
+        <color
+          attach="background"
+          args={[isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10']}
+        />
         <fog
           attach="fog"
           args={[
-            isMegaTropical ? '#f4bc8e' : '#2b1b10',
-            isMegaTropical ? 52 : 28,
-            isMegaTropical ? 148 : 60,
+            isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10',
+            isLargeBoard ? 56 : 28,
+            isLargeBoard ? 168 : 60,
           ]}
         />
 
         <hemisphereLight
           args={[
-            isMegaTropical ? '#fff7ed' : '#fff7ed',
-            isMegaTropical ? '#0ea5e9' : '#2a180d',
-            isMegaTropical ? 1.38 : 1.05,
+            isJateng ? '#fff2cc' : '#fff7ed',
+            isJateng ? '#3f6236' : isMegaTropical ? '#0ea5e9' : '#2a180d',
+            isJateng ? 1.4 : isMegaTropical ? 1.38 : 1.05,
           ]}
         />
         <directionalLight
-          position={isMegaTropical ? [14, 16, -10] : [10, 18, 12]}
-          intensity={isMegaTropical ? 1.8 : 1.65}
-          color={isMegaTropical ? '#fff2d6' : '#fffbeb'}
+          position={isLargeBoard ? [14, 16, -10] : [10, 18, 12]}
+          intensity={isJateng ? 1.85 : isMegaTropical ? 1.8 : 1.65}
+          color={isJateng ? '#fff0cf' : isMegaTropical ? '#fff2d6' : '#fffbeb'}
           castShadow={enableShadows}
           shadow-mapSize-width={shadowMapSize}
           shadow-mapSize-height={shadowMapSize}

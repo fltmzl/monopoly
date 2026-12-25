@@ -257,10 +257,10 @@ export function TileInspector() {
   const hoveredHouseLevel = hoveredTile ? (houses[hoveredTile.id] ?? 0) : 0
   const hoveredMortgaged = hoveredTile ? Boolean(mortgaged[hoveredTile.id]) : false
   const selectedBuyFirstBlocker =
-    tile && !ownerId ? isTileLockedByCountryBuyFirst(tile, owners, countryBuyFirst) : null
+    tile && !ownerId ? isTileLockedByCountryBuyFirst(tile, owners, countryBuyFirst, config) : null
   const hoveredBuyFirstBlocker =
     hoveredTile && !hoveredOwnerId
-      ? isTileLockedByCountryBuyFirst(hoveredTile, owners, countryBuyFirst)
+      ? isTileLockedByCountryBuyFirst(hoveredTile, owners, countryBuyFirst, config)
       : null
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const phaseMultiplierLabel = formatRentMultiplier(phaseMultiplier)

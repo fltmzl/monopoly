@@ -158,7 +158,7 @@ export function getPresetEconomyDefaults(preset: BoardPreset): {
   startingCash: number
   goSalary: number
 } {
-  return preset === 'mega_56'
+  return preset === 'mega_56' || preset === 'jateng_56'
     ? { startingCash: 2000, goSalary: 400 }
     : { startingCash: STARTING_CASH, goSalary: GO_SALARY }
 }
@@ -169,7 +169,9 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
     return Math.max(min, Math.min(max, num))
   }
   const boardPreset: BoardPreset =
-    partial?.boardPreset === 'mega_56' || partial?.boardPreset === 'standard_40'
+    partial?.boardPreset === 'mega_56' ||
+    partial?.boardPreset === 'jateng_56' ||
+    partial?.boardPreset === 'standard_40'
       ? partial.boardPreset
       : (DEFAULT_GAME_CONFIG.boardPreset ?? 'standard_40')
   const economyDefaults = getPresetEconomyDefaults(boardPreset)
@@ -969,19 +971,607 @@ export const MEGA_BOARD_TILES: readonly Tile[] = [
   cloneWithId(srcTile(39), 55), // Marina Bay Sands
 ]
 
+// Peta Mega 56 Petak — JAWA TENGAH (dengan Purwokerto sebagai properti paling mahal!)
+export const JATENG_BOARD_TILES: readonly Tile[] = [
+  // SISI 1 (0..13) — Pantura Barat & Pesisir Utara Barat
+  cloneWithId(srcTile(0), 0), // BERANGKAT (MULAI)
+  {
+    id: 1,
+    name: 'Kota Brebes',
+    shortName: 'Brebes',
+    type: 'property',
+    group: 'brown',
+    countryCode: 'jt_brebes',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-01-brebes.jpg',
+    price: 60,
+    baseRent: 2,
+    rentLevels: [2, 10, 30, 90, 160, 250],
+    houseCost: 50,
+    mortgageValue: 30,
+  },
+  cloneWithId(srcTile(2), 2), // Paspor Traveling
+  {
+    id: 3,
+    name: 'Telaga Renjeng Brebes',
+    shortName: 'Telaga Renjeng',
+    type: 'property',
+    group: 'brown',
+    countryCode: 'jt_brebes',
+    image: '/landmarks/jateng/jt-01-brebes.jpg',
+    price: 60,
+    baseRent: 4,
+    rentLevels: [4, 20, 60, 180, 320, 450],
+    houseCost: 50,
+    mortgageValue: 30,
+  },
+  {
+    id: 4,
+    name: 'Kota Pemalang',
+    shortName: 'Pemalang',
+    type: 'property',
+    group: 'teal',
+    countryCode: 'jt_pemalang',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-04-pemalang.jpg',
+    price: 80,
+    baseRent: 4,
+    rentLevels: [4, 20, 60, 180, 320, 450],
+    houseCost: 50,
+    mortgageValue: 40,
+  },
+  {
+    id: 5,
+    name: 'Pantai Widuri',
+    shortName: 'Widuri',
+    type: 'property',
+    group: 'teal',
+    countryCode: 'jt_pemalang',
+    image: '/landmarks/jateng/jt-05-widuri.jpg',
+    price: 90,
+    baseRent: 5,
+    rentLevels: [5, 25, 75, 225, 360, 500],
+    houseCost: 50,
+    mortgageValue: 45,
+  },
+  {
+    id: 6,
+    name: 'Pajak Daerah Jateng',
+    shortName: 'Pajak Daerah',
+    type: 'tax',
+    image: '/landmarks/tile-04-beacukai.webp',
+    taxAmount: 200,
+  },
+  {
+    id: 7,
+    name: 'Stasiun Tegal',
+    shortName: 'St. Tegal',
+    type: 'railroad',
+    image: '/landmarks/jateng/jt-07-st-tegal.jpg',
+    price: 200,
+    baseRent: 25,
+    mortgageValue: 100,
+  },
+  {
+    id: 8,
+    name: 'Balai Lelang Jateng',
+    shortName: 'Lelang Jateng',
+    type: 'global_auction',
+    image: '/landmarks/tile-mega-auction.webp',
+  },
+  {
+    id: 9,
+    name: 'Kota Pekalongan',
+    shortName: 'Pekalongan',
+    type: 'property',
+    group: 'lightBlue',
+    countryCode: 'jt_pekalongan',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-09-kotapekalongan.jpg',
+    price: 100,
+    baseRent: 6,
+    rentLevels: [6, 30, 90, 270, 400, 550],
+    houseCost: 50,
+    mortgageValue: 50,
+  },
+  cloneWithId(srcTile(7), 10), // Kartu Undian
+  {
+    id: 11,
+    name: 'Museum Batik Pekalongan',
+    shortName: 'Museum Batik',
+    type: 'property',
+    group: 'lightBlue',
+    countryCode: 'jt_pekalongan',
+    image: '/landmarks/jateng/jt-09-pekalongan.jpg',
+    price: 100,
+    baseRent: 6,
+    rentLevels: [6, 30, 90, 270, 400, 550],
+    houseCost: 50,
+    mortgageValue: 50,
+  },
+  {
+    id: 12,
+    name: 'Tol Trans-Jawa Pejagan',
+    shortName: 'Tol Pejagan',
+    type: 'toll_bridge',
+    image: '/landmarks/tile-mega-tollbridge.webp',
+    price: 500,
+    baseRent: 100,
+    mortgageValue: 250,
+  },
+  {
+    id: 13,
+    name: 'Pantai Slamaran',
+    shortName: 'Slamaran',
+    type: 'property',
+    group: 'lightBlue',
+    countryCode: 'jt_pekalongan',
+    image: '/landmarks/jateng/jt-13-slamaran.jpg',
+    price: 120,
+    baseRent: 8,
+    rentLevels: [8, 40, 100, 300, 450, 600],
+    houseCost: 50,
+    mortgageValue: 60,
+  },
+
+  // SISI 2 (14..27) — Cilacap, Kebumen & Kudus-Karimunjawa
+  cloneWithId(srcTile(10), 14), // Penjara
+  {
+    id: 15,
+    name: 'Kota Cilacap',
+    shortName: 'Cilacap',
+    type: 'property',
+    group: 'pink',
+    countryCode: 'jt_cilacap',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-15-cilacap.jpg',
+    price: 140,
+    baseRent: 10,
+    rentLevels: [10, 50, 150, 450, 625, 750],
+    houseCost: 100,
+    mortgageValue: 70,
+  },
+  {
+    id: 16,
+    name: 'PLN Jawa Tengah',
+    shortName: 'PLN Jateng',
+    type: 'utility',
+    image: '/landmarks/tile-12-listrik.webp',
+    price: 150,
+    mortgageValue: 75,
+  },
+  {
+    id: 17,
+    name: 'Pantai Teluk Penyu',
+    shortName: 'Teluk Penyu',
+    type: 'property',
+    group: 'pink',
+    countryCode: 'jt_cilacap',
+    image: '/landmarks/jateng/jt-17-telukpenyu.jpg',
+    price: 140,
+    baseRent: 10,
+    rentLevels: [10, 50, 150, 450, 625, 750],
+    houseCost: 100,
+    mortgageValue: 70,
+  },
+  {
+    id: 18,
+    name: 'Benteng Pendem',
+    shortName: 'Benteng Pendem',
+    type: 'property',
+    group: 'pink',
+    countryCode: 'jt_cilacap',
+    image: '/landmarks/jateng/jt-18-benteng.jpg',
+    price: 160,
+    baseRent: 12,
+    rentLevels: [12, 60, 180, 500, 700, 900],
+    houseCost: 100,
+    mortgageValue: 80,
+  },
+  {
+    id: 19,
+    name: 'Bandara Ahmad Yani',
+    shortName: 'B. Ahmad Yani',
+    type: 'railroad',
+    image: '/landmarks/jateng/jt-19-ahmadyani.jpg',
+    price: 200,
+    baseRent: 25,
+    mortgageValue: 100,
+  },
+  {
+    id: 20,
+    name: 'Kota Kebumen',
+    shortName: 'Kebumen',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'jt_kebumen',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-20-kebumen.jpg',
+    price: 170,
+    baseRent: 12,
+    rentLevels: [12, 60, 180, 500, 700, 900],
+    houseCost: 100,
+    mortgageValue: 85,
+  },
+  {
+    id: 21,
+    name: 'Pantai Menganti',
+    shortName: 'P. Menganti',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'jt_kebumen',
+    image: '/landmarks/jateng/jt-21-menganti.jpg',
+    price: 170,
+    baseRent: 12,
+    rentLevels: [12, 60, 180, 500, 700, 900],
+    houseCost: 100,
+    mortgageValue: 85,
+  },
+  {
+    id: 22,
+    name: 'Goa Jatijajar',
+    shortName: 'Goa Jatijajar',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'jt_kebumen',
+    image: '/landmarks/jateng/jt-22-jatijajar.jpg',
+    price: 180,
+    baseRent: 14,
+    rentLevels: [14, 70, 200, 550, 750, 950],
+    houseCost: 100,
+    mortgageValue: 90,
+  },
+  {
+    id: 23,
+    name: 'Kota Kudus',
+    shortName: 'Kudus',
+    type: 'property',
+    group: 'orange',
+    countryCode: 'jt_kudus',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-23-kudus.jpg',
+    price: 180,
+    baseRent: 14,
+    rentLevels: [14, 70, 200, 550, 750, 950],
+    houseCost: 100,
+    mortgageValue: 90,
+  },
+  cloneWithId(srcTile(17), 24), // Paspor Traveling
+  {
+    id: 25,
+    name: 'Menara Kudus',
+    shortName: 'Menara Kudus',
+    type: 'property',
+    group: 'orange',
+    countryCode: 'jt_kudus',
+    image: '/landmarks/jateng/jt-25-menarakudus.jpg',
+    price: 180,
+    baseRent: 14,
+    rentLevels: [14, 70, 200, 550, 750, 950],
+    houseCost: 100,
+    mortgageValue: 90,
+  },
+  {
+    id: 26,
+    name: 'Paragon Mall Semarang',
+    shortName: 'Paragon Mall',
+    type: 'commercial_hub',
+    image: '/landmarks/jateng/jt-26-paragon.jpg',
+    price: 250,
+    baseRent: 60,
+    rentLevels: [60, 170, 350, 600, 600, 600],
+    houseCost: 150,
+    mortgageValue: 125,
+  },
+  {
+    id: 27,
+    name: 'Museum Kretek Kudus',
+    shortName: 'Museum Kretek',
+    type: 'property',
+    group: 'orange',
+    countryCode: 'jt_kudus',
+    image: '/landmarks/jateng/jt-27-museumkretek.jpg',
+    price: 200,
+    baseRent: 16,
+    rentLevels: [16, 80, 220, 600, 800, 1000],
+    houseCost: 100,
+    mortgageValue: 100,
+  },
+
+  // SISI 3 (28..41) — Magelang, Borobudur, Dieng & SEMARANG
+  cloneWithId(srcTile(20), 28), // Transit Bebas
+  {
+    id: 29,
+    name: 'Kota Magelang',
+    shortName: 'Magelang',
+    type: 'property',
+    group: 'red',
+    countryCode: 'jt_magelang',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-29-magelang.jpg',
+    price: 220,
+    baseRent: 18,
+    rentLevels: [18, 90, 250, 700, 875, 1050],
+    houseCost: 150,
+    mortgageValue: 110,
+  },
+  cloneWithId(srcTile(22), 30), // Kartu Undian
+  {
+    id: 31,
+    name: 'Candi Borobudur',
+    shortName: 'Borobudur',
+    type: 'property',
+    group: 'red',
+    countryCode: 'jt_magelang',
+    image: '/landmarks/tile-18-borobudur.webp',
+    price: 220,
+    baseRent: 18,
+    rentLevels: [18, 90, 250, 700, 875, 1050],
+    houseCost: 150,
+    mortgageValue: 110,
+  },
+  {
+    id: 32,
+    name: 'Candi Mendut Magelang',
+    shortName: 'Candi Mendut',
+    type: 'property',
+    group: 'red',
+    countryCode: 'jt_magelang',
+    image: '/landmarks/jateng/jt-32-mendut.jpg',
+    price: 240,
+    baseRent: 20,
+    rentLevels: [20, 100, 300, 750, 925, 1100],
+    houseCost: 150,
+    mortgageValue: 120,
+  },
+  {
+    id: 33,
+    name: 'Festival Budaya Jateng',
+    shortName: 'Festival 1.5×',
+    type: 'festival_zone',
+    image: '/landmarks/tile-mega-festival.webp',
+  },
+  cloneWithId(srcTile(33), 34), // Paspor ekstra
+  {
+    id: 35,
+    name: 'Bandara Adi Soemarmo',
+    shortName: 'B. Adi Soemarmo',
+    type: 'railroad',
+    image: '/landmarks/jateng/jt-35-adisoemarmo.jpg',
+    price: 200,
+    baseRent: 25,
+    mortgageValue: 100,
+  },
+  {
+    id: 36,
+    name: 'Kota Semarang',
+    shortName: 'Semarang',
+    type: 'property',
+    group: 'yellow',
+    countryCode: 'jt_semarang',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-36-semarang.jpg',
+    price: 260,
+    baseRent: 22,
+    rentLevels: [22, 110, 330, 800, 975, 1150],
+    houseCost: 150,
+    mortgageValue: 130,
+  },
+  {
+    id: 37,
+    name: 'Zona Ekonomi Jateng',
+    shortName: 'Ekonomi Sisi',
+    type: 'district_economy',
+    image: '/landmarks/tile-mega-economy.webp',
+  },
+  {
+    id: 38,
+    name: 'Lawang Sewu',
+    shortName: 'Lawang Sewu',
+    type: 'property',
+    group: 'yellow',
+    countryCode: 'jt_semarang',
+    image: '/landmarks/jateng/jt-38-lawangsewu.jpg',
+    price: 260,
+    baseRent: 22,
+    rentLevels: [22, 110, 330, 800, 975, 1150],
+    houseCost: 150,
+    mortgageValue: 130,
+  },
+  {
+    id: 39,
+    name: 'PDAM Tirta Moedal',
+    shortName: 'PDAM Jateng',
+    type: 'utility',
+    image: '/landmarks/tile-28-air.webp',
+    price: 150,
+    mortgageValue: 75,
+  },
+  cloneWithId(srcTile(36), 40), // Undian ekstra
+  {
+    id: 41,
+    name: 'Kota Lama Semarang',
+    shortName: 'Kota Lama',
+    type: 'property',
+    group: 'yellow',
+    countryCode: 'jt_semarang',
+    image: '/landmarks/jateng/jt-41-kotalama.jpg',
+    price: 280,
+    baseRent: 24,
+    rentLevels: [24, 120, 360, 850, 1025, 1200],
+    houseCost: 150,
+    mortgageValue: 140,
+  },
+
+  // SISI 4 (42..55) — SOLO, YOGYAKARTA & PURWOKERTO (PALING MAHAL!)
+  cloneWithId(srcTile(30), 42), // Masuk Penjara
+  {
+    id: 43,
+    name: 'Kota Solo (Surakarta)',
+    shortName: 'Solo',
+    type: 'property',
+    group: 'green',
+    countryCode: 'jt_solo',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-43-solo.jpg',
+    price: 300,
+    baseRent: 26,
+    rentLevels: [26, 130, 390, 900, 1100, 1275],
+    houseCost: 200,
+    mortgageValue: 150,
+  },
+  {
+    id: 44,
+    name: 'Keraton Surakarta',
+    shortName: 'Keraton Solo',
+    type: 'property',
+    group: 'green',
+    countryCode: 'jt_solo',
+    image: '/landmarks/jateng/jt-44-keraton.jpg',
+    price: 300,
+    baseRent: 26,
+    rentLevels: [26, 130, 390, 900, 1100, 1275],
+    houseCost: 200,
+    mortgageValue: 150,
+  },
+  cloneWithId(srcTile(33), 45), // Paspor Traveling
+  {
+    id: 46,
+    name: 'Kampung Batik Kauman',
+    shortName: 'Batik Kauman',
+    type: 'property',
+    group: 'green',
+    countryCode: 'jt_solo',
+    image: '/landmarks/jateng/jt-46-kaumansolo.jpg',
+    price: 320,
+    baseRent: 28,
+    rentLevels: [28, 150, 450, 1000, 1200, 1400],
+    houseCost: 200,
+    mortgageValue: 160,
+  },
+  {
+    id: 47,
+    name: 'Bandara YIA Kulon Progo',
+    shortName: 'Bandara YIA',
+    type: 'railroad',
+    image: '/landmarks/jateng/jt-47-yia.jpg',
+    price: 200,
+    baseRent: 25,
+    mortgageValue: 100,
+  },
+  {
+    id: 48,
+    name: 'Kota Yogyakarta',
+    shortName: 'Yogyakarta',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'jt_jogja',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-48-jogja.jpg',
+    price: 340,
+    baseRent: 30,
+    rentLevels: [30, 150, 450, 1000, 1200, 1400],
+    houseCost: 200,
+    mortgageValue: 170,
+  },
+  {
+    id: 49,
+    name: 'Jalan Malioboro',
+    shortName: 'Malioboro',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'jt_jogja',
+    image: '/landmarks/jateng/jt-49-malioboro.jpg',
+    price: 340,
+    baseRent: 30,
+    rentLevels: [30, 150, 450, 1000, 1200, 1400],
+    houseCost: 200,
+    mortgageValue: 170,
+  },
+  {
+    id: 50,
+    name: 'Candi Prambanan',
+    shortName: 'Prambanan',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'jt_jogja',
+    image: '/landmarks/jateng/jt-50-prambanan.jpg',
+    price: 360,
+    baseRent: 32,
+    rentLevels: [32, 165, 480, 1050, 1250, 1450],
+    houseCost: 200,
+    mortgageValue: 180,
+  },
+  cloneWithId(srcTile(36), 51), // Kartu Undian
+  {
+    id: 52,
+    name: 'Kota Purwokerto',
+    shortName: 'Purwokerto',
+    type: 'property',
+    group: 'darkBlue',
+    countryCode: 'jt_purwokerto',
+    isCountryHub: true,
+    image: '/landmarks/jateng/jt-52-purwokerto.jpg',
+    price: 380,
+    baseRent: 40,
+    rentLevels: [40, 200, 550, 1150, 1400, 1750],
+    houseCost: 200,
+    mortgageValue: 190,
+  },
+  {
+    id: 53,
+    name: 'Pajak Wisata Jateng',
+    shortName: 'Pajak Wisata',
+    type: 'tax',
+    image: '/landmarks/tile-38-pajak.webp',
+    taxAmount: 100,
+  },
+  {
+    id: 54,
+    name: 'Menara Pandang Teratai',
+    shortName: 'Menara Teratai',
+    type: 'monument',
+    image: '/landmarks/jateng/jt-54-teratai.jpg',
+    price: 200,
+    baseRent: 200,
+    mortgageValue: 100,
+  },
+  {
+    id: 55,
+    name: 'Baturraden Purwokerto',
+    shortName: 'Baturraden',
+    type: 'property',
+    group: 'darkBlue',
+    countryCode: 'jt_purwokerto',
+    image: '/landmarks/jateng/jt-55-baturraden.jpg',
+    price: 450,
+    baseRent: 55,
+    rentLevels: [55, 250, 700, 1500, 1850, 2200],
+    houseCost: 200,
+    mortgageValue: 225,
+  },
+]
+
 export function getBoardPreset(
   configOrPreset?: Partial<GameConfig> | BoardPreset | null,
 ): BoardPreset {
-  if (configOrPreset === 'mega_56' || configOrPreset === 'standard_40') {
+  if (
+    configOrPreset === 'mega_56' ||
+    configOrPreset === 'jateng_56' ||
+    configOrPreset === 'standard_40'
+  ) {
     return configOrPreset
   }
+  if (configOrPreset?.boardPreset === 'jateng_56') return 'jateng_56'
   return configOrPreset?.boardPreset === 'mega_56' ? 'mega_56' : 'standard_40'
 }
 
 export function getBoardTiles(
   configOrPreset?: Partial<GameConfig> | BoardPreset | null,
 ): readonly Tile[] {
-  return getBoardPreset(configOrPreset) === 'mega_56' ? MEGA_BOARD_TILES : BOARD_TILES
+  const preset = getBoardPreset(configOrPreset)
+  if (preset === 'jateng_56') return JATENG_BOARD_TILES
+  return preset === 'mega_56' ? MEGA_BOARD_TILES : BOARD_TILES
 }
 
 export function getBoardSize(
@@ -998,7 +1588,8 @@ export function getCornerTileIds(
   freeParkingTileId: number
   goToJailTileId: number
 } {
-  if (getBoardPreset(configOrPreset) === 'mega_56') {
+  const preset = getBoardPreset(configOrPreset)
+  if (preset === 'mega_56' || preset === 'jateng_56') {
     return { goTileId: 0, jailTileId: 14, freeParkingTileId: 28, goToJailTileId: 42 }
   }
   return { goTileId: 0, jailTileId: 10, freeParkingTileId: 20, goToJailTileId: 30 }
@@ -1009,11 +1600,32 @@ export function getTileSideIndex(tileId: number, boardSize = BOARD_SIZE): 0 | 1 
   return Math.min(3, Math.max(0, Math.floor(tileId / sideLen))) as 0 | 1 | 2 | 3
 }
 
+const JATENG_CARD_TARGET_MAP: Record<number, number> = {
+  0: 0,   // MULAI -> MULAI
+  3: 3,   // Ha Long -> Alun-Alun Tegal
+  9: 21,  // Pulau Phi Phi -> Pantai Menganti
+  13: 38, // Petronas -> Lawang Sewu
+  15: 19, // Bandara Changi -> Bandara Ahmad Yani
+  16: 48, // Indonesia -> Kota Yogyakarta
+  19: 27, // Raja Ampat -> Kepulauan Karimunjawa
+  20: 28, // Transit Bebas -> Transit Bebas
+  23: 31, // Tembok Besar -> Candi Borobudur
+  29: 44, // Gyeongbokgung -> Keraton Surakarta
+  32: 32, // Gunung Fuji -> Dataran Tinggi Dieng
+  34: 49, // Shibuya -> Jalan Malioboro
+  37: 52, // Singapura -> Kota Purwokerto
+  39: 55, // Marina Bay Sands -> Baturraden Purwokerto
+}
+
 export function resolveCardTargetTileId(
   standardTileId: number,
   configOrPreset?: Partial<GameConfig> | BoardPreset | null,
 ): number {
-  if (getBoardPreset(configOrPreset) === 'standard_40') return standardTileId
+  const preset = getBoardPreset(configOrPreset)
+  if (preset === 'standard_40') return standardTileId
+  if (preset === 'jateng_56') {
+    return JATENG_CARD_TARGET_MAP[standardTileId] ?? standardTileId
+  }
   const stdTile = BOARD_TILES[standardTileId]
   if (!stdTile) return standardTileId
   const match = MEGA_BOARD_TILES.find((t) => t.name === stdTile.name)

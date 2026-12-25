@@ -50,7 +50,29 @@ export type TokenShape =
   | 'monkey'
   | 'supra'
 
-export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg' | 'kh' | 'in' | 'ae'
+export type AsianCountryCode =
+  | 'vn'
+  | 'th'
+  | 'my'
+  | 'id'
+  | 'cn'
+  | 'kr'
+  | 'jp'
+  | 'sg'
+  | 'kh'
+  | 'in'
+  | 'ae'
+  | 'jt_brebes'
+  | 'jt_pemalang'
+  | 'jt_pekalongan'
+  | 'jt_cilacap'
+  | 'jt_kebumen'
+  | 'jt_kudus'
+  | 'jt_magelang'
+  | 'jt_semarang'
+  | 'jt_solo'
+  | 'jt_jogja'
+  | 'jt_purwokerto'
 
 export type TeamId = 'team_1' | 'team_2' | 'team_3' | 'team_4'
 
@@ -382,7 +404,7 @@ export interface DistrictEconomyState {
 
 export type SkillDraftMode = 'pick' | 'random'
 export type RentPhasePace = 'fast' | 'medium' | 'eternal'
-export type BoardPreset = 'standard_40' | 'mega_56'
+export type BoardPreset = 'standard_40' | 'mega_56' | 'jateng_56'
 
 export interface GameConfig {
   boardPreset?: BoardPreset

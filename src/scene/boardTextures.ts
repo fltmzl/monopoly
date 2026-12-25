@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { AsianCountryCode, TokenShape } from '../engine'
 
 let cachedWorldMap: THREE.CanvasTexture | null = null
+let cachedJatengMap: THREE.CanvasTexture | null = null
 let cachedVignette: THREE.CanvasTexture | null = null
 let cachedLabelPill: THREE.CanvasTexture | null = null
 let cachedWoodTable: THREE.CanvasTexture | null = null
@@ -198,6 +199,137 @@ export function getWorldMapTexture(): THREE.CanvasTexture {
 
   // Load each country's iconic artwork and refresh courtyard collage once ready
   for (const slot of COURTYARD_COLLAGE_SLOTS) {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      loadedImages.set(slot.image, img)
+      renderCourtyard()
+      tex.needsUpdate = true
+    }
+    img.src = slot.image
+  }
+
+  return tex
+}
+
+const JATENG_COLLAGE_SLOTS: {
+  image: string
+  gx: number
+  gy: number
+  accent: string
+}[] = [
+  { image: '/landmarks/jateng/jt-55-baturraden.jpg', gx: 0, gy: 0, accent: '#2563eb' }, // Purwokerto
+  { image: '/landmarks/tile-18-borobudur.webp', gx: 1, gy: 0, accent: '#dc2626' },      // Borobudur
+  { image: '/landmarks/jateng/jt-50-prambanan.jpg', gx: 2, gy: 0, accent: '#f59e0b' },  // Prambanan
+  { image: '/landmarks/jateng/jt-38-lawangsewu.jpg', gx: 0, gy: 1, accent: '#eab308' }, // Semarang
+  { image: '/landmarks/jateng/jt-44-keraton.jpg', gx: 2, gy: 1, accent: '#10b981' },    // Solo
+  { image: '/landmarks/jateng/jt-48-jogja.jpg', gx: 0, gy: 2, accent: '#f97316' },      // Tugu Jogja
+  { image: '/landmarks/jateng/jt-32-dieng.jpg', gx: 1, gy: 2, accent: '#06b6d4' },      // Dieng
+  { image: '/landmarks/jateng/jt-25-menarakudus.jpg', gx: 2, gy: 2, accent: '#ea580c' }, // Kudus
+]
+
+export function getJatengCourtyardTexture(): THREE.CanvasTexture {
+  if (cachedJatengMap) return cachedJatengMap
+
+  const [canvas, ctx] = createCanvas(1024, 1024)
+  const loadedImages = new Map<string, HTMLImageElement>()
+
+  const renderCourtyard = () => {
+    ctx.fillStyle = '#1b0f08'
+    ctx.fillRect(0, 0, 1024, 1024)
+
+    const pad = 26
+    const gap = 14
+    const cellSize = (1024 - pad * 2 - gap * 2) / 3
+
+    for (const slot of JATENG_COLLAGE_SLOTS) {
+      const x = pad + slot.gx * (cellSize + gap)
+      const y = pad + slot.gy * (cellSize + gap)
+      const img = loadedImages.get(slot.image)
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.roundRect(x, y, cellSize, cellSize, 26)
+      ctx.clip()
+
+      if (img && img.complete && img.naturalWidth > 0) {
+        drawCoverImage(ctx, img, x, y, cellSize, cellSize)
+      } else {
+        const fallback = ctx.createLinearGradient(x, y, x + cellSize, y + cellSize)
+        fallback.addColorStop(0, '#3b1d0e')
+        fallback.addColorStop(1, '#1c0f08')
+        ctx.fillStyle = fallback
+        ctx.fillRect(x, y, cellSize, cellSize)
+      }
+
+      ctx.fillStyle = 'rgba(28, 14, 6, 0.42)'
+      ctx.fillRect(x, y, cellSize, cellSize)
+      ctx.restore()
+
+      ctx.save()
+      ctx.strokeStyle = slot.accent
+      ctx.globalAlpha = 0.42
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.roundRect(x + 2, y + 2, cellSize - 4, cellSize - 4, 24)
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    const centerGrad = ctx.createRadialGradient(512, 512, 40, 512, 512, 315)
+    centerGrad.addColorStop(0, 'rgba(34, 16, 7, 0.96)')
+    centerGrad.addColorStop(0.65, 'rgba(34, 16, 7, 0.88)')
+    centerGrad.addColorStop(1, 'rgba(34, 16, 7, 0)')
+    ctx.fillStyle = centerGrad
+    ctx.beginPath()
+    ctx.arc(512, 512, 315, 0, Math.PI * 2)
+    ctx.fill()
+
+    const vignette = ctx.createRadialGradient(512, 512, 220, 512, 512, 720)
+    vignette.addColorStop(0, 'rgba(24, 12, 5, 0.16)')
+    vignette.addColorStop(0.58, 'rgba(24, 12, 5, 0.38)')
+    vignette.addColorStop(1, 'rgba(18, 9, 4, 0.8)')
+    ctx.fillStyle = vignette
+    ctx.fillRect(0, 0, 1024, 1024)
+
+    ctx.save()
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)'
+    ctx.lineWidth = 3
+    ctx.setLineDash([10, 8])
+    ctx.beginPath()
+    ctx.arc(512, 512, 232, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+
+    ctx.save()
+    ctx.translate(512, 512)
+    ctx.rotate(-Math.PI / 4)
+
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.96)'
+    ctx.font = '900 30px "Lilita One", "Arial Rounded MT Bold", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('JELAJAH JAWA TENGAH', 0, -54)
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+    ctx.shadowBlur = 18
+    ctx.shadowOffsetY = 8
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '900 104px "Lilita One", "Arial Rounded MT Bold", sans-serif'
+    ctx.fillText('POLYVILLE', 0, 34)
+
+    ctx.shadowBlur = 0
+    ctx.fillStyle = '#d97706'
+    ctx.fillRect(-175, 50, 350, 11)
+    ctx.fillStyle = '#fde047'
+    ctx.fillRect(-175, 61, 350, 5)
+    ctx.restore()
+  }
+
+  renderCourtyard()
+  const tex = finalizeTexture(canvas)
+  cachedJatengMap = tex
+
+  for (const slot of JATENG_COLLAGE_SLOTS) {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => {
@@ -442,6 +574,49 @@ export function getFlagTexture(code: AsianCountryCode): THREE.CanvasTexture {
       ctx.fillRect(0, (h * 2) / 3, w, h / 3)
       ctx.fillStyle = '#ff0000'
       ctx.fillRect(0, 0, w * 0.26, h)
+      break
+    }
+    default: {
+      if (code.startsWith('jt_')) {
+        // Warm cream-gold royal badge backdrop so official kabupaten/kota seals pop clearly
+        const drawBadgeBase = () => {
+          const grad = ctx.createLinearGradient(0, 0, w, h)
+          grad.addColorStop(0, '#fffbeb')
+          grad.addColorStop(1, '#fef3c7')
+          ctx.fillStyle = grad
+          ctx.fillRect(0, 0, w, h)
+
+          ctx.strokeStyle = '#b45309'
+          ctx.lineWidth = 5
+          ctx.strokeRect(4, 4, w - 8, h - 8)
+        }
+
+        drawBadgeBase()
+
+        const tex = finalizeTexture(canvas)
+        cachedFlags[code] = tex
+
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => {
+          const iw = img.naturalWidth || img.width
+          const ih = img.naturalHeight || img.height
+          if (!iw || !ih) return
+          drawBadgeBase()
+          const padX = 14
+          const padY = 8
+          const scale = Math.min((w - padX * 2) / iw, (h - padY * 2) / ih)
+          const dw = iw * scale
+          const dh = ih * scale
+          ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)'
+          ctx.lineWidth = 4
+          ctx.strokeRect(0, 0, w, h)
+          tex.needsUpdate = true
+        }
+        img.src = `/logos/jateng/${code}.png`
+        return tex
+      }
       break
     }
   }
