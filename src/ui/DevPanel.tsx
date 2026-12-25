@@ -17,13 +17,13 @@ import {
   X,
 } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   DEFAULT_DICE_SKIN,
   DICE_SKINS,
-  JAIL_TILE_ID,
   formatRentMultiplier,
   getBoardRoundFromPlayers,
+  getBoardTiles,
+  getCornerTileIds,
   getDiceSkinMeta,
   getRentPhaseFromRound,
   getRentPhaseMultiplier,
@@ -32,8 +32,6 @@ import {
 import type { ColorGroup } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { DiceMiniSwatch, GameButton, GamePanel, GamePillButton } from './components'
-
-const PROPERTY_TILES = BOARD_TILES.filter((t) => t.type === 'property')
 
 const HOUSE_LEVEL_OPTIONS = [
   { level: 0, label: 'Tanah' },
@@ -59,13 +57,16 @@ export function DevPanel() {
   const [open, setOpen] = useState(false)
   const [d1, setD1] = useState(2)
   const [d2, setD2] = useState(2)
-  const [targetTileId, setTargetTileId] = useState(30)
+  const [targetTileId, setTargetTileId] = useState(0)
   const [targetGroup, setTargetGroup] = useState<ColorGroup>('orange')
-  const [buildingTileId, setBuildingTileId] = useState(PROPERTY_TILES[0]?.id ?? 1)
+  const [buildingTileId, setBuildingTileId] = useState(1)
   const [applyToWholeGroup, setApplyToWholeGroup] = useState(false)
   const [turnInput, setTurnInput] = useState('10')
 
   const game = useGameStore((s) => s.game)
+  const boardTiles = getBoardTiles(game.config)
+  const propertyTiles = boardTiles.filter((t) => t.type === 'property')
+  const { jailTileId } = getCornerTileIds(game.config)
   const playMode = useGameStore((s) => s.playMode)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
@@ -90,7 +91,7 @@ export function DevPanel() {
   const nextPhaseAtTurn = getRentPhaseStartRound(rentPhase + 1, rentPhasePace)
   const turnsUntilNextPhase = Math.max(1, nextPhaseAtTurn - boardRound)
 
-  const selectedBuildingTile = PROPERTY_TILES.find((t) => t.id === buildingTileId) ?? PROPERTY_TILES[0]
+  const selectedBuildingTile = propertyTiles.find((t) => t.id === buildingTileId) ?? propertyTiles[0]
   const currentBuildingLevel = selectedBuildingTile ? (game.houses[selectedBuildingTile.id] ?? 0) : 0
 
   const currentPlayer = game.players[game.currentPlayerIndex]
@@ -336,7 +337,7 @@ export function DevPanel() {
                   onChange={(e) => setTargetTileId(Number(e.target.value))}
                   className="w-full cursor-pointer rounded-lg border border-white/15 bg-slate-900 px-2 py-1.5 text-xs font-bold text-white outline-none"
                 >
-                  {BOARD_TILES.map((t) => (
+                  {boardTiles.map((t) => (
                     <option key={t.id} value={t.id}>
                       #{t.id} — {t.name}
                     </option>
@@ -387,7 +388,7 @@ export function DevPanel() {
                   <button
                     type="button"
                     onClick={() =>
-                      devTeleportToTile(currentPlayer.id, JAIL_TILE_ID, !currentPlayer.inJail)
+                      devTeleportToTile(currentPlayer.id, jailTileId, !currentPlayer.inJail)
                     }
                     className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/20 py-1 text-[11px] font-extrabold text-amber-200 hover:bg-amber-500/30"
                   >
@@ -454,7 +455,7 @@ export function DevPanel() {
                       : undefined,
                   }}
                 >
-                  {PROPERTY_TILES.map((t) => (
+                  {propertyTiles.map((t) => (
                     <option key={t.id} value={t.id}>
                       #{t.id} — {t.name}
                     </option>

@@ -2,7 +2,7 @@ import { useMemo, useRef, type MutableRefObject, type RefObject } from 'react'
 import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { BOARD_SIZE, type Player, type TokenShape } from '../engine'
+import { getBoardSize, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { getTokenWorldTarget } from './boardLayout'
 
@@ -4381,10 +4381,12 @@ function HopParticles({ triggerKey, color }: { triggerKey: string; color: string
 
 export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
   const visualTileId = useGameStore((s) => s.visualPositions[player.id] ?? player.position)
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
+  const boardSize = getBoardSize(boardPreset)
   const emote = useGameStore((s) => s.playerEmotes[player.id])
   const groupRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Mesh>(null)
-  const [targetX, targetZ] = getTokenWorldTarget(visualTileId, slotIndex)
+  const [targetX, targetZ] = getTokenWorldTarget(visualTileId, slotIndex, boardSize)
   const currentPosRef = useRef(new THREE.Vector3(targetX, 0.25, targetZ))
   const hopProgressRef = useRef(1)
   const lastTargetRef = useRef(`${targetX.toFixed(2)},${targetZ.toFixed(2)}`)
@@ -4423,10 +4425,10 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
       const idx1 = idx0 + 1
       const frac = Math.min(1, Math.max(0, u - idx0))
 
-      const tile0 = (((activeMove.from + idx0 * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
-      const tile1 = (((activeMove.from + idx1 * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
-      const [x0, z0] = getTokenWorldTarget(tile0, slotIndex)
-      const [x1, z1] = getTokenWorldTarget(tile1, slotIndex)
+      const tile0 = (((activeMove.from + idx0 * dir) % boardSize) + boardSize) % boardSize
+      const tile1 = (((activeMove.from + idx1 * dir) % boardSize) + boardSize) % boardSize
+      const [x0, z0] = getTokenWorldTarget(tile0, slotIndex, boardSize)
+      const [x1, z1] = getTokenWorldTarget(tile1, slotIndex, boardSize)
 
       currentPosRef.current.x = THREE.MathUtils.lerp(x0, x1, frac)
       currentPosRef.current.z = THREE.MathUtils.lerp(z0, z1, frac)

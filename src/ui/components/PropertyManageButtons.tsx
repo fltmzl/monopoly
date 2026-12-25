@@ -67,6 +67,9 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
   const isMortgaged = Boolean(game.mortgaged[tile.id])
   const currentLevel = game.houses[tile.id] ?? 0
 
+  const isMall = tile.type === 'commercial_hub'
+  const maxUpgradeLevel = isMall ? 3 : 5
+
   const hasFullGroup = Boolean(
     tile.type === 'property' &&
       tile.group &&
@@ -80,7 +83,9 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
       ? { ...rawGroupBuild, ok: false, reason: 'Lunasi tagihan dulu sebelum membangun.' }
       : rawGroupBuild
 
-  const showBuildSection = tile.type === 'property' && (buildCheck.ok || sellCheck.ok || currentLevel < 5)
+  const showBuildSection =
+    (tile.type === 'property' || isMall) &&
+    (buildCheck.ok || sellCheck.ok || currentLevel < maxUpgradeLevel)
 
   return (
     <div className="space-y-2">
@@ -91,7 +96,7 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
       )}
       {showBuildSection && (
         <>
-          {discountCards > 0 && currentLevel < 5 && (
+          {discountCards > 0 && currentLevel < maxUpgradeLevel && (
             <button
               type="button"
               onClick={() => setPreferDiscount((v) => !v)}
@@ -125,16 +130,22 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
                 })
               }
             >
-              {currentLevel === 4 ? (
+              {!isMall && currentLevel === 4 ? (
+                <Building2 className="h-3.5 w-3.5" />
+              ) : isMall ? (
                 <Building2 className="h-3.5 w-3.5" />
               ) : (
                 <Hammer className="h-3.5 w-3.5" />
               )}
-              {currentLevel >= 5
-                ? 'Max Hotel'
-                : currentLevel === 4
-                  ? `${isTeammateTile ? 'Bantu Hotel' : 'Bangun Hotel'} ($${buildOwnerCost})`
-                  : `${isTeammateTile ? 'Bantu Rumah' : 'Bangun Rumah'} ($${buildOwnerCost})`}
+              {isMall
+                ? currentLevel >= 3
+                  ? 'Max Mall Lv.3'
+                  : `${isTeammateTile ? 'Bantu Mall' : 'Upgrade Mall'} Lv.${currentLevel + 1} ($${buildOwnerCost})`
+                : currentLevel >= 5
+                  ? 'Max Hotel'
+                  : currentLevel === 4
+                    ? `${isTeammateTile ? 'Bantu Hotel' : 'Bangun Hotel'} ($${buildOwnerCost})`
+                    : `${isTeammateTile ? 'Bantu Rumah' : 'Bangun Rumah'} ($${buildOwnerCost})`}
             </GameButton>
 
             {isOwnTile && (
@@ -152,11 +163,15 @@ export function PropertyManageButtons({ tile }: { tile: Tile }) {
                 }
               >
                 <Undo2 className="h-3.5 w-3.5" />
-                {currentLevel === 0
-                  ? 'Jual Rumah (0)'
-                  : currentLevel >= 5
-                    ? `Jual Hotel (+$${sellCheck.refund})`
-                    : `Jual 1 Rumah (+$${sellCheck.refund})`}
+                {isMall
+                  ? currentLevel === 0
+                    ? 'Jual Mall (0)'
+                    : `Turunkan Lv.${currentLevel} (+$${sellCheck.refund})`
+                  : currentLevel === 0
+                    ? 'Jual Rumah (0)'
+                    : currentLevel >= 5
+                      ? `Jual Hotel (+$${sellCheck.refund})`
+                      : `Jual 1 Rumah (+$${sellCheck.refund})`}
               </GameButton>
             )}
           </div>

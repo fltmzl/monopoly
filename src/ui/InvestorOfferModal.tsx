@@ -78,7 +78,7 @@ export function InvestorOfferModal() {
   if (!show || !offer || !currentPlayer) return null
 
   const owner = game.players.find((p) => p.id === offer.ownerId)
-  const groupTiles = getColorGroupTiles(offer.group)
+  const groupTiles = getColorGroupTiles(offer.group, game.config)
   const groupColor = COLOR_GROUP_HEX[offer.group]
   const groupLabel = COLOR_GROUP_LABELS[offer.group]
   const countryCode = groupTiles.find((t) => t.countryCode)?.countryCode
@@ -122,6 +122,12 @@ export function InvestorOfferModal() {
         game.skillRentBoostByPlayer,
         game.rentPhase ?? 1,
         simulatedComplexInvestors,
+        undefined,
+        {
+          config: game.config,
+          festivalTileId: game.festivalTileId,
+          districtEconomy: game.districtEconomy,
+        },
       ),
     )
     .filter((r) => r > 0)

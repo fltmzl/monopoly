@@ -9,6 +9,9 @@ export type ColorGroup =
   | 'yellow'
   | 'green'
   | 'darkBlue'
+  | 'teal'
+  | 'violet'
+  | 'amber'
 
 export type TileType =
   | 'go'
@@ -21,6 +24,12 @@ export type TileType =
   | 'jail'
   | 'free_parking'
   | 'go_to_jail'
+  | 'festival_zone'
+  | 'global_auction'
+  | 'district_economy'
+  | 'toll_bridge'
+  | 'commercial_hub'
+  | 'monument'
 
 export type TokenShape =
   | 'crown'
@@ -37,7 +46,7 @@ export type TokenShape =
   | 'caping'
   | 'cowboy'
 
-export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg'
+export type AsianCountryCode = 'vn' | 'th' | 'my' | 'id' | 'cn' | 'kr' | 'jp' | 'sg' | 'kh' | 'in' | 'ae'
 
 export type TeamId = 'team_1' | 'team_2' | 'team_3' | 'team_4'
 
@@ -188,6 +197,7 @@ export type TurnPhase =
   | 'awaiting_rent_decision'
   | 'awaiting_investment_decision'
   | 'awaiting_card_target'
+  | 'awaiting_special_action'
   | 'awaiting_debt_settlement'
   | 'awaiting_end_turn'
   | 'game_over'
@@ -319,10 +329,34 @@ export interface AmnestyOffer {
   offerTileIds: number[]
 }
 
+export type SpecialActionKind =
+  | 'festival_zone'
+  | 'global_auction'
+  | 'district_economy'
+  | 'monument_buyout'
+
+export interface PendingSpecialAction {
+  kind: SpecialActionKind
+  playerId: string
+  tileId: number
+  ownerId?: string
+  buyoutPrice?: number
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+}
+
+export interface DistrictEconomyState {
+  sideIndex: 0 | 1 | 2 | 3
+  mode: 'boom' | 'recession'
+  casterId: string
+  turnsRemaining: number
+}
+
 export type SkillDraftMode = 'pick' | 'random'
 export type RentPhasePace = 'fast' | 'medium' | 'eternal'
+export type BoardPreset = 'standard_40' | 'mega_56'
 
 export interface GameConfig {
+  boardPreset?: BoardPreset
   startingCash: number
   goSalary: number
   jailBailCost: number
@@ -361,6 +395,10 @@ export interface GameState {
   pendingInvestmentOffer?: PendingInvestmentOffer | null
   pendingCardAction: PendingCardAction | null
   pendingDrawnCard: PendingDrawnCard | null
+  pendingSpecialAction?: PendingSpecialAction | null
+  festivalTileId?: number | null
+  districtEconomy?: DistrictEconomyState | null
+  monumentPrices?: Record<number, number>
   complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
   rentBoostByPlayer: Record<string, boolean>
   skillRentBoostByPlayer?: Record<string, boolean>
@@ -556,6 +594,18 @@ export type GameAction =
     }
   | {
       type: 'APPLY_DRAWN_CARD'
+      playerId: string
+    }
+  | {
+      type: 'RESOLVE_SPECIAL_ACTION'
+      playerId: string
+      targetTileId?: number
+      sideIndex?: 0 | 1 | 2 | 3
+      economyMode?: 'boom' | 'recession'
+      acceptBuyout?: boolean
+    }
+  | {
+      type: 'SKIP_SPECIAL_ACTION'
       playerId: string
     }
   | {
@@ -959,6 +1009,31 @@ export type GameEvent =
       soldPercent: number
       remainingPercent: number
       refund: number
+    }
+  | {
+      type: 'FESTIVAL_SET'
+      playerId: string
+      tileId: number
+    }
+  | {
+      type: 'DISTRICT_ECONOMY_SET'
+      playerId: string
+      sideIndex: 0 | 1 | 2 | 3
+      mode: 'boom' | 'recession'
+    }
+  | {
+      type: 'TOLL_PAID'
+      fromPlayerId: string
+      toPlayerId: string
+      tileId: number
+      amount: number
+    }
+  | {
+      type: 'MONUMENT_BOUGHT_OUT'
+      buyerId: string
+      previousOwnerId: string
+      tileId: number
+      price: number
     }
 
 export interface ReducerResult {

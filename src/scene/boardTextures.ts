@@ -397,6 +397,45 @@ export function getFlagTexture(code: AsianCountryCode): THREE.CanvasTexture {
       ctx.fillRect(140, 103, 26, 5)
       break
     }
+    case 'kh': {
+      ctx.fillStyle = '#032ea1'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#e00025'
+      ctx.fillRect(0, h * 0.25, w, h * 0.5)
+      // Stylized Angkor Wat silhouette
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(62, 76, 68, 12)
+      ctx.fillRect(72, 62, 48, 14)
+      ctx.fillRect(90, 40, 12, 24)
+      ctx.fillRect(73, 48, 10, 16)
+      ctx.fillRect(109, 48, 10, 16)
+      break
+    }
+    case 'in': {
+      ctx.fillStyle = '#ff9933'
+      ctx.fillRect(0, 0, w, h / 3)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, h / 3, w, h / 3)
+      ctx.fillStyle = '#138808'
+      ctx.fillRect(0, (h * 2) / 3, w, h / 3)
+      ctx.strokeStyle = '#000080'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(w / 2, h / 2, 16, 0, Math.PI * 2)
+      ctx.stroke()
+      break
+    }
+    case 'ae': {
+      ctx.fillStyle = '#00732f'
+      ctx.fillRect(0, 0, w, h / 3)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, h / 3, w, h / 3)
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, (h * 2) / 3, w, h / 3)
+      ctx.fillStyle = '#ff0000'
+      ctx.fillRect(0, 0, w * 0.26, h)
+      break
+    }
   }
 
   // Subtle flag border

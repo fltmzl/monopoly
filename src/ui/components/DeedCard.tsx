@@ -15,6 +15,7 @@ export interface DeedCardProps {
   tile: Tile
   subtitle?: string
   activeRent?: number | string
+  currentPrice?: number
   houseLevel?: number
   mortgaged?: boolean
   rentPhase?: number
@@ -68,6 +69,7 @@ export function DeedCard({
   tile,
   subtitle = 'kartu hak milik',
   activeRent,
+  currentPrice,
   houseLevel = 0,
   mortgaged = false,
   rentPhase = 1,
@@ -81,23 +83,42 @@ export function DeedCard({
     ? COLOR_GROUP_HEX[tile.group]
     : tile.type === 'railroad'
       ? '#d694ff'
-      : '#0ea5e9'
+      : tile.type === 'toll_bridge'
+        ? '#0f766e'
+        : tile.type === 'commercial_hub'
+          ? '#be185d'
+          : tile.type === 'monument'
+            ? '#b45309'
+            : '#0ea5e9'
 
-  const price = tile.price ?? 0
-  const baseRent = tile.baseRent ?? 0
+  const price = currentPrice ?? (tile.price ?? 0)
+  const baseRent = tile.type === 'monument' ? (currentPrice ?? (tile.baseRent ?? 200)) : (tile.baseRent ?? 0)
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const phaseMultiplierLabel = formatRentMultiplier(phaseMultiplier)
-  const clampedLevel = tile.type === 'property' ? Math.max(0, Math.min(5, houseLevel)) : 0
+  const isMall = tile.type === 'commercial_hub'
+  const maxUpgradeLevel = isMall ? 3 : 5
+  const clampedLevel =
+    tile.type === 'property' || isMall
+      ? Math.max(0, Math.min(maxUpgradeLevel, houseLevel))
+      : 0
   const rentLabel =
     tile.type === 'railroad'
       ? 'harga sewa bandara'
       : tile.type === 'utility'
         ? 'tarif sewa utilitas'
-        : clampedLevel >= 5
-          ? 'harga sewa (hotel)'
-          : clampedLevel >= 1
-            ? `harga sewa (${clampedLevel} rumah)`
-            : 'harga sewa tanah'
+        : tile.type === 'toll_bridge'
+          ? 'tarif tol lintasan'
+          : tile.type === 'monument'
+            ? 'harga sewa monumen'
+            : isMall
+              ? clampedLevel >= 1
+                ? `harga sewa mall (lv.${clampedLevel})`
+                : 'harga sewa mall'
+              : clampedLevel >= 5
+                ? 'harga sewa (hotel)'
+                : clampedLevel >= 1
+                  ? `harga sewa (${clampedLevel} rumah)`
+                  : 'harga sewa tanah'
 
   const scaledBaseRent = Math.floor(baseRent * phaseMultiplier)
   const scaledUtilityOneX = Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)
@@ -228,7 +249,7 @@ export function DeedCard({
                       <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-300/60 bg-rose-600/90 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-white uppercase shadow-xs">
                         Tergadai
                       </span>
-                    ) : clampedLevel >= 5 ? (
+                    ) : !isMall && clampedLevel >= 5 ? (
                       <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/60 bg-rose-600/90 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow-xs">
                         <Building2 className="h-3 w-3 shrink-0" />
                         <span>Hotel</span>
@@ -241,16 +262,23 @@ export function DeedCard({
                             : 'border-white/25 bg-black/25'
                         }`}
                       >
-                        {Array.from({ length: clampedLevel }).map((_, i) => (
-                          <Home
-                            key={i}
-                            className={`h-3 w-3 shrink-0 ${
-                              useDarkTextOnFront
-                                ? 'fill-emerald-600 text-emerald-900'
-                                : 'fill-emerald-400 text-emerald-100'
-                            }`}
-                          />
-                        ))}
+                        {isMall ? (
+                          <span className="flex items-center gap-1 text-[10px] font-black text-amber-200">
+                            <Building2 className="h-3 w-3 shrink-0" />
+                            Lv.{clampedLevel}
+                          </span>
+                        ) : (
+                          Array.from({ length: clampedLevel }).map((_, i) => (
+                            <Home
+                              key={i}
+                              className={`h-3 w-3 shrink-0 ${
+                                useDarkTextOnFront
+                                  ? 'fill-emerald-600 text-emerald-900'
+                                  : 'fill-emerald-400 text-emerald-100'
+                              }`}
+                            />
+                          ))
+                        )}
                       </span>
                     ) : isBoosted ? (
                       <span
@@ -271,7 +299,7 @@ export function DeedCard({
               <div className="relative z-10 flex items-center justify-between gap-2 p-3">
                 {price > 0 ? (
                   <span className="inline-flex items-center rounded-full border border-white/25 bg-slate-950/70 px-2.5 py-1 text-[10px] font-extrabold text-amber-300 shadow backdrop-blur-xs">
-                    Harga Beli ${price}
+                    {tile.type === 'monument' ? `Nilai Sekarang $${price}` : `Harga Beli $${price}`}
                   </span>
                 ) : (
                   <span />
@@ -324,6 +352,26 @@ export function DeedCard({
                   <RentTableRow label="Rumah" value={`$${rentLevels[4]}`} badgeNumber={4} active={clampedLevel === 4} />
                   <RentTableRow label="Hotel" value={`$${rentLevels[5]}`} active={clampedLevel === 5} isLast />
                 </>
+              ) : isMall ? (
+                <>
+                  <RentTableRow label="Mall Dasar" value={`$${rentLevels[0]}`} active={clampedLevel === 0} />
+                  <RentTableRow label="Mall Lv.1" value={`$${rentLevels[1]}`} badgeNumber={1} active={clampedLevel === 1} />
+                  <RentTableRow label="Mall Lv.2" value={`$${rentLevels[2]}`} badgeNumber={2} active={clampedLevel === 2} />
+                  <RentTableRow label="Mall Lv.3" value={`$${rentLevels[3]}`} badgeNumber={3} active={clampedLevel >= 3} isLast />
+                </>
+              ) : tile.type === 'toll_bridge' ? (
+                <>
+                  <RentTableRow label="Tarif Tol Tetap" value={`$${scaledBaseRent}`} isLast />
+                </>
+              ) : tile.type === 'monument' ? (
+                <>
+                  <RentTableRow label="Sewa Monumen" value={`$${scaledBaseRent}`} />
+                  <RentTableRow
+                    label="Biaya Ambil Alih (1,5×)"
+                    value={`$${Math.round(price * 1.5)}`}
+                    isLast
+                  />
+                </>
               ) : tile.type === 'railroad' ? (
                 <>
                   {RAILROAD_RENT_LEVELS.map((amount, idx) => (
@@ -359,11 +407,22 @@ export function DeedCard({
                   <span className="font-extrabold text-slate-900">${houseCost} + 4 Rumah</span>
                 </div>
               </div>
+            ) : isMall ? (
+              <div className="space-y-0.5 px-1 text-[11px] font-bold text-slate-600">
+                <div>
+                  Biaya Upgrade Mall (Lv.1–3) :{' '}
+                  <span className="font-extrabold text-slate-900">${houseCost} / level</span>
+                </div>
+              </div>
             ) : (
               <div className="px-1 text-[11px] font-bold text-slate-500">
                 {tile.type === 'railroad'
                   ? 'Sewa naik berlipat tiap tambahan bandara yang kamu miliki.'
-                  : 'Sewa dihitung dari angka dadu dikalikan pengali utilitas.'}
+                  : tile.type === 'toll_bridge'
+                    ? 'Setiap pemain yang melintas atau berhenti tepat di sini membayar tarif tol tetap.'
+                    : tile.type === 'monument'
+                      ? 'Setelah membayar sewa, lawan dapat membeli alih monumen seharga 1,5× harga sekarang (harga & sewa ikut naik).'
+                      : 'Sewa dihitung dari angka dadu dikalikan pengali utilitas.'}
               </div>
             )}
 
@@ -376,7 +435,11 @@ export function DeedCard({
                 <span className="font-extrabold text-slate-700">Note:</span>{' '}
                 {tile.type === 'property'
                   ? 'Jika memiliki 1 komplek penuh, biaya sewa menjadi 2x lipat.'
-                  : 'Nilai hipotik sebesar 50% harga beli properti.'}
+                  : isMall
+                    ? 'Upgrade Mall hingga Lv.3 untuk memaksimalkan sewa pusat belanja.'
+                    : tile.type === 'monument'
+                      ? 'Monumen kebal terhadap kartu tukar/rampas properti standar.'
+                      : 'Nilai hipotik sebesar 50% harga beli properti.'}
               </div>
             </div>
           </div>

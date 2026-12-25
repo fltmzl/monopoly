@@ -5,6 +5,7 @@ import { isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import { CountryFlag, GameBadge, GameButton, GameModal, GamePanel } from './components'
 
 export function AuctionModal() {
+  const config = useGameStore((s) => s.game.config)
   const phase = useGameStore((s) => s.game.phase)
   const auction = useGameStore((s) => s.game.auction)
   const players = useGameStore((s) => s.game.players)
@@ -16,7 +17,7 @@ export function AuctionModal() {
   const [minimized, setMinimized] = useState(false)
 
   const open = Boolean(!isAnimating && phase === 'awaiting_auction' && auction)
-  const tile = auction ? getTileById(auction.tileId) : null
+  const tile = auction ? getTileById(auction.tileId, config) : null
 
   useEffect(() => {
     if (!open) setMinimized(false)
@@ -35,7 +36,13 @@ export function AuctionModal() {
     ? COLOR_GROUP_HEX[tile.group]
     : tile?.type === 'railroad'
       ? '#d694ff'
-      : '#0ea5e9'
+      : tile?.type === 'toll_bridge'
+        ? '#0f766e'
+        : tile?.type === 'commercial_hub'
+          ? '#be185d'
+          : tile?.type === 'monument'
+            ? '#b45309'
+            : '#0ea5e9'
 
   const isHumanBidder = isPlayerControlledLocally(playMode, localPlayerId, currentBidder)
 

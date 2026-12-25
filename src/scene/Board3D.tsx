@@ -21,11 +21,12 @@ import {
   getWatArunMergedParts,
 } from './landmarkGeometry'
 import {
-  BOARD_SIZE,
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   formatRentMultiplier,
+  getBoardSize,
+  getBoardTiles,
   getRentPhaseMultiplier,
+  getTileSideIndex,
   isOwnableTile,
 } from '../engine'
 import type { AsianCountryCode, HiddenTrapKind, Tile, TokenShape } from '../engine'
@@ -35,7 +36,7 @@ import {
   type BuildFirework,
   type RentImpact,
 } from '../store/gameStore'
-import { BOARD_INNER_HALF, BOARD_OUTER_HALF, TILE_TRANSFORMS } from './boardLayout'
+import { getBoardMetrics, getTileTransforms, type TileTransform } from './boardLayout'
 import { CenterPotMoney3D } from './CenterPotMoney3D'
 import {
   getBuildingFacadeTexture,
@@ -165,6 +166,18 @@ function getTileSurfaceColor(tile: Tile): string {
       return '#3b1525'
     case 'tax':
       return '#2e1a47'
+    case 'festival_zone':
+      return '#4a1238'
+    case 'global_auction':
+      return '#422006'
+    case 'district_economy':
+      return '#083344'
+    case 'toll_bridge':
+      return '#1e293b'
+    case 'commercial_hub':
+      return '#3f1024'
+    case 'monument':
+      return '#3b0764'
     default:
       return '#132033'
   }
@@ -183,6 +196,18 @@ function getOuterStripColor(tile: Tile): string | null {
       return '#16a34a'
     case 'community_chest':
       return '#e11d48'
+    case 'festival_zone':
+      return '#ec4899'
+    case 'global_auction':
+      return '#eab308'
+    case 'district_economy':
+      return '#06b6d4'
+    case 'toll_bridge':
+      return '#64748b'
+    case 'commercial_hub':
+      return '#f43f5e'
+    case 'monument':
+      return '#a855f7'
     default:
       return null
   }
@@ -1476,11 +1501,16 @@ function OwnerWavingFlag3D({
 
 interface TileMeshProps {
   tile: Tile
+  transform: TileTransform
+  boardTiles: readonly Tile[]
+  sideLen: number
   ownerColor?: string
   ownerToken?: TokenShape
   houseLevel?: number
   isMortgaged?: boolean
   isMonopolyComplete?: boolean
+  isFestival?: boolean
+  districtEffectMode?: 'boom' | 'recession' | null
   isCurrentLanding?: boolean
   isInPathTrail?: boolean
   isDangerZone?: boolean
@@ -1496,11 +1526,16 @@ interface TileMeshProps {
 
 const TileMesh = memo(function TileMesh({
   tile,
+  transform,
+  boardTiles,
+  sideLen,
   ownerColor,
   ownerToken = 'crown',
   houseLevel = 0,
   isMortgaged = false,
   isMonopolyComplete = false,
+  isFestival = false,
+  districtEffectMode = null,
   isCurrentLanding = false,
   isInPathTrail = false,
   isDangerZone = false,
@@ -1516,14 +1551,16 @@ const TileMesh = memo(function TileMesh({
   const [hovered, setHovered] = useState(false)
   const liftGroupRef = useRef<THREE.Group>(null)
   const flagGroupRef = useRef<THREE.Group>(null)
-  const transform = TILE_TRANSFORMS[tile.id]
   const surfaceColor = getTileSurfaceColor(tile)
   const stripColor = getOuterStripColor(tile)
   const w = transform.width - 0.04
   const d = transform.depth - 0.04
-  const hasBuildings = Boolean(ownerColor && tile.type === 'property' && houseLevel > 0)
-  // Tiles directly flanking a corner (id % 10 === 1 or 9) shift slightly away from the shared corner diagonal
-  const cornerAdjSign = tile.id % 10 === 1 ? -1 : tile.id % 10 === 9 ? 1 : 0
+  const hasBuildings = Boolean(
+    ownerColor && (tile.type === 'property' || tile.type === 'commercial_hub') && houseLevel > 0,
+  )
+  // Tiles directly flanking a corner shift slightly away from the shared corner diagonal
+  const posInSide = tile.id % sideLen
+  const cornerAdjSign = posInSide === 1 ? -1 : posInSide === sideLen - 1 ? 1 : 0
   const buildingX = cornerAdjSign * 0.14
   const buildingZ = cornerAdjSign !== 0 ? -d / 2 - 0.165 : -d / 2 - 0.21
   const buildingScale = cornerAdjSign !== 0 ? 0.84 : 1
@@ -1550,16 +1587,21 @@ const TileMesh = memo(function TileMesh({
     if (activeRentImpact) return getTileHighlightTexture('#f43f5e', 0.35)
     if (isSelected) return getTileHighlightTexture('#fde047', 0.16)
     if (hovered) return getTileHighlightTexture('#ffffff', 0.12)
+    if (isFestival) return getTileHighlightTexture('#f472b6', 0.28)
     if (isInPathTrail) return getTileHighlightTexture('#22d3ee', 0.22)
     if (isDangerZone) return getTileHighlightTexture('#fb7185', 0.22)
+    if (districtEffectMode === 'boom') return getTileHighlightTexture('#34d399', 0.16)
+    if (districtEffectMode === 'recession') return getTileHighlightTexture('#94a3b8', 0.16)
     if (isCurrentLanding) return getTileHighlightTexture('#38bdf8', 0.12)
     return null
   }, [
     activeRentImpact,
     isSelected,
     hovered,
+    isFestival,
     isInPathTrail,
     isDangerZone,
+    districtEffectMode,
     isCurrentLanding,
   ])
 
@@ -1799,8 +1841,8 @@ const TileMesh = memo(function TileMesh({
 
         {/* Owner territory marker (unifies seamlessly across complete monopoly groups) & taller waving flagpole */}
         {ownerColor && (() => {
-          const prevTile = tile.id > 0 ? BOARD_TILES[tile.id - 1] : null
-          const nextTile = tile.id < BOARD_SIZE - 1 ? BOARD_TILES[tile.id + 1] : null
+          const prevTile = tile.id > 0 ? boardTiles[tile.id - 1] : null
+          const nextTile = tile.id < boardTiles.length - 1 ? boardTiles[tile.id + 1] : null
           const bridgePrev = Boolean(
             isMonopolyComplete && !transform.isCorner && tile.group && prevTile?.group === tile.group,
           )
@@ -1873,11 +1915,26 @@ const TileMesh = memo(function TileMesh({
         {!transform.isCorner && isOwnableTile(tile) && !isMortgaged && (() => {
           const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
           const emptyMonopolyDoubled = tile.type === 'property' && isMonopolyComplete && houseLevel === 0
-          const effectiveMultiplier = emptyMonopolyDoubled ? phaseMultiplier * 2 : phaseMultiplier
-          if (effectiveMultiplier <= 1) return null
-          const multLabel = `${formatRentMultiplier(effectiveMultiplier)} SEWA`
-          const badgeColor =
-            rentPhase >= 3 ? '#be123c' : rentPhase >= 2 ? '#d97706' : '#0284c7'
+          const festivalMult = isFestival ? 1.5 : 1
+          const districtMult =
+            districtEffectMode === 'boom' ? 1.5 : districtEffectMode === 'recession' ? 0.5 : 1
+          const effectiveMultiplier =
+            (emptyMonopolyDoubled ? phaseMultiplier * 2 : phaseMultiplier) *
+            festivalMult *
+            districtMult
+          if (effectiveMultiplier === 1 && !isFestival && !districtEffectMode) return null
+          const multLabel = isFestival
+            ? `🎪 ${formatRentMultiplier(effectiveMultiplier)}`
+            : `${formatRentMultiplier(effectiveMultiplier)} SEWA`
+          const badgeColor = isFestival
+            ? '#db2777'
+            : districtEffectMode === 'recession'
+              ? '#475569'
+              : rentPhase >= 3
+                ? '#be123c'
+                : rentPhase >= 2
+                  ? '#d97706'
+                  : '#0284c7'
           return (
             <group position={[0, 0.062, -0.06]}>
               <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -1958,6 +2015,9 @@ export const Board3D = memo(function Board3D() {
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
   const countryBuyFirst = useGameStore((s) => s.game?.config?.countryBuyFirst ?? true)
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
+  const festivalTileId = useGameStore((s) => s.game.festivalTileId ?? null)
+  const districtEconomy = useGameStore((s) => s.game.districtEconomy ?? null)
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const phase = useGameStore((s) => s.game.phase)
   const players = useGameStore((s) => s.game.players)
@@ -1971,6 +2031,11 @@ export const Board3D = memo(function Board3D() {
   const selectedTileId = useGameStore((s) => s.selectedTileId)
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
   const setHoveredTileId = useGameStore((s) => s.setHoveredTileId)
+
+  const boardTiles = useMemo(() => getBoardTiles(boardPreset), [boardPreset])
+  const boardSize = getBoardSize(boardPreset)
+  const metrics = useMemo(() => getBoardMetrics(boardSize), [boardSize])
+  const transforms = useMemo(() => getTileTransforms(boardSize), [boardSize])
 
   const worldMapTex = useMemo(() => getWorldMapTexture(), [])
   const undianTex = useMemo(() => getCardDeckTexture('undian'), [])
@@ -1988,7 +2053,7 @@ export const Board3D = memo(function Board3D() {
   const monopolyTileIds = useMemo(() => {
     const completeSet = new Set<number>()
     const byGroup = new Map<string, Tile[]>()
-    for (const tile of BOARD_TILES) {
+    for (const tile of boardTiles) {
       if (tile.group) {
         const list = byGroup.get(tile.group) ?? []
         list.push(tile)
@@ -2002,7 +2067,7 @@ export const Board3D = memo(function Board3D() {
       }
     }
     return completeSet
-  }, [owners])
+  }, [owners, boardTiles])
 
   const pathTrailSet = useMemo(() => new Set(pathTrailTileIds), [pathTrailTileIds])
 
@@ -2043,7 +2108,7 @@ export const Board3D = memo(function Board3D() {
       return danger
     }
     for (let step = 2; step <= 12; step += 1) {
-      const tid = (currentPlayer.position + step) % BOARD_SIZE
+      const tid = (currentPlayer.position + step) % boardSize
       const ownerId = owners[tid]
       if (!ownerId || ownerId === currentPlayer.id || mortgaged[tid]) continue
       const owner = players.find((p) => p.id === ownerId)
@@ -2053,12 +2118,13 @@ export const Board3D = memo(function Board3D() {
       }
     }
     return danger
-  }, [phase, currentPlayer, owners, players, houses, mortgaged])
+  }, [phase, currentPlayer, owners, players, houses, mortgaged, boardSize])
 
   const railThickness = 0.36
   const railHeight = 0.405
-  const railOffset = BOARD_OUTER_HALF + 0.04 + railThickness / 2
-  const railSpan = (BOARD_OUTER_HALF + 0.04 + railThickness) * 2
+  const railOffset = metrics.boardOuterHalf + 0.04 + railThickness / 2
+  const railSpan = (metrics.boardOuterHalf + 0.04 + railThickness) * 2
+  const deckDiag = boardSize >= 56 ? 2.65 : 2.15
 
   return (
     <group>
@@ -2073,23 +2139,23 @@ export const Board3D = memo(function Board3D() {
         <meshStandardMaterial map={oakTexH} roughness={0.54} metalness={0.05} />
       </mesh>
       <mesh position={[railOffset, 0.0525, 0]} receiveShadow castShadow>
-        <boxGeometry args={[railThickness, railHeight, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <boxGeometry args={[railThickness, railHeight, metrics.boardOuterHalf * 2 + 0.08]} />
         <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
       </mesh>
       <mesh position={[-railOffset, 0.0525, 0]} receiveShadow castShadow>
-        <boxGeometry args={[railThickness, railHeight, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <boxGeometry args={[railThickness, railHeight, metrics.boardOuterHalf * 2 + 0.08]} />
         <meshStandardMaterial map={oakTexV} roughness={0.54} metalness={0.05} />
       </mesh>
 
       {/* Dark midnight board tray cleanly below tiles (top y = 0.168 < tile bottom 0.170) */}
       <mesh position={[0, 0.018, 0]} receiveShadow>
-        <boxGeometry args={[BOARD_OUTER_HALF * 2 + 0.08, 0.3, BOARD_OUTER_HALF * 2 + 0.08]} />
+        <boxGeometry args={[metrics.boardOuterHalf * 2 + 0.08, 0.3, metrics.boardOuterHalf * 2 + 0.08]} />
         <meshStandardMaterial color="#0b1726" roughness={0.7} />
       </mesh>
 
       {/* Inner courtyard plinth cleanly below map plane (top y = 0.23 < map 0.242) */}
       <mesh position={[0, 0.09, 0]} receiveShadow>
-        <boxGeometry args={[BOARD_INNER_HALF * 2, 0.28, BOARD_INNER_HALF * 2]} />
+        <boxGeometry args={[metrics.boardInnerHalf * 2, 0.28, metrics.boardInnerHalf * 2]} />
         <meshStandardMaterial color="#0b1726" roughness={0.7} />
       </mesh>
 
@@ -2100,7 +2166,7 @@ export const Board3D = memo(function Board3D() {
         receiveShadow
         onClick={() => setSelectedTileId(null)}
       >
-        <planeGeometry args={[BOARD_INNER_HALF * 2, BOARD_INNER_HALF * 2]} />
+        <planeGeometry args={[metrics.boardInnerHalf * 2, metrics.boardInnerHalf * 2]} />
         <meshStandardMaterial map={worldMapTex} roughness={0.55} metalness={0.05} />
       </mesh>
 
@@ -2113,30 +2179,38 @@ export const Board3D = memo(function Board3D() {
 
       {/* Thick Multi-Layered Physical Card Decks */}
       <PhysicalCardDeck
-        position={[-2.15, 0.245, -2.15]}
+        position={[-deckDiag, 0.245, -deckDiag]}
         rotationY={Math.PI / 4}
         texture={undianTex}
         accentColor="#16a34a"
       />
       <PhysicalCardDeck
-        position={[2.15, 0.245, 2.15]}
+        position={[deckDiag, 0.245, deckDiag]}
         rotationY={Math.PI / 4}
         texture={pasporTex}
         accentColor="#dc2626"
       />
 
-      {/* 40 Board Tiles */}
-      {BOARD_TILES.map((tile) => {
+      {/* Board Tiles (40 or 56) */}
+      {boardTiles.map((tile) => {
         const ownerId = owners[tile.id]
+        const tileSide = getTileSideIndex(tile.id, boardSize)
+        const districtEffectMode =
+          districtEconomy && districtEconomy.sideIndex === tileSide ? districtEconomy.mode : null
         return (
           <TileMesh
-            key={tile.id}
+            key={`${boardSize}-${tile.id}`}
             tile={tile}
+            transform={transforms[tile.id]}
+            boardTiles={boardTiles}
+            sideLen={metrics.sideLen}
             ownerColor={ownerId ? playerColorById[ownerId] : undefined}
             ownerToken={ownerId ? playerTokenById[ownerId] : undefined}
             houseLevel={houses[tile.id] ?? 0}
             isMortgaged={Boolean(mortgaged[tile.id])}
             isMonopolyComplete={monopolyTileIds.has(tile.id)}
+            isFestival={festivalTileId === tile.id}
+            districtEffectMode={districtEffectMode}
             isCurrentLanding={currentLandingTileId === tile.id}
             isInPathTrail={pathTrailSet.has(tile.id)}
             isDangerZone={dangerZoneTileIds.has(tile.id)}

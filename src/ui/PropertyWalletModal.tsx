@@ -16,7 +16,6 @@ import {
   Zap,
 } from 'lucide-react'
 import {
-  BOARD_TILES,
   CHANCE_CARDS,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
@@ -31,6 +30,7 @@ import {
   computeInvestorSellRefund,
   formatRentMultiplier,
   getActiveSkill,
+  getBoardTiles,
   getComplexInvestment,
   getComplexSingleOwner,
   getPassiveSkill,
@@ -39,7 +39,7 @@ import {
   matchesTileSearchQuery,
   teamOwnsFullColorGroup,
 } from '../engine'
-import type { ColorGroup, ComplexInvestment, GameState, HeldDeckCard, HiddenTrapKind, Player, Tile } from '../engine'
+import type { ColorGroup, ComplexInvestment, GameConfig, GameState, HeldDeckCard, HiddenTrapKind, Player, Tile } from '../engine'
 import { canViewPlayerHiddenTraps, isPlayerControlledLocally, useGameStore } from '../store/gameStore'
 import {
   CountryFlag,
@@ -53,9 +53,14 @@ import {
   TokenIcon,
 } from './components'
 
-function isGroupComplete(owners: Record<number, string>, ownerId: string, group?: ColorGroup): boolean {
+function isGroupComplete(
+  owners: Record<number, string>,
+  ownerId: string,
+  group?: ColorGroup,
+  config?: Partial<GameConfig> | null,
+): boolean {
   if (!group) return false
-  const groupTiles = BOARD_TILES.filter((t) => t.group === group)
+  const groupTiles = getBoardTiles(config).filter((t) => t.group === group)
   return groupTiles.length > 0 && groupTiles.every((t) => owners[t.id] === ownerId)
 }
 
@@ -229,6 +234,11 @@ export function PropertyWalletModal() {
   const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
   const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
+  const config = game.config
+  const festivalTileId = game.festivalTileId ?? null
+  const districtEconomy = game.districtEconomy ?? null
+  const monumentPrices = game.monumentPrices ?? {}
+  const boardTiles = getBoardTiles(config)
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
   const hiddenTraps = useGameStore((s) => s.game.hiddenTraps ?? [])
@@ -252,13 +262,13 @@ export function PropertyWalletModal() {
         phase === 'awaiting_debt_settlement'),
   )
   const ownedTiles = player
-    ? BOARD_TILES.filter((t) => owners[t.id] === player.id)
+    ? boardTiles.filter((t) => owners[t.id] === player.id)
     : []
 
   const completeGroups = new Set<ColorGroup>()
   if (player) {
     for (const tile of ownedTiles) {
-      if (tile.group && isGroupComplete(owners, player.id, tile.group)) {
+      if (tile.group && isGroupComplete(owners, player.id, tile.group, config)) {
         completeGroups.add(tile.group)
       }
     }
@@ -284,7 +294,7 @@ export function PropertyWalletModal() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {players.map((p) => {
-                  const count = BOARD_TILES.filter((t) => owners[t.id] === p.id).length
+                  const count = boardTiles.filter((t) => owners[t.id] === p.id).length
                   const active = p.id === player.id
                   return (
                     <button
@@ -589,7 +599,7 @@ export function PropertyWalletModal() {
                       )}
 
                       {ownVisibleTraps.map((tr) => {
-                        const trapTile = getTileById(tr.tileId)
+                        const trapTile = getTileById(tr.tileId, config)
                         return (
                           <div
                             key={tr.id}
@@ -683,9 +693,15 @@ export function PropertyWalletModal() {
                       ? COLOR_GROUP_HEX[tile.group]
                       : tile.type === 'railroad'
                         ? '#d694ff'
-                        : '#0ea5e9'
-                    const fullSet = isGroupComplete(owners, player.id, tile.group)
-                    const utilityCount = BOARD_TILES.filter(
+                        : tile.type === 'toll_bridge'
+                          ? '#0f766e'
+                          : tile.type === 'commercial_hub'
+                            ? '#be185d'
+                            : tile.type === 'monument'
+                              ? '#b45309'
+                              : '#0ea5e9'
+                    const fullSet = isGroupComplete(owners, player.id, tile.group, config)
+                    const utilityCount = boardTiles.filter(
                       (t) => t.type === 'utility' && owners[t.id] === player.id,
                     ).length
                     const level = houses[tile.id] ?? 0
@@ -716,11 +732,12 @@ export function PropertyWalletModal() {
                               Boolean(
                                 tile.group &&
                                   teamOwnsFullColorGroup(
-                                    { owners, players, config: useGameStore.getState().game.config },
+                                    { owners, players, config },
                                     player.id,
                                     tile.group,
                                   ),
                               ),
+                              { config, festivalTileId, districtEconomy, monumentPrices },
                             )}`
 
                     return (
@@ -835,6 +852,7 @@ export function PropertyWalletModal() {
           <DeedCard
             key={`wallet-${inspectTile.id}`}
             tile={inspectTile}
+            currentPrice={inspectTile.type === 'monument' ? monumentPrices[inspectTile.id] : undefined}
             houseLevel={houses[inspectTile.id] ?? 0}
             mortgaged={Boolean(mortgaged[inspectTile.id])}
             rentPhase={rentPhase}
@@ -843,7 +861,7 @@ export function PropertyWalletModal() {
               (inspectTile.group && embargoedGroups[inspectTile.group])
                 ? 0
                 : inspectTile.type === 'utility'
-                  ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
+                  ? boardTiles.filter((t) => t.type === 'utility' && owners[t.id] === player.id)
                       .length >= 2
                     ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
                     : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
@@ -862,11 +880,12 @@ export function PropertyWalletModal() {
                       Boolean(
                         inspectTile.group &&
                           teamOwnsFullColorGroup(
-                            { owners, players, config: useGameStore.getState().game.config },
+                            { owners, players, config },
                             player.id,
                             inspectTile.group,
                           ),
                       ),
+                      { config, festivalTileId, districtEconomy, monumentPrices },
                     )
             }
             note={

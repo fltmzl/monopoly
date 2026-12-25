@@ -1,12 +1,12 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import type { CashEndpoint, Player } from '../engine'
+import { getBoardSize, type CashEndpoint, type Player } from '../engine'
 import { useGameStore, type MoneyTransferFX } from '../store/gameStore'
 import {
-  BANK_VAULT_WORLD_POS,
   POT_WORLD_POS,
-  TILE_TRANSFORMS,
+  getBankVaultWorldPos,
+  getTileTransforms,
   getTokenWorldTarget,
 } from './boardLayout'
 import { getDollarBillTexture } from './boardTextures'
@@ -200,6 +200,7 @@ function resolveEndpointWorld(
   players: Player[],
   visualPositions: Record<string, number>,
   isSender: boolean,
+  boardSize: number,
 ): ResolvedWorldPoint {
   if (endpoint.kind === 'player') {
     const idx = Math.max(
@@ -208,7 +209,7 @@ function resolveEndpointWorld(
     )
     const player = players[idx]
     const tileId = player ? (visualPositions[player.id] ?? player.position) : 0
-    const [wx, wz] = getTokenWorldTarget(tileId, idx)
+    const [wx, wz] = getTokenWorldTarget(tileId, idx, boardSize)
     return {
       x: wx,
       y: 0.48,
@@ -227,7 +228,7 @@ function resolveEndpointWorld(
     }
   }
   if (endpoint.kind === 'start') {
-    const goTile = TILE_TRANSFORMS[0]
+    const goTile = getTileTransforms(boardSize)[0]
     return {
       x: goTile.x,
       y: 0.42,
@@ -236,11 +237,12 @@ function resolveEndpointWorld(
       ringColor: '#22c55e',
     }
   }
+  const vaultPos = getBankVaultWorldPos(boardSize)
   return {
-    x: BANK_VAULT_WORLD_POS[0],
-    y: BANK_VAULT_WORLD_POS[1] + 0.85,
-    z: BANK_VAULT_WORLD_POS[2],
-    ringY: BANK_VAULT_WORLD_POS[1] + 0.04,
+    x: vaultPos[0],
+    y: vaultPos[1] + 0.85,
+    z: vaultPos[2],
+    ringY: vaultPos[1] + 0.04,
     ringColor: '#facc15',
   }
 }
@@ -274,17 +276,20 @@ function SingleMoneyTransfer3D({ transfer }: { transfer: MoneyTransferFX }) {
 
   const { fromPoint, toPoint, tier, bills } = useMemo(() => {
     const state = useGameStore.getState()
+    const boardSize = getBoardSize(state.game.config)
     const fromPt = resolveEndpointWorld(
       transfer.from,
       state.game.players,
       state.visualPositions,
       true,
+      boardSize,
     )
     const toPt = resolveEndpointWorld(
       transfer.to,
       state.game.players,
       state.visualPositions,
       false,
+      boardSize,
     )
 
     const { denoms, tier: amountTier } = buildAmountDenominations(transfer.amount)

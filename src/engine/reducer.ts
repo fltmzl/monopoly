@@ -2,7 +2,6 @@ import {
   BOARD_SIZE,
   BOARD_TILES,
   COLOR_GROUP_LABELS,
-  JAIL_TILE_ID,
   MAX_PLAYERS,
   MIN_PLAYERS,
   RAILROAD_RENT_LEVELS,
@@ -10,14 +9,19 @@ import {
   UTILITY_DICE_MULTIPLIERS,
   formatRentMultiplier,
   getBoardRoundFromPlayers,
+  getBoardSize,
+  getBoardTiles,
+  getCornerTileIds,
   getRentPhaseFromRound,
   getRentPhaseMultiplier,
   getTileById,
+  getTileSideIndex,
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
   normalizeGameConfig,
   normalizeTeamId,
   pickUnusedColor,
+  resolveCardTargetTileId,
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
 import { normalizeDiceSkinId } from './diceCatalog'
@@ -36,6 +40,7 @@ import type {
   CashEndpoint,
   ColorGroup,
   ComplexInvestment,
+  DistrictEconomyState,
   GameAction,
   GameCard,
   GameConfig,
@@ -106,9 +111,10 @@ function countOwnedByType(
   owners: Record<number, string>,
   ownerId: string,
   type: Tile['type'],
+  tiles: readonly Tile[] = BOARD_TILES,
 ): number {
   let count = 0
-  for (const tile of BOARD_TILES) {
+  for (const tile of tiles) {
     if (tile.type === type && owners[tile.id] === ownerId) {
       count += 1
     }
@@ -120,9 +126,10 @@ export function ownsFullColorGroup(
   owners: Record<number, string>,
   ownerId: string,
   group: Tile['group'],
+  tiles: readonly Tile[] = BOARD_TILES,
 ): boolean {
   if (!group) return false
-  const groupTiles = BOARD_TILES.filter((t) => t.group === group)
+  const groupTiles = tiles.filter((t) => t.group === group)
   return groupTiles.length > 0 && groupTiles.every((t) => owners[t.id] === ownerId)
 }
 
@@ -146,10 +153,11 @@ export function teamOwnsFullColorGroup(
   group: Tile['group'],
 ): boolean {
   if (!group) return false
+  const tiles = getBoardTiles(state.config)
   if (!state.config?.teamMode) {
-    return ownsFullColorGroup(state.owners, playerId, group)
+    return ownsFullColorGroup(state.owners, playerId, group, tiles)
   }
-  const groupTiles = BOARD_TILES.filter((t) => t.group === group)
+  const groupTiles = tiles.filter((t) => t.group === group)
   if (groupTiles.length === 0) return false
   return groupTiles.every((t) => {
     const owner = state.owners[t.id]
@@ -157,17 +165,21 @@ export function teamOwnsFullColorGroup(
   })
 }
 
-export function getColorGroupTiles(group: Tile['group']): Tile[] {
+export function getColorGroupTiles(
+  group: Tile['group'],
+  configOrPreset?: Partial<GameConfig> | null,
+): Tile[] {
   if (!group) return []
-  return BOARD_TILES.filter((t) => t.group === group)
+  return getBoardTiles(configOrPreset).filter((t) => t.group === group)
 }
 
 export function getComplexSingleOwner(
   owners: Record<number, string>,
   group?: ColorGroup | null,
+  configOrPreset?: Partial<GameConfig> | null,
 ): string | null {
   if (!group) return null
-  const groupTiles = getColorGroupTiles(group)
+  const groupTiles = getColorGroupTiles(group, configOrPreset)
   if (groupTiles.length === 0) return null
   const firstOwner = owners[groupTiles[0].id]
   if (!firstOwner) return null
@@ -175,22 +187,22 @@ export function getComplexSingleOwner(
 }
 
 export function getComplexInvestment(
-  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  state: Pick<GameState, 'complexInvestors' | 'owners'> & Partial<Pick<GameState, 'config'>>,
   group?: ColorGroup | null,
 ): ComplexInvestment | null {
   if (!group) return null
   const inv = state.complexInvestors?.[group]
   if (!inv || inv.sharePercent <= 0) return null
-  const ownerId = getComplexSingleOwner(state.owners, group)
+  const ownerId = getComplexSingleOwner(state.owners, group, state.config)
   if (!ownerId || ownerId === inv.investorId) return null
   return inv
 }
 
 export function isTileProtectedByInvestor(
-  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  state: Pick<GameState, 'complexInvestors' | 'owners'> & Partial<Pick<GameState, 'config'>>,
   tileId: number,
 ): boolean {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   return Boolean(tile.group && getComplexInvestment(state, tile.group))
 }
 
@@ -209,10 +221,10 @@ export function countPlayerInvestments(
 }
 
 export function computeComplexValuation(
-  state: Pick<GameState, 'houses'>,
+  state: Pick<GameState, 'houses'> & Partial<Pick<GameState, 'config'>>,
   group: ColorGroup,
 ): number {
-  return getColorGroupTiles(group).reduce((sum, tile) => {
+  return getColorGroupTiles(group, state.config).reduce((sum, tile) => {
     const land = tile.price ?? 0
     const buildings = (state.houses[tile.id] ?? 0) * (tile.houseCost ?? 0)
     return sum + land + buildings
@@ -220,11 +232,11 @@ export function computeComplexValuation(
 }
 
 export function isComplexFullHotel(
-  state: Pick<GameState, 'houses'>,
+  state: Pick<GameState, 'houses'> & Partial<Pick<GameState, 'config'>>,
   group?: ColorGroup | null,
 ): boolean {
   if (!group) return false
-  const tiles = getColorGroupTiles(group)
+  const tiles = getColorGroupTiles(group, state.config)
   return tiles.length > 0 && tiles.every((t) => (state.houses[t.id] ?? 0) >= 5)
 }
 
@@ -435,10 +447,19 @@ export function calculateTileRent(
   rentPhase = 1,
   complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {},
   isTeamFullGroup = false,
+  boardOptions?: {
+    config?: Partial<GameConfig>
+    festivalTileId?: number | null
+    districtEconomy?: DistrictEconomyState | null
+    monumentPrices?: Record<number, number>
+  },
 ): number {
   const ownerId = owners[tile.id]
   if (!ownerId || mortgaged[tile.id]) return 0
   if (tile.group && embargoedGroups[tile.group]) return 0
+
+  const boardTiles = getBoardTiles(boardOptions?.config)
+  const boardSize = boardTiles.length
 
   let rent = 0
   if (tile.type === 'property') {
@@ -455,17 +476,29 @@ export function calculateTileRent(
       ]
       rent = levels[level] ?? base
     } else {
-      rent = ownsFullColorGroup(owners, ownerId, tile.group) || isTeamFullGroup ? base * 2 : base
+      rent =
+        ownsFullColorGroup(owners, ownerId, tile.group, boardTiles) || isTeamFullGroup
+          ? base * 2
+          : base
     }
   } else if (tile.type === 'railroad') {
-    const count = countOwnedByType(owners, ownerId, 'railroad')
+    const count = countOwnedByType(owners, ownerId, 'railroad', boardTiles)
     rent =
       count > 0
         ? (RAILROAD_RENT_LEVELS[Math.min(count, RAILROAD_RENT_LEVELS.length) - 1] ?? 300)
         : 0
   } else if (tile.type === 'utility') {
-    const count = countOwnedByType(owners, ownerId, 'utility')
+    const count = countOwnedByType(owners, ownerId, 'utility', boardTiles)
     rent = diceTotal * (count >= 2 ? UTILITY_DICE_MULTIPLIERS[1] : UTILITY_DICE_MULTIPLIERS[0])
+  } else if (tile.type === 'toll_bridge') {
+    const count = countOwnedByType(owners, ownerId, 'toll_bridge', boardTiles)
+    rent = (tile.baseRent ?? 45) * (count >= 2 ? 2 : 1)
+  } else if (tile.type === 'commercial_hub') {
+    const level = Math.max(0, Math.min(3, houses[tile.id] ?? 0))
+    const levels = tile.rentLevels ?? [60, 170, 350, 600, 600, 600]
+    rent = levels[level] ?? (tile.baseRent ?? 60)
+  } else if (tile.type === 'monument') {
+    rent = boardOptions?.monumentPrices?.[tile.id] ?? (tile.baseRent ?? 200)
   }
 
   if (ownerPassiveSkill === 'rent_tycoon' && rent > 0) {
@@ -478,6 +511,18 @@ export function calculateTileRent(
     rent = Math.floor(rent * 1.5)
   }
 
+  if (boardOptions?.festivalTileId === tile.id && rent > 0) {
+    rent = Math.floor(rent * 1.5)
+  }
+
+  const distEcon = boardOptions?.districtEconomy
+  if (distEcon && rent > 0 && getTileSideIndex(tile.id, boardSize) === distEcon.sideIndex) {
+    rent =
+      distEcon.mode === 'boom'
+        ? Math.floor(rent * 1.5)
+        : Math.max(1, Math.floor(rent * 0.5))
+  }
+
   const phaseMultiplier = getRentPhaseMultiplier(rentPhase)
   if (phaseMultiplier > 1 && rent > 0) {
     rent = Math.floor(rent * phaseMultiplier)
@@ -487,7 +532,7 @@ export function calculateTileRent(
     tile.group &&
     complexInvestors[tile.group] &&
     (complexInvestors[tile.group]?.sharePercent ?? 0) > 0 &&
-    ownsFullColorGroup(owners, ownerId, tile.group) &&
+    ownsFullColorGroup(owners, ownerId, tile.group, boardTiles) &&
     complexInvestors[tile.group]?.investorId !== ownerId
   ) {
     rent = Math.floor(rent * INVESTOR_CORPORATE_RENT_BONUS)
@@ -501,7 +546,7 @@ export function canFreeUpgradeTile(
   tileId: number,
   requireFullGroupEven = false,
 ): boolean {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const currLevel = state.houses[tileId] ?? 0
   const ownerId = state.owners[tileId]
   const canAccessTile = Boolean(
@@ -521,7 +566,7 @@ export function canFreeUpgradeTile(
   if (!tile.group || !teamOwnsFullColorGroup(state, playerId, tile.group)) {
     return false
   }
-  const groupTiles = getColorGroupTiles(tile.group)
+  const groupTiles = getColorGroupTiles(tile.group, state.config)
   if (groupTiles.some((t) => state.mortgaged[t.id])) {
     return false
   }
@@ -542,6 +587,7 @@ export function getPickpocketCandidates(
   players: readonly Player[],
   casterId: string,
   teamMode = false,
+  boardSize = BOARD_SIZE,
 ): PickpocketCandidate[] {
   const caster = players.find((p) => p.id === casterId)
   if (!caster) return []
@@ -552,8 +598,8 @@ export function getPickpocketCandidates(
       return true
     })
     .map((p) => {
-      const forward = (p.position - caster.position + BOARD_SIZE) % BOARD_SIZE
-      const backward = (caster.position - p.position + BOARD_SIZE) % BOARD_SIZE
+      const forward = (p.position - caster.position + boardSize) % boardSize
+      const backward = (caster.position - p.position + boardSize) % boardSize
       const direction: PickpocketCandidate['direction'] =
         forward === 0 ? 'same' : forward <= backward ? 'ahead' : 'behind'
       const distance = forward === 0 ? 0 : Math.min(forward, backward)
@@ -574,8 +620,9 @@ export function getPickpocketTargets(
   players: readonly Player[],
   casterId: string,
   teamMode = false,
+  boardSize = BOARD_SIZE,
 ): PickpocketCandidate[] {
-  return getPickpocketCandidates(players, casterId, teamMode).filter((c) => c.inRange)
+  return getPickpocketCandidates(players, casterId, teamMode, boardSize).filter((c) => c.inRange)
 }
 
 export function canBuildHouse(
@@ -592,7 +639,7 @@ export function canBuildHouse(
   investorWillDilute?: boolean
   nextLevel: number
 } {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const baseCost = tile.houseCost ?? 100
   const currLevel = state.houses[tileId] ?? 0
   const player = state.players.find((p) => p.id === playerId)
@@ -600,17 +647,34 @@ export function canBuildHouse(
   const cost = getEffectiveHouseCost(baseCost, player, useDiscount)
   const split = getBuildPaymentSplit(state, ownerId ?? playerId, tile.group, cost)
 
+  const canAccess = Boolean(ownerId && (ownerId === playerId || isTeammate(state, playerId, ownerId)))
+
+  if (tile.type === 'commercial_hub') {
+    if (!canAccess) {
+      return { ok: false, reason: 'Bukan milik tim kamu.', cost, nextLevel: currLevel }
+    }
+    if (state.mortgaged[tileId]) {
+      return { ok: false, reason: 'Mall sedang digadai.', cost, nextLevel: currLevel }
+    }
+    if (currLevel >= 3) {
+      return { ok: false, reason: 'Sudah maksimal (Mall Lv.3).', cost, nextLevel: currLevel }
+    }
+    if (!player || player.cash < cost) {
+      return { ok: false, reason: `Uang kurang ($${cost}).`, cost, ownerCost: cost, nextLevel: currLevel }
+    }
+    return { ok: true, cost, ownerCost: cost, investorCost: 0, investorWillDilute: false, nextLevel: currLevel + 1 }
+  }
+
   if (tile.type !== 'property' || !tile.group) {
     return { ok: false, reason: 'Bukan petak properti.', cost, nextLevel: currLevel }
   }
-  const canAccess = Boolean(ownerId && (ownerId === playerId || isTeammate(state, playerId, ownerId)))
   if (!canAccess) {
     return { ok: false, reason: 'Bukan milik tim kamu.', cost, nextLevel: currLevel }
   }
   if (!teamOwnsFullColorGroup(state, playerId, tile.group)) {
     return { ok: false, reason: 'Harus punya 1 komplek warna lengkap.', cost, nextLevel: currLevel }
   }
-  const groupTiles = getColorGroupTiles(tile.group)
+  const groupTiles = getColorGroupTiles(tile.group, state.config)
   if (groupTiles.some((t) => state.mortgaged[t.id])) {
     return { ok: false, reason: 'Ada properti komplek ini yang sedang digadai.', cost, nextLevel: currLevel }
   }
@@ -666,7 +730,7 @@ export function canBuildGroupHouses(
   if (!group) {
     return { ok: false, reason: 'Tidak memiliki grup warna.', tileIds: [], totalCost: 0, nextLevel: 0, isCatchUp: false }
   }
-  const groupTiles = getColorGroupTiles(group)
+  const groupTiles = getColorGroupTiles(group, state.config)
   if (!teamOwnsFullColorGroup(state, playerId, group)) {
     return {
       ok: false,
@@ -704,7 +768,7 @@ export function canBuildGroupHouses(
     (sum, t) => sum + getEffectiveHouseCost(t.houseCost ?? 100, player, false),
     0,
   )
-  const complexOwnerId = getComplexSingleOwner(state.owners, group) ?? playerId
+  const complexOwnerId = getComplexSingleOwner(state.owners, group, state.config) ?? playerId
   const split = getBuildPaymentSplit(state, complexOwnerId, group, totalCost)
   const isCatchUp = targetTiles.length < groupTiles.length
 
@@ -739,9 +803,19 @@ export function canSellHouse(
   playerId: string,
   tileId: number,
 ): { ok: boolean; reason?: string; refund: number; nextLevel: number } {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const refund = Math.floor((tile.houseCost ?? 100) / 2)
   const currLevel = state.houses[tileId] ?? 0
+
+  if (tile.type === 'commercial_hub') {
+    if (state.owners[tileId] !== playerId) {
+      return { ok: false, reason: 'Bukan milikmu.', refund, nextLevel: currLevel }
+    }
+    if (currLevel <= 0) {
+      return { ok: false, reason: 'Belum ada upgrade Mall.', refund, nextLevel: currLevel }
+    }
+    return { ok: true, refund, nextLevel: currLevel - 1 }
+  }
 
   if (tile.type !== 'property' || !tile.group || state.owners[tileId] !== playerId) {
     return { ok: false, reason: 'Bukan propertimu.', refund, nextLevel: currLevel }
@@ -749,7 +823,7 @@ export function canSellHouse(
   if (currLevel <= 0) {
     return { ok: false, reason: 'Belum ada bangunan.', refund, nextLevel: currLevel }
   }
-  const ownedGroupTiles = getColorGroupTiles(tile.group).filter(
+  const ownedGroupTiles = getColorGroupTiles(tile.group, state.config).filter(
     (t) => state.owners[t.id] === playerId,
   )
   const maxLevel = Math.max(...ownedGroupTiles.map((t) => state.houses[t.id] ?? 0))
@@ -770,7 +844,7 @@ export function canMortgageProperty(
   playerId: string,
   tileId: number,
 ): { ok: boolean; reason?: string; amount: number } {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const amount = tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2)
 
   if (!isOwnableTile(tile) || state.owners[tileId] !== playerId) {
@@ -780,7 +854,7 @@ export function canMortgageProperty(
     return { ok: false, reason: 'Sudah tergadai.', amount }
   }
   if (tile.group) {
-    const ownedGroupTiles = getColorGroupTiles(tile.group).filter(
+    const ownedGroupTiles = getColorGroupTiles(tile.group, state.config).filter(
       (t) => state.owners[t.id] === playerId,
     )
     if (ownedGroupTiles.some((t) => (state.houses[t.id] ?? 0) > 0)) {
@@ -803,9 +877,9 @@ export function calculateMaxLiquidationCash(state: GameState, playerId: string):
   for (const [tidStr, ownerId] of Object.entries(state.owners)) {
     if (ownerId !== playerId) continue
     const tid = Number(tidStr)
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const houses = state.houses[tid] ?? 0
-    if (tile.type === 'property' && houses > 0) {
+    if ((tile.type === 'property' || tile.type === 'commercial_hub') && houses > 0) {
       total += houses * Math.floor((tile.houseCost ?? 100) / 2)
     }
     if (!state.mortgaged[tid]) {
@@ -835,7 +909,7 @@ export function canUnmortgageProperty(
   playerId: string,
   tileId: number,
 ): { ok: boolean; reason?: string; cost: number } {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const mortgageVal = tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2)
   const cost = Math.ceil(mortgageVal * 1.1)
 
@@ -907,6 +981,7 @@ function settleBankruptcy(
   bankruptPlayerId: string,
   creditorId?: string,
   complexInvestors: Partial<Record<ColorGroup, ComplexInvestment>> = {},
+  config?: Partial<GameConfig>,
 ): {
   players: Player[]
   owners: Record<number, string>
@@ -919,7 +994,7 @@ function settleBankruptcy(
 } {
   const preGroupOwners: Partial<Record<ColorGroup, string>> = {}
   for (const grp of Object.keys(complexInvestors) as ColorGroup[]) {
-    const owner = getComplexSingleOwner(owners, grp)
+    const owner = getComplexSingleOwner(owners, grp, config)
     if (owner) preGroupOwners[grp] = owner
   }
 
@@ -1204,6 +1279,10 @@ export function createInitialGameState(
     pendingInvestmentOffer: null,
     pendingCardAction: null,
     pendingDrawnCard: null,
+    pendingSpecialAction: null,
+    festivalTileId: null,
+    districtEconomy: null,
+    monumentPrices: {},
     complexInvestors: {},
     rentBoostByPlayer: {},
     skillRentBoostByPlayer: {},
@@ -1267,6 +1346,8 @@ export function normalizeGameState(
   fallbackConfig?: Partial<GameConfig>,
 ): GameState {
   const config = normalizeGameConfig(raw.config ?? fallbackConfig)
+  const boardSize = getBoardSize(config)
+  const { jailTileId, goToJailTileId } = getCornerTileIds(config)
   const players: Player[] = Array.isArray(raw.players)
     ? raw.players.map((p, idx) => {
         const heldJailCards = Array.isArray(p.heldJailCards)
@@ -1316,7 +1397,7 @@ export function normalizeGameState(
           cash: typeof p.cash === 'number' && Number.isFinite(p.cash) ? p.cash : config.startingCash,
           position:
             typeof p.position === 'number' && Number.isInteger(p.position)
-              ? ((p.position % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+              ? ((p.position % boardSize) + boardSize) % boardSize
               : 0,
           laps: typeof p.laps === 'number' && Number.isFinite(p.laps) ? p.laps : 0,
           inJail: Boolean(p.inJail),
@@ -1405,6 +1486,7 @@ export function normalizeGameState(
     : null
   const pendingCardAction = raw.pendingCardAction ?? null
   const pendingDrawnCard = raw.pendingDrawnCard ?? null
+  const pendingSpecialAction = raw.pendingSpecialAction ?? null
 
   let phase = raw.phase
   if (
@@ -1414,7 +1496,8 @@ export function normalizeGameState(
     (phase === 'awaiting_debt_settlement' && !pendingDebt) ||
     (phase === 'awaiting_rent_decision' && !pendingRent) ||
     (phase === 'awaiting_investment_decision' && !pendingInvestmentOffer) ||
-    (phase === 'awaiting_card_target' && !pendingCardAction)
+    (phase === 'awaiting_card_target' && !pendingCardAction) ||
+    (phase === 'awaiting_special_action' && !pendingSpecialAction)
   ) {
     phase = 'awaiting_end_turn'
   } else if (phase === 'determining_order' && !orderRoll) {
@@ -1443,9 +1526,9 @@ export function normalizeGameState(
           typeof t.tileId === 'number' &&
           Number.isInteger(t.tileId) &&
           t.tileId >= 0 &&
-          t.tileId < BOARD_SIZE &&
-          t.tileId !== JAIL_TILE_ID &&
-          t.tileId !== 30 &&
+          t.tileId < boardSize &&
+          t.tileId !== jailTileId &&
+          t.tileId !== goToJailTileId &&
           typeof t.ownerId === 'string' &&
           activePlayerIds.has(t.ownerId) &&
           validTrapKinds.has(t.kind),
@@ -1467,7 +1550,7 @@ export function normalizeGameState(
         typeof rawInv.sharePercent === 'number' && Number.isFinite(rawInv.sharePercent)
           ? Math.max(0, Math.min(MAX_COMPLEX_INVESTOR_SHARE, Math.round(rawInv.sharePercent)))
           : 0
-      const ownerId = getComplexSingleOwner(rawOwners, grp)
+      const ownerId = getComplexSingleOwner(rawOwners, grp, config)
       if (
         sharePercent > 0 &&
         activePlayerIds.has(investorId) &&
@@ -1522,6 +1605,26 @@ export function normalizeGameState(
     pendingInvestmentOffer,
     pendingCardAction,
     pendingDrawnCard,
+    pendingSpecialAction,
+    festivalTileId:
+      typeof raw.festivalTileId === 'number' &&
+      Number.isInteger(raw.festivalTileId) &&
+      raw.festivalTileId >= 0 &&
+      raw.festivalTileId < boardSize
+        ? raw.festivalTileId
+        : null,
+    districtEconomy:
+      raw.districtEconomy &&
+      typeof raw.districtEconomy === 'object' &&
+      (raw.districtEconomy.sideIndex === 0 ||
+        raw.districtEconomy.sideIndex === 1 ||
+        raw.districtEconomy.sideIndex === 2 ||
+        raw.districtEconomy.sideIndex === 3) &&
+      (raw.districtEconomy.mode === 'boom' || raw.districtEconomy.mode === 'recession') &&
+      typeof raw.districtEconomy.turnsRemaining === 'number' &&
+      raw.districtEconomy.turnsRemaining > 0
+        ? raw.districtEconomy
+        : null,
     complexInvestors,
     rentBoostByPlayer:
       raw.rentBoostByPlayer && typeof raw.rentBoostByPlayer === 'object' ? raw.rentBoostByPlayer : {},
@@ -1626,11 +1729,13 @@ function finalizeTurnOrBankruptAdvance(
       }
     }
     nextEmbargoedGroups = cleanedEmbargoes
-    if (
-      nextReverseRentCasterId === nextPlayer.id ||
-      nextReverseRentCasterId === currentAfter.id
-    ) {
+    if (nextReverseRentCasterId === nextPlayer.id || nextReverseRentCasterId === currentAfter.id) {
       nextReverseRentCasterId = null
+    }
+    let nextDistrictEconomy = state.districtEconomy ?? null
+    if (nextDistrictEconomy) {
+      const rem = nextDistrictEconomy.turnsRemaining - 1
+      nextDistrictEconomy = rem > 0 ? { ...nextDistrictEconomy, turnsRemaining: rem } : null
     }
     nextHiddenTraps = nextHiddenTraps.filter((t) => t.ownerId !== currentAfter.id)
     events.push({
@@ -1640,6 +1745,23 @@ function finalizeTurnOrBankruptAdvance(
       turnNumber: nextTurnNumber,
     })
     logs = appendLog(logs, `Giliran ${nextPlayer.name} melempar dadu.`)
+    return {
+      ...state,
+      players: nextPlayers,
+      currentPlayerIndex: nextPlayerIndex,
+      turnNumber: nextTurnNumber,
+      phase: nextPhase,
+      doublesCount: nextDoublesCount,
+      rentBoostByPlayer: nextRentBoostByPlayer,
+      skillRentBoostByPlayer: nextSkillRentBoostByPlayer,
+      embargoedGroups: nextEmbargoedGroups,
+      reverseRentCasterId: nextReverseRentCasterId,
+      districtEconomy: nextDistrictEconomy,
+      hiddenTraps: nextHiddenTraps,
+      bonusRolls: nextBonusRolls,
+      rentPhase: nextRentPhase,
+      logs,
+    }
   }
 
   return {
@@ -1799,6 +1921,10 @@ function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
       return handleSkipCardAction(state, currentPlayer)
     case 'APPLY_DRAWN_CARD':
       return handleApplyDrawnCard(state, currentPlayer)
+    case 'RESOLVE_SPECIAL_ACTION':
+      return handleResolveSpecialAction(state, currentPlayer, action)
+    case 'SKIP_SPECIAL_ACTION':
+      return handleSkipSpecialAction(state, currentPlayer)
     case 'END_TURN':
       return handleEndTurn(state, currentPlayer)
     default:
@@ -2017,6 +2143,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
       state.players,
       currentPlayer.id,
       Boolean(state.config.teamMode),
+      getBoardSize(state.config),
     )
     if (targets.length === 0) return { state, events: [] }
     return {
@@ -2041,10 +2168,11 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
   }
 
   if (skillDef.id === 'deploy_trap') {
-    const validTrapTiles = BOARD_TILES.filter(
+    const { jailTileId, goToJailTileId } = getCornerTileIds(state.config)
+    const validTrapTiles = getBoardTiles(state.config).filter(
       (t) =>
-        t.id !== JAIL_TILE_ID &&
-        t.id !== 30 &&
+        t.id !== jailTileId &&
+        t.id !== goToJailTileId &&
         !(state.hiddenTraps ?? []).some(
           (tr) => tr.tileId === t.id && tr.ownerId === currentPlayer.id,
         ),
@@ -2084,7 +2212,7 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
     )
     const hasOppGroup = Object.entries(state.owners).some(([tidStr, owner]) => {
       if (!activeOppIds.has(owner)) return false
-      return Boolean(getTileById(Number(tidStr)).group)
+      return Boolean(getTileById(Number(tidStr), state.config).group)
     })
     if (!hasOppGroup) return { state, events: [] }
     return {
@@ -2428,6 +2556,7 @@ function handleRollDice(
       `${currentPlayer.name} (di Penjara) melempar ${d1} + ${d2}${isDouble ? ' — KEMBAR!' : ''}`,
     )
 
+    const { jailTileId } = getCornerTileIds(state.config)
     if (!isDouble) {
       const nextJailTurns = currentPlayer.jailTurns + 1
       if (nextJailTurns < 3) {
@@ -2437,7 +2566,7 @@ function handleRollDice(
         events.push({
           type: 'INFO_NOTICE',
           playerId: currentPlayer.id,
-          tileId: JAIL_TILE_ID,
+          tileId: jailTileId,
           message: `Gagal lempar kembar (${nextJailTurns}/3). Tetap di Penjara.`,
         })
         logs = appendLog(
@@ -2464,7 +2593,7 @@ function handleRollDice(
           amount: bailCost,
           creditorId: null,
           reasonLabel: `Denda Penjara ($${bailCost})`,
-          tileId: JAIL_TILE_ID,
+          tileId: jailTileId,
           taxTileId: null,
           nextPhaseAfter: 'awaiting_end_turn',
           jailReleaseDiceTotal: diceTotal,
@@ -2570,9 +2699,10 @@ function handleRollDice(
   )
 
   if (hitMaxDoubles) {
+    const { jailTileId } = getCornerTileIds(workingState.config)
     const jailedPlayers = workingState.players.map((p) =>
       p.id === currentPlayer.id
-        ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 }
+        ? { ...p, position: jailTileId, inJail: true, jailTurns: 0 }
         : p,
     )
     events.push({
@@ -2635,8 +2765,9 @@ function findFirstOpponentTrapAlongPath(
   if (forwardSteps <= 0 || isPlayerBlockedFirstRound(state, player)) return null
   const traps = state.hiddenTraps ?? []
   if (traps.length === 0) return null
+  const boardSize = getBoardSize(state.config)
   for (let step = 1; step <= forwardSteps; step += 1) {
-    const cand = (from + step) % BOARD_SIZE
+    const cand = (from + step) % boardSize
     const trap = traps.find((tr) => {
       if (tr.kind === 'net_snare') return false // Nets only trigger on exact/±1 landing, never mid-roll pass
       if (
@@ -2653,7 +2784,7 @@ function findFirstOpponentTrapAlongPath(
       return {
         trap,
         stepsTaken: step,
-        passedGoUpToTrap: from + step >= BOARD_SIZE,
+        passedGoUpToTrap: from + step >= boardSize,
       }
     }
   }
@@ -2667,6 +2798,7 @@ function findMatchingOpponentNetSnare(
 ): HiddenTrap | null {
   const traps = state.hiddenTraps ?? []
   if (traps.length === 0) return null
+  const boardSize = getBoardSize(state.config)
   const isOwnerActive = (ownerId: string) => {
     if (ownerId === player.id || isTeammate(state, player.id, ownerId)) return false
     const owner = state.players.find((p) => p.id === ownerId)
@@ -2682,8 +2814,8 @@ function findMatchingOpponentNetSnare(
   return (
     traps.find((tr) => {
       if (tr.kind !== 'net_snare' || !isOwnerActive(tr.ownerId)) return false
-      const prevTile = (tr.tileId - 1 + BOARD_SIZE) % BOARD_SIZE
-      const nextTile = (tr.tileId + 1) % BOARD_SIZE
+      const prevTile = (tr.tileId - 1 + boardSize) % boardSize
+      const nextTile = (tr.tileId + 1) % boardSize
       return landingTileId === prevTile || landingTileId === nextTile
     }) ?? null
   )
@@ -2760,7 +2892,9 @@ function triggerHiddenTrap(
     )
   }
 
-  const trapTile = getTileById(trap.tileId)
+  const trapTile = getTileById(trap.tileId, state.config)
+  const { jailTileId } = getCornerTileIds(state.config)
+  const boardSize = getBoardSize(state.config)
   const baseWithRemovedTrap: GameState = { ...state, hiddenTraps: remainingTraps }
 
   if (trap.kind === 'cash_bomb') {
@@ -2805,7 +2939,7 @@ function triggerHiddenTrap(
 
   if (trap.kind === 'jail_trap') {
     const players = baseWithRemovedTrap.players.map((p) =>
-      p.id === victim.id ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+      p.id === victim.id ? { ...p, position: jailTileId, inJail: true, jailTurns: 0 } : p,
     )
     events.push({
       type: 'TRAP_TRIGGERED',
@@ -2814,7 +2948,7 @@ function triggerHiddenTrap(
       ownerId: owner.id,
       victimId: victim.id,
       cashDelta: 0,
-      bouncedToTileId: JAIL_TILE_ID,
+      bouncedToTileId: jailTileId,
     })
     events.push({
       type: 'SENT_TO_JAIL',
@@ -2913,7 +3047,7 @@ function triggerHiddenTrap(
     if (tidOwner !== owner.id) continue
     const tid = Number(tidStr)
     if (baseWithRemovedTrap.mortgaged[tid]) continue
-    const t = getTileById(tid)
+    const t = getTileById(tid, baseWithRemovedTrap.config)
     if (t.group && baseWithRemovedTrap.embargoedGroups?.[t.group]) continue
     const rent = calculateTileRent(
       t,
@@ -2927,6 +3061,13 @@ function triggerHiddenTrap(
       baseWithRemovedTrap.skillRentBoostByPlayer,
       baseWithRemovedTrap.rentPhase ?? 1,
       baseWithRemovedTrap.complexInvestors,
+      false,
+      {
+        config: baseWithRemovedTrap.config,
+        festivalTileId: baseWithRemovedTrap.festivalTileId,
+        districtEconomy: baseWithRemovedTrap.districtEconomy,
+        monumentPrices: baseWithRemovedTrap.monumentPrices,
+      },
     )
     if (rent > bestRent) {
       bestRent = rent
@@ -2935,8 +3076,8 @@ function triggerHiddenTrap(
   }
 
   const destTileId =
-    bestTileId !== null ? bestTileId : ((trap.tileId - 6) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
-  const destTile = getTileById(destTileId)
+    bestTileId !== null ? bestTileId : ((trap.tileId - 6) % boardSize + boardSize) % boardSize
+  const destTile = getTileById(destTileId, baseWithRemovedTrap.config)
   const players = baseWithRemovedTrap.players.map((p) =>
     p.id === victim.id ? { ...p, position: destTileId } : p,
   )
@@ -2957,7 +3098,7 @@ function triggerHiddenTrap(
       playerId: victim.id,
       from: trap.tileId,
       to: destTileId,
-      steps: bestTileId !== null ? (destTileId - trap.tileId + BOARD_SIZE) % BOARD_SIZE : -6,
+      steps: bestTileId !== null ? (destTileId - trap.tileId + boardSize) % boardSize : -6,
       passedGo: false,
     })
   }
@@ -2978,6 +3119,91 @@ function triggerHiddenTrap(
     events,
     cardDepth,
   )
+}
+
+function applyTollBridgePassCharges(
+  state: GameState,
+  playerId: string,
+  from: number,
+  forwardSteps: number,
+  diceTotal: number,
+  events: GameEvent[],
+): GameState {
+  if (forwardSteps <= 1) return state
+  const movingPlayer = state.players.find((p) => p.id === playerId)
+  if (!movingPlayer || movingPlayer.bankrupt || isPlayerBlockedFirstRound(state, movingPlayer)) {
+    return state
+  }
+  if (movingPlayer.rentImmunity) return state
+
+  const tiles = getBoardTiles(state.config)
+  const boardSize = tiles.length
+  let workingPlayers = state.players
+  let logs = state.logs
+
+  // Strictly intermediate tiles (landing directly on toll_bridge is settled by resolveTileLanding)
+  for (let step = 1; step < forwardSteps; step += 1) {
+    const midId = (from + step) % boardSize
+    const tile = tiles[midId]
+    if (!tile || tile.type !== 'toll_bridge') continue
+    const ownerId = state.owners[midId]
+    if (!ownerId || ownerId === playerId || isTeammate(state, playerId, ownerId) || state.mortgaged[midId]) {
+      continue
+    }
+    const owner = workingPlayers.find((p) => p.id === ownerId && !p.bankrupt)
+    if (!owner) continue
+    const moverNow = workingPlayers.find((p) => p.id === playerId)!
+    const rawToll = calculateTileRent(
+      tile,
+      state.owners,
+      diceTotal,
+      state.houses,
+      state.mortgaged,
+      state.rentBoostByPlayer,
+      state.embargoedGroups,
+      owner.passiveSkill,
+      state.skillRentBoostByPlayer,
+      state.rentPhase ?? 1,
+      state.complexInvestors,
+      false,
+      {
+        config: state.config,
+        festivalTileId: state.festivalTileId,
+        districtEconomy: state.districtEconomy,
+        monumentPrices: state.monumentPrices,
+      },
+    )
+    const tollAfterShield =
+      moverNow.passiveSkill === 'thick_shield' ? Math.max(1, Math.floor(rawToll * 0.75)) : rawToll
+    const paid = Math.min(moverNow.cash, tollAfterShield)
+    if (paid > 0) {
+      workingPlayers = workingPlayers.map((p) => {
+        if (p.id === playerId) return { ...p, cash: p.cash - paid }
+        if (p.id === ownerId) return { ...p, cash: p.cash + paid }
+        return p
+      })
+      events.push({
+        type: 'TOLL_PAID',
+        fromPlayerId: playerId,
+        toPlayerId: ownerId,
+        tileId: midId,
+        amount: paid,
+      })
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId },
+        { kind: 'player', playerId: ownerId },
+        paid,
+        `Tol ${tile.shortName}`,
+      )
+      logs = appendLog(
+        logs,
+        `🌉 ${moverNow.name} melintasi ${tile.name} dan membayar tol $${paid} ke ${owner.name}!`,
+      )
+    }
+  }
+
+  return workingPlayers === state.players ? state : { ...state, players: workingPlayers, logs }
 }
 
 function tryInterceptForwardMoveByTrap(
@@ -3026,8 +3252,16 @@ function tryInterceptForwardMoveByTrap(
         : `${player.name} melewati MULAI dan mendapat $${goPayout}!`,
     )
   }
-  return triggerHiddenTrap(
+  const afterTollState = applyTollBridgePassCharges(
     { ...state, ...(extraPatch ?? {}), players, logs },
+    player.id,
+    from,
+    trapHit.stepsTaken,
+    diceTotal,
+    events,
+  )
+  return triggerHiddenTrap(
+    afterTollState,
     player.id,
     trapHit.trap,
     diceTotal,
@@ -3061,9 +3295,10 @@ function resolveBoardMovement(
   )
   if (intercepted) return intercepted
 
+  const boardSize = getBoardSize(state.config)
   const rawNext = from + diceTotal
-  const to = ((rawNext % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
-  const passedGo = rawNext >= BOARD_SIZE
+  const to = ((rawNext % boardSize) + boardSize) % boardSize
+  const passedGo = rawNext >= boardSize
   const goPayout = computeGoPayout(state.config, passedGo, to, player)
 
   let logs = state.logs
@@ -3102,12 +3337,19 @@ function resolveBoardMovement(
     )
   }
 
-  const nextState: GameState = {
-    ...state,
-    players,
-    lastDice: dice,
-    logs,
-  }
+  const nextState = applyTollBridgePassCharges(
+    {
+      ...state,
+      players,
+      lastDice: dice,
+      logs,
+    },
+    playerId,
+    from,
+    diceTotal,
+    diceTotal,
+    events,
+  )
 
   return resolveTileLanding(nextState, playerId, to, diceTotal, allowDoubleRollAgain, events, 0)
 }
@@ -3343,7 +3585,7 @@ function maybeTransitionToInvestmentOffer(
   if (state.config.investorCardsEnabled === false || state.pendingInvestmentOffer) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   if (!tile.group) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
@@ -3356,7 +3598,7 @@ function maybeTransitionToInvestmentOffer(
     return { state: { ...state, phase: fallbackPhase }, events }
   }
   const owner = state.players.find((p) => p.id === ownerId && !p.bankrupt)
-  if (!owner || !ownsFullColorGroup(state.owners, ownerId, tile.group)) {
+  if (!owner || !ownsFullColorGroup(state.owners, ownerId, tile.group, getBoardTiles(state.config))) {
     return { state: { ...state, phase: fallbackPhase }, events }
   }
   const existingInv = getComplexInvestment(state, tile.group)
@@ -3437,7 +3679,7 @@ function handleRespondInvestmentOffer(
   }
 
   const owner = state.players.find((p) => p.id === offer.ownerId && !p.bankrupt)
-  if (!owner || !ownsFullColorGroup(state.owners, owner.id, offer.group)) {
+  if (!owner || !ownsFullColorGroup(state.owners, owner.id, offer.group, getBoardTiles(state.config))) {
     return {
       state: {
         ...state,
@@ -3622,18 +3864,18 @@ function handleSellInvestmentShare(
 }
 
 function hasCompleteInvestedGroupsInSet(
-  state: Pick<GameState, 'complexInvestors' | 'owners'>,
+  state: Pick<GameState, 'complexInvestors' | 'owners'> & Partial<Pick<GameState, 'config'>>,
   tileIds: number[],
 ): boolean {
   const seenGroups = new Set<ColorGroup>()
   for (const tid of tileIds) {
-    const t = getTileById(tid)
+    const t = getTileById(tid, state.config)
     if (t.group && getComplexInvestment(state, t.group)) {
       seenGroups.add(t.group)
     }
   }
   for (const grp of seenGroups) {
-    if (!getColorGroupTiles(grp).every((gt) => tileIds.includes(gt.id))) {
+    if (!getColorGroupTiles(grp, state.config).every((gt) => tileIds.includes(gt.id))) {
       return false
     }
   }
@@ -3660,7 +3902,7 @@ function resolveTradeComplexInvestors(
   for (const [grpStr, inv] of Object.entries(prevInv)) {
     const grp = grpStr as ColorGroup
     if (!inv || inv.sharePercent <= 0) continue
-    const newOwnerId = getComplexSingleOwner(nextOwners, grp)
+    const newOwnerId = getComplexSingleOwner(nextOwners, grp, state.config)
     if (!newOwnerId) {
       events.push({
         type: 'INVESTMENT_FORFEITED',
@@ -3735,7 +3977,9 @@ function resolveTileLanding(
 ): ReducerResult {
   let state = inputState
   const player = state.players.find((p) => p.id === playerId)!
-  const landedTile = getTileById(tileId)
+  const landedTile = getTileById(tileId, state.config)
+  const boardSize = getBoardSize(state.config)
+  const { jailTileId } = getCornerTileIds(state.config)
   const fallbackPhase: GameState['phase'] = allowDoubleRollAgain ? 'awaiting_roll' : 'awaiting_end_turn'
 
   if (isPlayerBlockedFirstRound(state, player)) {
@@ -3757,7 +4001,7 @@ function resolveTileLanding(
     const netSnare = findMatchingOpponentNetSnare(state, player, tileId)
     if (netSnare) {
       const owner = state.players.find((p) => p.id === netSnare.ownerId)!
-      const trapTile = getTileById(netSnare.tileId)
+      const trapTile = getTileById(netSnare.tileId, state.config)
       const pulledFromNeighbor = tileId !== netSnare.tileId
       const remainingTraps = (state.hiddenTraps ?? []).filter((tr) => tr.id !== netSnare.id)
       const nextPlayers = pulledFromNeighbor
@@ -3765,7 +4009,7 @@ function resolveTileLanding(
         : state.players
 
       if (pulledFromNeighbor) {
-        const pullStep = netSnare.tileId === (tileId + 1) % BOARD_SIZE ? 1 : -1
+        const pullStep = netSnare.tileId === (tileId + 1) % boardSize ? 1 : -1
         events.push({
           type: 'TOKEN_MOVED',
           playerId,
@@ -3813,7 +4057,7 @@ function resolveTileLanding(
 
   if (landedTile.type === 'go_to_jail') {
     const players = state.players.map((p) =>
-      p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+      p.id === playerId ? { ...p, position: jailTileId, inJail: true, jailTurns: 0 } : p,
     )
     events.push({
       type: 'SENT_TO_JAIL',
@@ -3844,6 +4088,7 @@ function resolveTileLanding(
         landedTile,
         state.owners,
         state.config.countryBuyFirst,
+        state.config,
       )
       if (blockingCountry) {
         const message = `Buy First: ${blockingCountry.name} harus terbeli dulu sebelum ${landedTile.name} bisa dibeli!`
@@ -4018,6 +4263,12 @@ function resolveTileLanding(
       state.rentPhase ?? 1,
       state.complexInvestors,
       isTeamFullGroup,
+      {
+        config: state.config,
+        festivalTileId: state.festivalTileId,
+        districtEconomy: state.districtEconomy,
+        monumentPrices: state.monumentPrices,
+      },
     )
     if (owner && !owner.bankrupt && rawRent > 0) {
       if (state.reverseRentCasterId) {
@@ -4311,6 +4562,107 @@ function resolveTileLanding(
     }
   }
 
+  if (landedTile.type === 'festival_zone') {
+    const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+      fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+    const hasFestivalCandidates = getBoardTiles(state.config).some((t) => {
+      if (!isOwnableTile(t)) return false
+      const oid = state.owners[t.id]
+      return Boolean(oid && (oid === playerId || isTeammate(state, playerId, oid)))
+    })
+    if (!hasFestivalCandidates) {
+      const msg = 'Belum ada properti milik timmu untuk dijadikan Kota Festival.'
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message: msg })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `🎪 ${player.name}: ${msg}`),
+        },
+        events,
+      }
+    }
+    return {
+      state: {
+        ...state,
+        phase: 'awaiting_special_action',
+        pendingSpecialAction: {
+          kind: 'festival_zone',
+          playerId,
+          tileId: landedTile.id,
+          nextPhaseAfter,
+        },
+        logs: appendLog(
+          state.logs,
+          `🎪 ${player.name} tiba di Zona Festival — pilih 1 properti untuk sewa 1.5×!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (landedTile.type === 'global_auction') {
+    const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+      fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+    const hasUnowned = getBoardTiles(state.config).some(
+      (t) =>
+        isOwnableTile(t) &&
+        !state.owners[t.id] &&
+        !isTileLockedByCountryBuyFirst(t, state.owners, state.config.countryBuyFirst, state.config),
+    )
+    if (!hasUnowned) {
+      const msg = 'Semua properti tersedia di papan sudah dimiliki pemain.'
+      events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message: msg })
+      return {
+        state: {
+          ...state,
+          phase: fallbackPhase,
+          logs: appendLog(state.logs, `🔨 ${player.name}: ${msg}`),
+        },
+        events,
+      }
+    }
+    return {
+      state: {
+        ...state,
+        phase: 'awaiting_special_action',
+        pendingSpecialAction: {
+          kind: 'global_auction',
+          playerId,
+          tileId: landedTile.id,
+          nextPhaseAfter,
+        },
+        logs: appendLog(
+          state.logs,
+          `🔨 ${player.name} tiba di Balai Lelang Global — pilih 1 tanah kosong untuk dilelang sekarang!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  if (landedTile.type === 'district_economy') {
+    const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+      fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+    return {
+      state: {
+        ...state,
+        phase: 'awaiting_special_action',
+        pendingSpecialAction: {
+          kind: 'district_economy',
+          playerId,
+          tileId: landedTile.id,
+          nextPhaseAfter,
+        },
+        logs: appendLog(
+          state.logs,
+          `🌪️ ${player.name} tiba di Zona Ekonomi Wilayah — atur Boom (+50%) atau Resesi (-50%) di 1 sisi papan!`,
+        ),
+      },
+      events,
+    }
+  }
+
   if (landedTile.type !== 'go') {
     const noticeByType: Partial<Record<Tile['type'], string>> = {
       jail: 'Penjara (Hanya Lewat) — cuma berkunjung, aman!',
@@ -4399,18 +4751,19 @@ function handleFreeParkingTeleport(
     return { state, events: [] }
   }
 
+  const boardSize = getBoardSize(state.config)
   const targetTileId = Math.round(rawTargetTileId)
   if (
     !Number.isInteger(targetTileId) ||
     targetTileId < 0 ||
-    targetTileId >= BOARD_SIZE ||
+    targetTileId >= boardSize ||
     targetTileId === currentPlayer.position
   ) {
     return { state, events: [] }
   }
 
   const from = currentPlayer.position
-  const steps = (targetTileId - from + BOARD_SIZE) % BOARD_SIZE
+  const steps = (targetTileId - from + boardSize) % boardSize
   const diceTotal = state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7
   const allowDoubleRollAgain = state.doublesCount > 0
   const events: GameEvent[] = []
@@ -4429,7 +4782,7 @@ function handleFreeParkingTeleport(
 
   const passedGo = targetTileId < from
   const goPayout = computeGoPayout(state.config, passedGo, targetTileId, currentPlayer)
-  const targetTile = getTileById(targetTileId)
+  const targetTile = getTileById(targetTileId, state.config)
 
   const players = state.players.map((p) =>
     p.id === currentPlayer.id
@@ -4466,8 +4819,17 @@ function handleFreeParkingTeleport(
     )
   }
 
-  return resolveTileLanding(
+  const afterTollState = applyTollBridgePassCharges(
     { ...state, players, logs },
+    currentPlayer.id,
+    from,
+    steps,
+    diceTotal,
+    events,
+  )
+
+  return resolveTileLanding(
+    afterTollState,
     currentPlayer.id,
     targetTileId,
     diceTotal,
@@ -4486,13 +4848,13 @@ function handleBuyProperty(
     return { state, events: [] }
   }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const price = getEffectivePropertyBuyPrice(tile, currentPlayer)
   if (
     !isOwnableTile(tile) ||
     state.owners[tileId] ||
     currentPlayer.cash < price ||
-    isTileLockedByCountryBuyFirst(tile, state.owners, state.config.countryBuyFirst)
+    isTileLockedByCountryBuyFirst(tile, state.owners, state.config.countryBuyFirst, state.config)
   ) {
     return { state, events: [] }
   }
@@ -4542,7 +4904,7 @@ function handleSkipProperty(
     return { state, events: [] }
   }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const canRollAgain = state.doublesCount > 0
   const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' = canRollAgain
     ? 'awaiting_roll'
@@ -4611,7 +4973,7 @@ function finalizeOrAdvanceAuction(
   }
 
   const activeContenders = state.players.filter((p) => !p.bankrupt && !passedSet.has(p.id))
-  const tile = getTileById(auction.tileId)
+  const tile = getTileById(auction.tileId, state.config)
 
   // Winner determined when highestBidder exists and all other players have passed
   const onlyWinnerRemains =
@@ -4695,7 +5057,7 @@ function handlePlaceBid(state: GameState, playerId: string, amount: number): Red
   const minBid = auction.highestBidderId ? auction.highestBid + AUCTION_MIN_STEP : AUCTION_MIN_STEP
   if (amount < minBid || bidder.cash < amount) return { state, events: [] }
 
-  const tile = getTileById(auction.tileId)
+  const tile = getTileById(auction.tileId, state.config)
   const events: GameEvent[] = [
     { type: 'AUCTION_BID', playerId, tileId: auction.tileId, amount },
   ]
@@ -4720,7 +5082,7 @@ function handlePassAuction(state: GameState, playerId: string): ReducerResult {
     ? auction.passedPlayerIds
     : [...auction.passedPlayerIds, playerId]
 
-  const tile = getTileById(auction.tileId)
+  const tile = getTileById(auction.tileId, state.config)
   const logs = appendLog(state.logs, `${bidder.name} mundur dari lelang ${tile.shortName}.`)
 
   return finalizeOrAdvanceAuction(state, { ...auction, passedPlayerIds }, [], logs)
@@ -4739,7 +5101,7 @@ function handleBuildHouse(
   const check = canBuildHouse(state, currentPlayer.id, tileId, willUseDiscount)
   if (!check.ok) return { state, events: [] }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const tileOwnerId = state.owners[tileId] ?? currentPlayer.id
   const tileOwnerName = state.players.find((p) => p.id === tileOwnerId)?.name ?? 'rekan'
   const isHelpingTeammate = tileOwnerId !== currentPlayer.id
@@ -4779,7 +5141,12 @@ function handleBuildHouse(
     return p
   })
   const houses = { ...state.houses, [tileId]: check.nextLevel }
-  const label = check.nextLevel >= 5 ? 'Hotel' : `${check.nextLevel} Rumah`
+  const label =
+    tile.type === 'commercial_hub'
+      ? `Mall Lv.${check.nextLevel}`
+      : check.nextLevel >= 5
+        ? 'Hotel'
+        : `${check.nextLevel} Rumah`
   const events: GameEvent[] = []
   if (willUseDiscount && savedAmount > 0) {
     events.push({
@@ -4865,7 +5232,7 @@ function handleBuildGroupHouses(
   const plan = canBuildGroupHouses(state, currentPlayer.id, group)
   if (!plan.ok || plan.tileIds.length === 0) return { state, events: [] }
 
-  const complexOwnerId = getComplexSingleOwner(state.owners, group) ?? currentPlayer.id
+  const complexOwnerId = getComplexSingleOwner(state.owners, group, state.config) ?? currentPlayer.id
   const split = getBuildPaymentSplit(state, complexOwnerId, group, plan.totalCost)
   const players = state.players.map((p) => {
     if (p.id === currentPlayer.id) return { ...p, cash: p.cash - split.ownerCost }
@@ -4878,7 +5245,7 @@ function handleBuildGroupHouses(
   const events: GameEvent[] = []
   for (const tid of plan.tileIds) {
     houses[tid] = plan.nextLevel
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     events.push({
       type: 'HOUSE_BUILT',
       playerId: currentPlayer.id,
@@ -4948,7 +5315,7 @@ function handleSellHouse(state: GameState, currentPlayer: Player, tileId: number
   const check = canSellHouse(state, currentPlayer.id, tileId)
   if (!check.ok) return { state, events: [] }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const activeInv = tile.group ? getComplexInvestment(state, tile.group) : null
   const investorPlayer = activeInv
     ? state.players.find((p) => p.id === activeInv.investorId && !p.bankrupt)
@@ -5027,7 +5394,7 @@ function handleMortgageProperty(
   const check = canMortgageProperty(state, currentPlayer.id, tileId)
   if (!check.ok) return { state, events: [] }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const players = state.players.map((p) =>
     p.id === currentPlayer.id ? { ...p, cash: p.cash + check.amount } : p,
   )
@@ -5068,7 +5435,7 @@ function handleUnmortgageProperty(
   const check = canUnmortgageProperty(state, currentPlayer.id, tileId)
   if (!check.ok) return { state, events: [] }
 
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const players = state.players.map((p) =>
     p.id === currentPlayer.id ? { ...p, cash: p.cash - check.cost } : p,
   )
@@ -5097,19 +5464,19 @@ function handleUnmortgageProperty(
 }
 
 export function isTileBlockedFromTrade(
-  state: Pick<GameState, 'owners' | 'houses'>,
+  state: Pick<GameState, 'owners' | 'houses'> & Partial<Pick<GameState, 'config'>>,
   tileId: number,
 ): boolean {
   const ownerId = state.owners[tileId]
   if (!ownerId) return false
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   if (!tile.group) {
     return (state.houses[tileId] ?? 0) > 0
   }
-  if (!ownsFullColorGroup(state.owners, ownerId, tile.group)) {
+  if (!ownsFullColorGroup(state.owners, ownerId, tile.group, getBoardTiles(state.config))) {
     return false
   }
-  return getColorGroupTiles(tile.group).some((t) => (state.houses[t.id] ?? 0) > 0)
+  return getColorGroupTiles(tile.group, state.config).some((t) => (state.houses[t.id] ?? 0) > 0)
 }
 
 function buildValidatedTradeOffer(
@@ -5376,7 +5743,7 @@ function buildValidatedAmnestyOffer(
   if (offerCash === 0 && offerTileIds.length === 0) return null
 
   const validTiles = offerTileIds.every(
-    (tid) => isOwnableTile(getTileById(tid)) && state.owners[tid] === debtor.id,
+    (tid) => isOwnableTile(getTileById(tid, state.config)) && state.owners[tid] === debtor.id,
   )
   if (!validTiles || !hasCompleteInvestedGroupsInSet(state, offerTileIds)) return null
 
@@ -5519,7 +5886,7 @@ function handleAcceptAmnesty(state: GameState, playerId: string): ReducerResult 
   const events: GameEvent[] = [{ type: 'AMNESTY_ACCEPTED', amnesty }]
   const amnestyInv = resolveTradeComplexInvestors(state, owners, events)
 
-  const assetNames = amnesty.offerTileIds.map((tid) => getTileById(tid).shortName)
+  const assetNames = amnesty.offerTileIds.map((tid) => getTileById(tid, state.config).shortName)
   if (amnesty.offerCash > 0) assetNames.push(`$${amnesty.offerCash}`)
   const summaryText = assetNames.length > 0 ? assetNames.join(', ') : '$0'
   let logs = appendLog(
@@ -5756,7 +6123,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
   let bankruptDividendLog: string | null = null
   if (creditor) {
     const debtTileId = debt.tileId ?? currentPlayer.position
-    const debtTile = debt.tileId !== null ? getTileById(debt.tileId) : null
+    const debtTile = debt.tileId !== null ? getTileById(debt.tileId, state.config) : null
     const activeInv = debtTile?.group ? getComplexInvestment(state, debtTile.group) : null
     const investorPlayer =
       activeInv && activeInv.investorId !== creditor.id && activeInv.investorId !== currentPlayer.id
@@ -5850,7 +6217,14 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
     currentPlayer.id,
     assetRecipientId,
     state.complexInvestors ?? {},
+    state.config,
   )
+  const nextFestivalTileId =
+    state.festivalTileId !== null &&
+    state.festivalTileId !== undefined &&
+    !settled.owners[state.festivalTileId]
+      ? null
+      : (state.festivalTileId ?? null)
   const decksAfterBankrupt = returnCardsToDeckBottom(
     state.chanceOrder,
     state.communityChestOrder,
@@ -5898,6 +6272,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         owners: settled.owners,
         houses: settled.houses,
         mortgaged: settled.mortgaged,
+        festivalTileId: nextFestivalTileId,
         complexInvestors: settled.complexInvestors,
         chanceOrder: decksAfterBankrupt.chanceOrder,
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
@@ -5921,6 +6296,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         owners: settled.owners,
         houses: settled.houses,
         mortgaged: settled.mortgaged,
+        festivalTileId: nextFestivalTileId,
         complexInvestors: settled.complexInvestors,
         chanceOrder: decksAfterBankrupt.chanceOrder,
         communityChestOrder: decksAfterBankrupt.communityChestOrder,
@@ -5939,6 +6315,52 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
   }
 }
 
+function maybeOfferMonumentBuyout(
+  state: GameState,
+  playerId: string,
+  tileId: number,
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn',
+  events: GameEvent[],
+): ReducerResult {
+  const tile = getTileById(tileId, state.config)
+  if (tile.type !== 'monument' || state.reverseRentCasterId) {
+    return maybeTransitionToInvestmentOffer(state, playerId, tileId, nextPhaseAfter, events)
+  }
+  const ownerId = state.owners[tileId]
+  const buyer = state.players.find((p) => p.id === playerId && !p.bankrupt)
+  const owner = ownerId ? state.players.find((p) => p.id === ownerId && !p.bankrupt) : undefined
+  const currentPrice = state.monumentPrices?.[tileId] ?? (tile.price ?? 200)
+  const buyoutPrice = Math.round(currentPrice * 1.5)
+  if (
+    !buyer ||
+    !owner ||
+    owner.id === buyer.id ||
+    isTeammate(state, buyer.id, owner.id) ||
+    buyer.cash < buyoutPrice
+  ) {
+    return { state: { ...state, phase: nextPhaseAfter }, events }
+  }
+  return {
+    state: {
+      ...state,
+      phase: 'awaiting_special_action',
+      pendingSpecialAction: {
+        kind: 'monument_buyout',
+        playerId: buyer.id,
+        tileId,
+        ownerId: owner.id,
+        buyoutPrice,
+        nextPhaseAfter,
+      },
+      logs: appendLog(
+        state.logs,
+        `👑 ${buyer.name} berkesempatan Buyout ${tile.name} milik ${owner.name} seharga $${buyoutPrice}!`,
+      ),
+    },
+    events,
+  }
+}
+
 function settleCreditorRentPayment(
   state: GameState,
   payer: Player,
@@ -5949,7 +6371,7 @@ function settleCreditorRentPayment(
   events: GameEvent[],
   logPrefix?: string,
 ): ReducerResult {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   const activeInv = tile.group ? getComplexInvestment(state, tile.group) : null
   const investorPlayer =
     activeInv && activeInv.investorId !== owner.id && activeInv.investorId !== payer.id
@@ -6009,7 +6431,7 @@ function settleCreditorRentPayment(
     logs: appendLog(state.logs, baseMessage),
   }
 
-  return maybeTransitionToInvestmentOffer(nextState, payer.id, tileId, nextPhaseAfter, events)
+  return maybeOfferMonumentBuyout(nextState, payer.id, tileId, nextPhaseAfter, events)
 }
 
 function applyRentPaymentOrDebt(
@@ -6021,7 +6443,7 @@ function applyRentPaymentOrDebt(
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn',
   events: GameEvent[],
 ): ReducerResult {
-  const tile = getTileById(tileId)
+  const tile = getTileById(tileId, state.config)
   if (player.cash >= rent) {
     return settleCreditorRentPayment(state, player, owner, tileId, rent, nextPhaseAfter, events)
   }
@@ -6068,7 +6490,7 @@ function handleUseAngelCard(state: GameState, currentPlayer: Player): ReducerRes
     return { state, events: [] }
   }
 
-  const tile = getTileById(pending.tileId)
+  const tile = getTileById(pending.tileId, state.config)
   const owner = state.players.find((p) => p.id === pending.ownerId)
   const heldAngelEntries = currentPlayer.heldAngelCards ?? []
   const [usedAngelEntry, ...restAngelEntries] = heldAngelEntries
@@ -6108,13 +6530,203 @@ function handleUseAngelCard(state: GameState, currentPlayer: Player): ReducerRes
       `😇 ${currentPlayer.name} menggunakan Kartu Angel di ${tile.name}! Sewa $${pending.amount} ke ${owner?.name ?? 'lawan'} menjadi GRATIS!`,
     ),
   }
-  return maybeTransitionToInvestmentOffer(
+  return maybeOfferMonumentBuyout(
     afterAngelState,
     currentPlayer.id,
     pending.tileId,
     pending.nextPhaseAfter,
     afterAngelEvents,
   )
+}
+
+function handleResolveSpecialAction(
+  state: GameState,
+  currentPlayer: Player,
+  action: Extract<GameAction, { type: 'RESOLVE_SPECIAL_ACTION' }>,
+): ReducerResult {
+  const pending = state.pendingSpecialAction
+  if (
+    state.phase !== 'awaiting_special_action' ||
+    !pending ||
+    pending.playerId !== currentPlayer.id
+  ) {
+    return { state, events: [] }
+  }
+
+  if (pending.kind === 'festival_zone') {
+    const tid = action.targetTileId
+    if (tid === undefined) return { state, events: [] }
+    const tile = getTileById(tid, state.config)
+    const ownerId = state.owners[tid]
+    if (
+      !isOwnableTile(tile) ||
+      !ownerId ||
+      (ownerId !== currentPlayer.id && !isTeammate(state, currentPlayer.id, ownerId))
+    ) {
+      return { state, events: [] }
+    }
+    return {
+      state: {
+        ...state,
+        festivalTileId: tid,
+        pendingSpecialAction: null,
+        phase: pending.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `🎪 FESTIVAL KOTA! ${currentPlayer.name} menetapkan ${tile.name} sebagai Kota Festival (Sewa 1.5×)!`,
+        ),
+      },
+      events: [{ type: 'FESTIVAL_SET', playerId: currentPlayer.id, tileId: tid }],
+    }
+  }
+
+  if (pending.kind === 'global_auction') {
+    const tid = action.targetTileId
+    if (tid === undefined) return { state, events: [] }
+    const tile = getTileById(tid, state.config)
+    if (
+      !isOwnableTile(tile) ||
+      state.owners[tid] ||
+      isTileLockedByCountryBuyFirst(tile, state.owners, state.config.countryBuyFirst, state.config)
+    ) {
+      return { state, events: [] }
+    }
+    const auction = createAuctionState(state, tid, pending.nextPhaseAfter)
+    if (!auction) {
+      return {
+        state: { ...state, pendingSpecialAction: null, phase: pending.nextPhaseAfter },
+        events: [],
+      }
+    }
+    return {
+      state: {
+        ...state,
+        pendingSpecialAction: null,
+        phase: 'awaiting_auction',
+        auction,
+        logs: appendLog(
+          state.logs,
+          `🔨 BALAI LELANG GLOBAL! ${currentPlayer.name} membuka lelang untuk ${tile.name}!`,
+        ),
+      },
+      events: [{ type: 'AUCTION_STARTED', tileId: tid, startingBid: AUCTION_MIN_STEP }],
+    }
+  }
+
+  if (pending.kind === 'district_economy') {
+    const sideIndex = action.sideIndex
+    const mode = action.economyMode
+    if (
+      (sideIndex !== 0 && sideIndex !== 1 && sideIndex !== 2 && sideIndex !== 3) ||
+      (mode !== 'boom' && mode !== 'recession')
+    ) {
+      return { state, events: [] }
+    }
+    const activeCount = Math.max(1, state.players.filter((p) => !p.bankrupt).length)
+    const sideLabel = `Sisi ${sideIndex + 1}`
+    const modeLabel = mode === 'boom' ? 'Boom Wisata (+50% Sewa)' : 'Resesi Pasar (-50% Sewa)'
+    return {
+      state: {
+        ...state,
+        districtEconomy: {
+          sideIndex,
+          mode,
+          casterId: currentPlayer.id,
+          turnsRemaining: activeCount,
+        },
+        pendingSpecialAction: null,
+        phase: pending.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `🌪️ EKONOMI WILAYAH! ${currentPlayer.name} menerapkan ${modeLabel} di ${sideLabel} selama 1 putaran!`,
+        ),
+      },
+      events: [
+        { type: 'DISTRICT_ECONOMY_SET', playerId: currentPlayer.id, sideIndex, mode },
+      ],
+    }
+  }
+
+  // monument_buyout
+  if (!action.acceptBuyout) {
+    return handleSkipSpecialAction(state, currentPlayer)
+  }
+  const tile = getTileById(pending.tileId, state.config)
+  const prevOwnerId = state.owners[pending.tileId]
+  const currentPrice = state.monumentPrices?.[pending.tileId] ?? (tile.price ?? 200)
+  const buyoutPrice = pending.buyoutPrice ?? Math.round(currentPrice * 1.5)
+  const prevOwner = prevOwnerId
+    ? state.players.find((p) => p.id === prevOwnerId && !p.bankrupt)
+    : undefined
+  if (
+    !prevOwner ||
+    prevOwner.id === currentPlayer.id ||
+    isTeammate(state, currentPlayer.id, prevOwner.id) ||
+    currentPlayer.cash < buyoutPrice
+  ) {
+    return { state, events: [] }
+  }
+  const players = state.players.map((p) => {
+    if (p.id === currentPlayer.id) return { ...p, cash: p.cash - buyoutPrice }
+    if (p.id === prevOwner.id) return { ...p, cash: p.cash + buyoutPrice }
+    return p
+  })
+  const owners = { ...state.owners, [pending.tileId]: currentPlayer.id }
+  const events: GameEvent[] = [
+    {
+      type: 'MONUMENT_BOUGHT_OUT',
+      buyerId: currentPlayer.id,
+      previousOwnerId: prevOwner.id,
+      tileId: pending.tileId,
+      price: buyoutPrice,
+    },
+  ]
+  pushCashFlow(
+    events,
+    { kind: 'player', playerId: currentPlayer.id },
+    { kind: 'player', playerId: prevOwner.id },
+    buyoutPrice,
+    `Buyout ${tile.shortName}`,
+  )
+  return {
+    state: {
+      ...state,
+      players,
+      owners,
+      monumentPrices: {
+        ...(state.monumentPrices ?? {}),
+        [pending.tileId]: buyoutPrice,
+      },
+      pendingSpecialAction: null,
+      phase: pending.nextPhaseAfter,
+      logs: appendLog(
+        state.logs,
+        `👑 BUYOUT MONUMEN! ${currentPlayer.name} membeli alih ${tile.name} dari ${prevOwner.name} seharga $${buyoutPrice}! (Harga & sewa kini menjadi $${buyoutPrice})`,
+      ),
+    },
+    events,
+  }
+}
+
+function handleSkipSpecialAction(state: GameState, currentPlayer: Player): ReducerResult {
+  const pending = state.pendingSpecialAction
+  if (
+    state.phase !== 'awaiting_special_action' ||
+    !pending ||
+    pending.playerId !== currentPlayer.id
+  ) {
+    return { state, events: [] }
+  }
+  const tile = getTileById(pending.tileId, state.config)
+  return {
+    state: {
+      ...state,
+      pendingSpecialAction: null,
+      phase: pending.nextPhaseAfter,
+      logs: appendLog(state.logs, `${currentPlayer.name} melewati aksi di ${tile.name}.`),
+    },
+    events: [],
+  }
 }
 
 function handlePayNormalRent(state: GameState, currentPlayer: Player): ReducerResult {
@@ -6237,7 +6849,7 @@ function handleResolveCardTarget(
     }
     const blocked = tryConsumeDefenderShield(state, currentPlayer, fromOwner, cardAct)
     if (blocked) return blocked
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const nextOwners = { ...state.owners, [tid]: currentPlayer.id }
     return {
       state: {
@@ -6294,8 +6906,8 @@ function handleResolveCardTarget(
       [sourceId]: opp.id,
       [targetId]: currentPlayer.id,
     }
-    const sourceTile = getTileById(sourceId)
-    const targetTile = getTileById(targetId)
+    const sourceTile = getTileById(sourceId, state.config)
+    const targetTile = getTileById(targetId, state.config)
     return {
       state: {
         ...state,
@@ -6325,7 +6937,7 @@ function handleResolveCardTarget(
     if (!canFreeUpgradeTile(state, currentPlayer.id, tid, Boolean(cardAct.requireFullGroupEven))) {
       return { state, events: [] }
     }
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const currLevel = state.houses[tid] ?? 0
     const nextLevel = currLevel + 1
     return {
@@ -6365,9 +6977,9 @@ function handleResolveCardTarget(
     ) {
       return { state, events: [] }
     }
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const hasBuildings = tile.group
-      ? getColorGroupTiles(tile.group).some((gt) => (state.houses[gt.id] ?? 0) > 0)
+      ? getColorGroupTiles(tile.group, state.config).some((gt) => (state.houses[gt.id] ?? 0) > 0)
       : (state.houses[tid] ?? 0) > 0
     if (hasBuildings) return { state, events: [] }
     const blocked = tryConsumeDefenderShield(state, currentPlayer, owner, cardAct)
@@ -6414,7 +7026,7 @@ function handleResolveCardTarget(
     const blocked = tryConsumeDefenderShield(state, currentPlayer, owner, cardAct)
     if (blocked) return blocked
 
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const nextLevel = Math.max(0, currLevel - 1)
     const nextHouses = { ...state.houses, [tid]: nextLevel }
     if (nextLevel === 0) delete nextHouses[tid]
@@ -6446,7 +7058,7 @@ function handleResolveCardTarget(
   if (cardAct.kind === 'embargo_group') {
     const group = action.targetGroup
     if (!group) return { state, events: [] }
-    const groupTiles = getColorGroupTiles(group)
+    const groupTiles = getColorGroupTiles(group, state.config)
     const hasOppOwner = groupTiles.some((t) => {
       const o = state.owners[t.id]
       return Boolean(o && o !== currentPlayer.id && !isTeammate(state, currentPlayer.id, o))
@@ -6484,10 +7096,11 @@ function handleResolveCardTarget(
     if (!targetPlayer || targetPlayer.bankrupt || targetPlayer.inJail) {
       return { state, events: [] }
     }
+    const { jailTileId } = getCornerTileIds(state.config)
     const fromTileId = targetPlayer.position
     const players = state.players.map((p) =>
       p.id === targetPlayer.id
-        ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 }
+        ? { ...p, position: jailTileId, inJail: true, jailTurns: 0 }
         : p,
     )
     return {
@@ -6515,19 +7128,21 @@ function handleResolveCardTarget(
   if (cardAct.kind === 'charter_flight') {
     const rawTarget = action.targetTileId
     if (rawTarget === undefined) return { state, events: [] }
+    const boardSize = getBoardSize(state.config)
+    const { goToJailTileId } = getCornerTileIds(state.config)
     const targetTileId = Math.round(rawTarget)
     if (
       !Number.isInteger(targetTileId) ||
       targetTileId < 0 ||
-      targetTileId >= BOARD_SIZE ||
-      targetTileId === 30 ||
+      targetTileId >= boardSize ||
+      targetTileId === goToJailTileId ||
       targetTileId === currentPlayer.position
     ) {
       return { state, events: [] }
     }
 
     const from = currentPlayer.position
-    const steps = (targetTileId - from + BOARD_SIZE) % BOARD_SIZE
+    const steps = (targetTileId - from + boardSize) % boardSize
     const diceTotal = cardAct.diceTotal ?? (state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7)
     const allowDoubleRollAgain = cardAct.allowDoubleRollAgain ?? state.doublesCount > 0
     const events: GameEvent[] = []
@@ -6547,7 +7162,7 @@ function handleResolveCardTarget(
 
     const passedGo = targetTileId < from
     const goPayout = computeGoPayout(state.config, passedGo, targetTileId, currentPlayer)
-    const targetTile = getTileById(targetTileId)
+    const targetTile = getTileById(targetTileId, state.config)
 
     const players = state.players.map((p) =>
       p.id === currentPlayer.id
@@ -6584,12 +7199,19 @@ function handleResolveCardTarget(
       )
     }
 
-    const baseState: GameState = {
-      ...state,
-      players,
-      pendingCardAction: null,
-      logs,
-    }
+    const baseState = applyTollBridgePassCharges(
+      {
+        ...state,
+        players,
+        pendingCardAction: null,
+        logs,
+      },
+      currentPlayer.id,
+      from,
+      steps,
+      diceTotal,
+      events,
+    )
 
     return resolveTileLanding(
       baseState,
@@ -6642,6 +7264,7 @@ function handleResolveCardTarget(
       state.players,
       currentPlayer.id,
       Boolean(state.config.teamMode),
+      getBoardSize(state.config),
     )
     const match = validTargets.find((t) => t.player.id === targetPid)
     if (!match) {
@@ -6716,13 +7339,15 @@ function handleResolveCardTarget(
     if (rawTarget === undefined || !validKinds.has(trapKind)) {
       return { state, events: [] }
     }
+    const boardSize = getBoardSize(state.config)
+    const { jailTileId, goToJailTileId } = getCornerTileIds(state.config)
     const targetTileId = Math.round(rawTarget)
     if (
       !Number.isInteger(targetTileId) ||
       targetTileId < 0 ||
-      targetTileId >= BOARD_SIZE ||
-      targetTileId === JAIL_TILE_ID ||
-      targetTileId === 30
+      targetTileId >= boardSize ||
+      targetTileId === jailTileId ||
+      targetTileId === goToJailTileId
     ) {
       return { state, events: [] }
     }
@@ -7061,7 +7686,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       const tid = Number(tidStr)
       const lvl = baseState.houses[tid] ?? 0
       if (lvl <= 0) continue
-      const tile = getTileById(tid)
+      const tile = getTileById(tid, baseState.config)
       let tileDue = 0
       if (lvl >= 5) {
         hotelCount += 1
@@ -7342,7 +7967,8 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       }
       if (p.position !== tileId) {
         movedCount += 1
-        const steps = (tileId - p.position + BOARD_SIZE) % BOARD_SIZE
+        const boardSize = getBoardSize(baseState.config)
+        const steps = (tileId - p.position + boardSize) % boardSize
         events.push({
           type: 'TOKEN_MOVED',
           playerId: p.id,
@@ -7373,7 +7999,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       totalFee,
       cardTitle: card.title,
     })
-    const tile = getTileById(tileId)
+    const tile = getTileById(tileId, baseState.config)
     return {
       state: {
         ...baseState,
@@ -7493,14 +8119,14 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
 
     if (mortgagedTileIds.length > 0) {
       mortgagedTileIds.sort((a, b) => {
-        const ta = getTileById(a)
-        const tb = getTileById(b)
+        const ta = getTileById(a, baseState.config)
+        const tb = getTileById(b, baseState.config)
         const va = ta.mortgageValue ?? Math.floor((ta.price ?? 0) / 2)
         const vb = tb.mortgageValue ?? Math.floor((tb.price ?? 0) / 2)
         return vb - va
       })
       const redeemedId = mortgagedTileIds[0]
-      const redeemedTile = getTileById(redeemedId)
+      const redeemedTile = getTileById(redeemedId, baseState.config)
       const nextMortgaged = { ...baseState.mortgaged }
       delete nextMortgaged[redeemedId]
       events.push({
@@ -7739,7 +8365,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     const myUpgradeableTiles = Object.entries(baseState.owners)
       .filter(([tidStr, owner]) => {
         const tid = Number(tidStr)
-        const t = getTileById(tid)
+        const t = getTileById(tid, baseState.config)
         return (
           (owner === playerId || isTeammate(baseState, playerId, owner)) &&
           t.type === 'property' &&
@@ -7759,9 +8385,9 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       .filter(([tidStr, owner]) => {
         const tid = Number(tidStr)
         if (!activeOpponentIds.has(owner) || baseState.mortgaged[tid]) return false
-        const t = getTileById(tid)
+        const t = getTileById(tid, baseState.config)
         if (t.group) {
-          return !getColorGroupTiles(t.group).some((gt) => (baseState.houses[gt.id] ?? 0) > 0)
+          return !getColorGroupTiles(t.group, baseState.config).some((gt) => (baseState.houses[gt.id] ?? 0) > 0)
         }
         return (baseState.houses[tid] ?? 0) === 0
       })
@@ -7772,13 +8398,14 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     const oppEmbargoGroups = new Set<ColorGroup>()
     for (const [tidStr, owner] of Object.entries(baseState.owners)) {
       if (!activeOpponentIds.has(owner)) continue
-      const t = getTileById(Number(tidStr))
+      const t = getTileById(Number(tidStr), baseState.config)
       if (t.group) oppEmbargoGroups.add(t.group)
     }
-    const validTrapTiles = BOARD_TILES.filter(
+    const { jailTileId, goToJailTileId } = getCornerTileIds(baseState.config)
+    const validTrapTiles = getBoardTiles(baseState.config).filter(
       (t) =>
-        t.id !== JAIL_TILE_ID &&
-        t.id !== 30 &&
+        t.id !== jailTileId &&
+        t.id !== goToJailTileId &&
         !(baseState.hiddenTraps ?? []).some((tr) => tr.tileId === t.id && tr.ownerId === playerId),
     )
 
@@ -7855,8 +8482,9 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
   }
 
   if (effect.kind === 'go_to_jail') {
+    const { jailTileId } = getCornerTileIds(baseState.config)
     const players = baseState.players.map((p) =>
-      p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p,
+      p.id === playerId ? { ...p, position: jailTileId, inJail: true, jailTurns: 0 } : p,
     )
     events.push({
       type: 'SENT_TO_JAIL',
@@ -7878,28 +8506,29 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
   }
 
   if (effect.kind === 'move_to' || effect.kind === 'nearest_railroad' || effect.kind === 'move_steps') {
+    const boardSize = getBoardSize(baseState.config)
     let targetTileId = tileId
     let steps = 0
     let passedGo = false
 
     if (effect.kind === 'move_to') {
-      targetTileId = effect.tileId
-      steps = (targetTileId - tileId + BOARD_SIZE) % BOARD_SIZE
-      if (steps === 0 && targetTileId === 0) steps = BOARD_SIZE
+      targetTileId = resolveCardTargetTileId(effect.tileId, baseState.config)
+      steps = (targetTileId - tileId + boardSize) % boardSize
+      if (steps === 0 && targetTileId === 0) steps = boardSize
       passedGo = effect.collectGo && (targetTileId <= tileId || targetTileId === 0)
     } else if (effect.kind === 'nearest_railroad') {
-      for (let off = 1; off <= BOARD_SIZE; off += 1) {
-        const cand = (tileId + off) % BOARD_SIZE
-        if (getTileById(cand).type === 'railroad') {
+      for (let off = 1; off <= boardSize; off += 1) {
+        const cand = (tileId + off) % boardSize
+        if (getTileById(cand, baseState.config).type === 'railroad') {
           targetTileId = cand
           steps = off
-          passedGo = tileId + off >= BOARD_SIZE
+          passedGo = tileId + off >= boardSize
           break
         }
       }
     } else {
       steps = effect.steps
-      targetTileId = ((tileId + steps) % BOARD_SIZE + BOARD_SIZE) % BOARD_SIZE
+      targetTileId = ((tileId + steps) % boardSize + boardSize) % boardSize
     }
 
     if (steps > 0) {
@@ -7954,8 +8583,20 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       )
     }
 
+    const afterTollState =
+      steps > 0
+        ? applyTollBridgePassCharges(
+            { ...baseState, players, logs: nextLogs },
+            playerId,
+            tileId,
+            steps,
+            diceTotal,
+            events,
+          )
+        : { ...baseState, players, logs: nextLogs }
+
     return resolveTileLanding(
-      { ...baseState, players, logs: nextLogs },
+      afterTollState,
       playerId,
       targetTileId,
       diceTotal,
@@ -8051,6 +8692,17 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
   }
   const reverseRentExpired = state.reverseRentCasterId === nextPlayer.id
   const nextReverseRentCasterId = reverseRentExpired ? null : (state.reverseRentCasterId ?? null)
+  let nextDistrictEconomy = state.districtEconomy ?? null
+  let districtEconomyExpired = false
+  if (nextDistrictEconomy) {
+    const rem = nextDistrictEconomy.turnsRemaining - 1
+    if (rem <= 0) {
+      nextDistrictEconomy = null
+      districtEconomyExpired = true
+    } else {
+      nextDistrictEconomy = { ...nextDistrictEconomy, turnsRemaining: rem }
+    }
+  }
 
   const events: GameEvent[] = [
     {
@@ -8064,6 +8716,9 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
   let logs = appendLog(state.logs, `Giliran ${nextPlayer.name} melempar dadu.`)
   if (reverseRentExpired) {
     logs = appendLog(logs, `🔁 Efek Sewa Terbalik ${nextPlayer.name} telah berakhir.`)
+  }
+  if (districtEconomyExpired) {
+    logs = appendLog(logs, `🌪️ Efek Zona Ekonomi Wilayah telah berakhir.`)
   }
 
   const nextRentPhase = state.rentPhase ?? 1
@@ -8102,6 +8757,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
       skillRentBoostByPlayer: nextSkillRentBoostByPlayer,
       embargoedGroups: nextEmbargoedGroups,
       reverseRentCasterId: nextReverseRentCasterId,
+      districtEconomy: nextDistrictEconomy,
       rentPhase: nextRentPhase,
       logs,
     },

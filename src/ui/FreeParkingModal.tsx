@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Coins, Compass, Maximize2, Minimize2, PlaneTakeoff, Sparkles } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   DEFAULT_GAME_CONFIG,
   calculateTileRent,
+  getBoardTiles,
+  getCornerTileIds,
   isOwnableTile,
   matchesTileSearchQuery,
 } from '../engine'
@@ -34,6 +35,8 @@ export function FreeParkingModal() {
   const [minimized, setMinimized] = useState(false)
 
   const config = game.config ?? DEFAULT_GAME_CONFIG
+  const boardTiles = getBoardTiles(config)
+  const { freeParkingTileId } = getCornerTileIds(config)
   const currentPlayer = game.players[game.currentPlayerIndex]
   const show = Boolean(
     !isAnimating &&
@@ -50,8 +53,8 @@ export function FreeParkingModal() {
   }, [show])
 
   const candidates = useMemo(() => {
-    return BOARD_TILES.filter((t) => {
-      if (t.id === 20) return false
+    return boardTiles.filter((t) => {
+      if (t.id === freeParkingTileId) return false
       if (filter === 'buyable' && !(isOwnableTile(t) && !game.owners[t.id])) return false
       if (filter === 'special' && isOwnableTile(t)) return false
       const ownerName = game.owners[t.id]
@@ -59,12 +62,12 @@ export function FreeParkingModal() {
         : undefined
       return matchesTileSearchQuery(t, searchQuery, ownerName)
     })
-  }, [filter, game.owners, game.players, searchQuery])
+  }, [boardTiles, filter, freeParkingTileId, game.owners, game.players, searchQuery])
 
   const effectiveTargetId = candidates.some((t) => t.id === selectedTileId)
     ? selectedTileId
     : (candidates[0]?.id ?? 0)
-  const selectedTile = BOARD_TILES[effectiveTargetId]
+  const selectedTile = boardTiles[effectiveTargetId]
 
   if (show && minimized && currentPlayer) {
     return (
@@ -273,14 +276,20 @@ export function FreeParkingModal() {
                   const ownerId = game.owners[tile.id]
                   const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
                   const isMine = ownerId === currentPlayer.id
-                  const passesGo = tile.id < 20
+                  const passesGo = tile.id < freeParkingTileId
                   const dotColor = tile.group
                     ? COLOR_GROUP_HEX[tile.group]
                     : tile.type === 'railroad'
                       ? '#d694ff'
                       : tile.type === 'utility'
                         ? '#06b6d4'
-                        : '#64748b'
+                        : tile.type === 'toll_bridge'
+                          ? '#0f766e'
+                          : tile.type === 'commercial_hub'
+                            ? '#be185d'
+                            : tile.type === 'monument'
+                              ? '#b45309'
+                              : '#64748b'
 
                   let subLabel = 'Petak Khusus'
                   let subTone = 'text-slate-400'
@@ -304,6 +313,13 @@ export function FreeParkingModal() {
                         game.skillRentBoostByPlayer,
                         game.rentPhase ?? 1,
                         game.complexInvestors,
+                        undefined,
+                        {
+                          config,
+                          festivalTileId: game.festivalTileId,
+                          districtEconomy: game.districtEconomy,
+                          monumentPrices: game.monumentPrices,
+                        },
                       )
                       subLabel = `${owner.name} • Sewa ~$${rent}`
                       subTone = 'text-rose-300'
@@ -358,7 +374,7 @@ export function FreeParkingModal() {
                       Tujuan: {selectedTile.name} (#{selectedTile.id})
                     </div>
                     <div className="text-[10px] font-bold text-sky-300">
-                      {selectedTile.id < 20 && config.goSalary > 0
+                      {selectedTile.id < freeParkingTileId && config.goSalary > 0
                         ? `Melewati MULAI (+$${
                             selectedTile.id === 0 && config.doubleGoBonus
                               ? config.goSalary * 2

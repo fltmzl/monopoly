@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeftRight, Briefcase, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
   MAX_PLAYER_INVESTED_COMPLEXES,
   computeComplexValuation,
   computeInvestorSellRefund,
+  getBoardTiles,
   getColorGroupTiles,
   getComplexInvestment,
   getComplexSingleOwner,
@@ -16,6 +16,7 @@ import {
   matchesTileSearchQuery,
   type ColorGroup,
   type ComplexInvestment,
+  type GameConfig,
   type Player,
   type Tile,
 } from '../engine'
@@ -28,6 +29,7 @@ function TradeAssetList({
   tileIds,
   investorGroups = [],
   complexInvestors,
+  boardConfig,
   cashSign,
   emptyText = 'Tidak ada aset',
 }: {
@@ -36,6 +38,7 @@ function TradeAssetList({
   tileIds: number[]
   investorGroups?: ColorGroup[]
   complexInvestors?: Partial<Record<ColorGroup, ComplexInvestment>>
+  boardConfig?: Partial<GameConfig> | null
   cashSign: '+' | '-'
   emptyText?: string
 }) {
@@ -56,12 +59,18 @@ function TradeAssetList({
         </div>
       )}
       {tileIds.map((tid) => {
-        const tile = getTileById(tid)
+        const tile = getTileById(tid, boardConfig)
         const dotColor = tile.group
           ? COLOR_GROUP_HEX[tile.group]
           : tile.type === 'railroad'
             ? '#d694ff'
-            : '#06b6d4'
+            : tile.type === 'toll_bridge'
+              ? '#0f766e'
+              : tile.type === 'commercial_hub'
+                ? '#be185d'
+                : tile.type === 'monument'
+                  ? '#b45309'
+                  : '#06b6d4'
         return (
           <div key={tid} className="flex items-center gap-1.5 font-bold text-slate-100">
             <span
@@ -458,10 +467,10 @@ export function TradeModal() {
   const groupHasBuildings = (tileId: number): boolean => isTileBlockedFromTrade(game, tileId)
 
   const toggleTile = (list: number[], setList: (v: number[]) => void, tileId: number) => {
-    const tile = getTileById(tileId)
+    const tile = getTileById(tileId, game.config)
     const inv = tile.group ? getComplexInvestment(game, tile.group) : null
     if (inv && tile.group) {
-      const groupIds = getColorGroupTiles(tile.group).map((t) => t.id)
+      const groupIds = getColorGroupTiles(tile.group, game.config).map((t) => t.id)
       const isSelected = list.includes(tileId)
       if (isSelected) {
         setList(list.filter((id) => !groupIds.includes(id)))
@@ -496,8 +505,9 @@ export function TradeModal() {
     }
 
     if (counterMode && fromPlayer && toPlayer) {
-      const recipientTiles = BOARD_TILES.filter((t) => game.owners[t.id] === toPlayer.id)
-      const proposerTiles = BOARD_TILES.filter((t) => game.owners[t.id] === fromPlayer.id)
+      const boardTiles = getBoardTiles(game.config)
+      const recipientTiles = boardTiles.filter((t) => game.owners[t.id] === toPlayer.id)
+      const proposerTiles = boardTiles.filter((t) => game.owners[t.id] === fromPlayer.id)
       const recipientInvGroups = getPlayerInvestorGroups(toPlayer.id)
       const proposerInvGroups = getPlayerInvestorGroups(fromPlayer.id)
       const hasCounterTerms =
@@ -649,6 +659,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.offerTileIds}
                   investorGroups={pendingTrade.offerInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="+"
                 />
               </div>
@@ -662,6 +673,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.requestTileIds}
                   investorGroups={pendingTrade.requestInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="-"
                 />
               </div>
@@ -734,6 +746,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.offerTileIds}
                   investorGroups={pendingTrade.offerInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="+"
                 />
               </div>
@@ -746,6 +759,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.requestTileIds}
                   investorGroups={pendingTrade.requestInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="-"
                 />
               </div>
@@ -821,6 +835,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.offerTileIds}
                   investorGroups={pendingTrade.offerInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="+"
                 />
               </div>
@@ -834,6 +849,7 @@ export function TradeModal() {
                   tileIds={pendingTrade.requestTileIds}
                   investorGroups={pendingTrade.requestInvestorGroups}
                   complexInvestors={game.complexInvestors}
+                  boardConfig={game.config}
                   cashSign="+"
                 />
               </div>
@@ -877,11 +893,12 @@ export function TradeModal() {
       isTradeComposePhase,
   )
 
+  const boardTiles = getBoardTiles(game.config)
   const myTiles = currentPlayer
-    ? BOARD_TILES.filter((t) => game.owners[t.id] === currentPlayer.id)
+    ? boardTiles.filter((t) => game.owners[t.id] === currentPlayer.id)
     : []
   const partnerTiles = partner
-    ? BOARD_TILES.filter((t) => game.owners[t.id] === partner.id)
+    ? boardTiles.filter((t) => game.owners[t.id] === partner.id)
     : []
   const myInvGroups = currentPlayer ? getPlayerInvestorGroups(currentPlayer.id) : []
   const partnerInvGroups = partner ? getPlayerInvestorGroups(partner.id) : []

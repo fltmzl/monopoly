@@ -21,6 +21,9 @@ import {
   formatRentMultiplier,
   gameReducer,
   getBoardRoundFromPlayers,
+  getBoardSize,
+  getBoardTiles,
+  getCornerTileIds,
   getInvestorPremiumRate,
   getPickpocketCandidates,
   getPickpocketTargets,
@@ -31,6 +34,7 @@ import {
   getRentPhaseStartTurn,
   getTileById,
   isTileBlockedFromTrade,
+  resolveCardTargetTileId,
 } from './index'
 import type { GameState, PlayerSetupConfig } from './types'
 
@@ -3428,5 +3432,316 @@ describe('Monopoly Fase 1 Engine', () => {
     expect(teamWin.state.phase).toBe('game_over')
     expect(teamWin.state.winnerTeamId).toBe('team_1')
     expect(teamWin.events.some((e) => e.type === 'GAME_WON' && e.winnerTeamId === 'team_1')).toBe(true)
+  })
+})
+
+describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
+  const MEGA_CONFIG = {
+    ...CLASSIC_CONFIG,
+    boardPreset: 'mega_56' as const,
+    skillsEnabled: false,
+    investorCardsEnabled: false,
+  }
+
+  it('exposes 56 tiles, 4 shifted corners, new Asian complexes, and remapped card targets', () => {
+    expect(getBoardSize('mega_56')).toBe(56)
+    expect(getBoardTiles('mega_56')).toHaveLength(56)
+    expect(getCornerTileIds('mega_56')).toEqual({
+      goTileId: 0,
+      jailTileId: 14,
+      freeParkingTileId: 28,
+      goToJailTileId: 42,
+    })
+    expect(getTileById(4, 'mega_56').countryCode).toBe('kh')
+    expect(getTileById(20, 'mega_56').countryCode).toBe('in')
+    expect(getTileById(48, 'mega_56').countryCode).toBe('ae')
+    expect(getTileById(12, 'mega_56').type).toBe('toll_bridge')
+    expect(getTileById(26, 'mega_56').type).toBe('commercial_hub')
+    expect(getTileById(33, 'mega_56').type).toBe('festival_zone')
+    expect(getTileById(37, 'mega_56').type).toBe('district_economy')
+    expect(getTileById(8, 'mega_56').type).toBe('global_auction')
+    expect(getTileById(54, 'mega_56').type).toBe('monument')
+
+    // Card target remapping (standard #39 Marina Bay -> #55, #10 Penjara -> #14)
+    expect(resolveCardTargetTileId(39, 'mega_56')).toBe(55)
+    expect(resolveCardTargetTileId(10, 'mega_56')).toBe(14)
+
+    // Mega Board automatically defaults to startingCash 2000 and goSalary 400 when unspecified
+    const megaDefaultState = createInitialGameState(PLAYERS, {
+      config: { boardPreset: 'mega_56', skillsEnabled: false, rollForOrder: false },
+    })
+    expect(megaDefaultState.config.startingCash).toBe(2000)
+    expect(megaDefaultState.config.goSalary).toBe(400)
+    expect(megaDefaultState.players[0].cash).toBe(2000)
+  })
+
+  it('charges fixed toll ($100, price $500) when passing or landing directly on Toll Bridge (#12)', () => {
+    const base = createInitialGameState(PLAYERS, { config: MEGA_CONFIG })
+    const tollTile = getTileById(12, 'mega_56')
+    expect(tollTile.price).toBe(500)
+    expect(tollTile.baseRent).toBe(100)
+    const baseToll = tollTile.baseRent ?? 100
+    const withBridgeOwner: GameState = {
+      ...base,
+      owners: { 12: 'p1' },
+      currentPlayerIndex: 1,
+      players: base.players.map((p) => (p.id === 'p2' ? { ...p, position: 9 } : p)),
+    }
+
+    // Pass #12 forward (9 -> 15) -> pays fixed toll while continuing forward
+    const passRes = gameReducer(withBridgeOwner, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [3, 3],
+    })
+    expect(passRes.state.players[1].position).toBe(15)
+    expect(passRes.events.some((e) => e.type === 'TOLL_PAID' && e.amount === baseToll)).toBe(true)
+
+    // Land directly on #12 (9 -> 12) -> pays fixed toll rent
+    const landRes = gameReducer(withBridgeOwner, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(landRes.state.players[1].position).toBe(12)
+    expect(
+      landRes.events.some(
+        (e) => e.type === 'RENT_PAID' && e.tileId === 12 && e.amount === baseToll,
+      ),
+    ).toBe(true)
+  })
+
+  it('allows upgrading Commercial Hub (#26) at $150/level up to Lv.3 ($600 rent) and rejects Lv.4', () => {
+    const base = createInitialGameState(PLAYERS, { config: MEGA_CONFIG })
+    const mallTile = getTileById(26, 'mega_56')
+    expect(mallTile.houseCost).toBe(150)
+    expect(mallTile.rentLevels?.[3]).toBe(600)
+    let state: GameState = {
+      ...base,
+      owners: { 26: 'p1' },
+      players: base.players.map((p) => (p.id === 'p1' ? { ...p, cash: 5000 } : p)),
+    }
+
+    for (let lvl = 1; lvl <= 3; lvl++) {
+      const res = gameReducer(state, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 26 })
+      state = res.state
+      expect(state.houses[26]).toBe(lvl)
+    }
+
+    const overRes = gameReducer(state, { type: 'BUILD_HOUSE', playerId: 'p1', tileId: 26 })
+    expect(overRes.state.houses[26]).toBe(3)
+
+    const lv3Rent = calculateTileRent(
+      mallTile,
+      overRes.state.owners,
+      7,
+      overRes.state.houses,
+      {},
+      {},
+      {},
+      undefined,
+      {},
+      1,
+      {},
+      false,
+      { config: MEGA_CONFIG },
+    )
+    expect(lv3Rent).toBe(600)
+
+    const sellRes = gameReducer(overRes.state, { type: 'SELL_HOUSE', playerId: 'p1', tileId: 26 })
+    expect(sellRes.state.houses[26]).toBe(2)
+
+    const lv2Rent = calculateTileRent(
+      mallTile,
+      sellRes.state.owners,
+      7,
+      sellRes.state.houses,
+      {},
+      {},
+      {},
+      undefined,
+      {},
+      1,
+      {},
+      false,
+      { config: MEGA_CONFIG },
+    )
+    expect(lv2Rent).toBe(mallTile.rentLevels?.[2])
+  })
+
+  it('supports Festival Zone (2x rent), Global Auction, District Economy (+50%/-50% for 1 round), and Monument Buyout without Skills', () => {
+    const base = createInitialGameState(PLAYERS, { config: MEGA_CONFIG })
+    const propertyTile = getTileById(4, 'mega_56') // Kamboja ($60, baseRent $4)
+
+    // 1) Festival Zone (#33) -> 1.5x rent on #4 (or #20 India baseRent $12 -> $18)
+    const indiaTile = getTileById(20, 'mega_56') // baseRent $12 -> 1.5x = $18
+    const atFestivalStart: GameState = {
+      ...base,
+      owners: { 20: 'p1' },
+      players: base.players.map((p) => (p.id === 'p1' ? { ...p, position: 29 } : p)),
+    }
+    const landFestival = gameReducer(atFestivalStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // -> 33
+    })
+    expect(landFestival.state.phase).toBe('awaiting_special_action')
+    expect(landFestival.state.pendingSpecialAction?.kind).toBe('festival_zone')
+
+    const setFestival = gameReducer(landFestival.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      targetTileId: 20,
+    })
+    expect(setFestival.state.festivalTileId).toBe(20)
+    const festRent = calculateTileRent(
+      indiaTile,
+      setFestival.state.owners,
+      7,
+      {},
+      {},
+      {},
+      {},
+      undefined,
+      {},
+      1,
+      {},
+      false,
+      { config: MEGA_CONFIG, festivalTileId: setFestival.state.festivalTileId },
+    )
+    expect(festRent).toBe(Math.floor((indiaTile.baseRent ?? 12) * 1.5))
+
+    // 2) Global Auction (#8) -> immediately opens auction on unowned target
+    const atAuctionStart: GameState = {
+      ...base,
+      players: base.players.map((p) => (p.id === 'p1' ? { ...p, position: 4 } : p)),
+    }
+    const landAuction = gameReducer(atAuctionStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 2], // doubles -> #8, nextPhaseAfter awaiting_roll
+    })
+    expect(landAuction.state.phase).toBe('awaiting_special_action')
+    expect(landAuction.state.pendingSpecialAction?.kind).toBe('global_auction')
+    const startAuction = gameReducer(landAuction.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      targetTileId: 5,
+    })
+    expect(startAuction.state.phase).toBe('awaiting_auction')
+    expect(startAuction.state.auction?.tileId).toBe(5)
+
+    // 3) District Economy (#37) -> Boom (+50%) then expires after 1 full round
+    const atEconStart: GameState = {
+      ...base,
+      owners: { 4: 'p1' },
+      players: base.players.map((p) => (p.id === 'p1' ? { ...p, position: 32 } : p)),
+    }
+    const landEcon = gameReducer(atEconStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 3], // -> 37
+    })
+    expect(landEcon.state.pendingSpecialAction?.kind).toBe('district_economy')
+    const setEcon = gameReducer(landEcon.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      sideIndex: 0,
+      economyMode: 'boom',
+    })
+    expect(setEcon.state.districtEconomy?.turnsRemaining).toBe(2)
+    const boomRent = calculateTileRent(
+      propertyTile,
+      setEcon.state.owners,
+      7,
+      {},
+      {},
+      {},
+      {},
+      undefined,
+      {},
+      1,
+      {},
+      false,
+      { config: MEGA_CONFIG, districtEconomy: setEcon.state.districtEconomy },
+    )
+    expect(boomRent).toBe(Math.round((propertyTile.baseRent ?? 4) * 1.5))
+
+    const endP1 = gameReducer(setEcon.state, { type: 'END_TURN', playerId: 'p1' })
+    expect(endP1.state.districtEconomy?.turnsRemaining).toBe(1)
+    const endP2 = gameReducer(
+      { ...endP1.state, phase: 'awaiting_end_turn' },
+      { type: 'END_TURN', playerId: 'p2' },
+    )
+    expect(endP2.state.districtEconomy).toBeNull()
+
+    // 4) Monument Buyout (#54) -> initial price=200 & rent=200, pay rent first then buyout 1.5x (300), then escalates price & rent to 300 (-> next buyout 450)
+    const monumentTile = getTileById(54, 'mega_56')
+    expect(monumentTile.price).toBe(200)
+    expect(monumentTile.baseRent).toBe(200)
+    const expectedBuyout1 = Math.round(200 * 1.5) // 300
+    const atMonumentStart: GameState = {
+      ...base,
+      owners: { 54: 'p1' },
+      currentPlayerIndex: 1,
+      players: base.players.map((p) =>
+        p.id === 'p2' ? { ...p, position: 50, cash: 2500 } : p,
+      ),
+    }
+    const landMonument = gameReducer(atMonumentStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 3], // -> 54
+    })
+    // Paid $200 rent first before buyout prompt
+    expect(landMonument.events.some((e) => e.type === 'RENT_PAID' && e.tileId === 54 && e.amount === 200)).toBe(true)
+    expect(landMonument.state.players[1].cash).toBe(2300)
+    expect(landMonument.state.phase).toBe('awaiting_special_action')
+    expect(landMonument.state.pendingSpecialAction?.kind).toBe('monument_buyout')
+    expect(landMonument.state.pendingSpecialAction?.buyoutPrice).toBe(expectedBuyout1)
+
+    const acceptBuyout = gameReducer(landMonument.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p2',
+      acceptBuyout: true,
+    })
+    expect(acceptBuyout.state.owners[54]).toBe('p2')
+    expect(acceptBuyout.state.players[1].cash).toBe(2000)
+    expect(acceptBuyout.state.monumentPrices?.[54]).toBe(300)
+    expect(acceptBuyout.events.some((e) => e.type === 'MONUMENT_BOUGHT_OUT' && e.price === 300)).toBe(true)
+
+    // Next player landing pays the new $300 rent and gets offered 1.5x of 300 = $450 buyout
+    const nextVisitorState: GameState = {
+      ...acceptBuyout.state,
+      currentPlayerIndex: 0,
+      phase: 'awaiting_roll',
+      players: acceptBuyout.state.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: 50, cash: 2500 } : p,
+      ),
+    }
+    const landMonument2 = gameReducer(nextVisitorState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // -> 54
+    })
+    expect(landMonument2.events.some((e) => e.type === 'RENT_PAID' && e.tileId === 54 && e.amount === 300)).toBe(true)
+    expect(landMonument2.state.players[0].cash).toBe(2200)
+    expect(landMonument2.state.pendingSpecialAction?.buyoutPrice).toBe(450)
+
+    // 5) Bot AI picks valid action during awaiting_special_action
+    const botSpecialState: GameState = {
+      ...base,
+      currentPlayerIndex: 1,
+      phase: 'awaiting_special_action',
+      owners: { 4: 'p2' },
+      pendingSpecialAction: {
+        kind: 'festival_zone',
+        playerId: 'p2',
+        tileId: 33,
+        nextPhaseAfter: 'awaiting_end_turn',
+      },
+    }
+    const botAction = decideBotAction(botSpecialState)
+    expect(botAction?.type).toBe('RESOLVE_SPECIAL_ACTION')
   })
 })

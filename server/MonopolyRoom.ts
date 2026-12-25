@@ -97,6 +97,8 @@ export class MonopolyRoom extends Room {
   private turnDeadlineAt: number | null = null
   private afkTurnPlayerId: string | null = null
   private afkTurnNumber = -1
+  private lastHumanActivityAt = 0
+  private lastAfkSyncBroadcastAt = 0
   private seatResumeKeys = new Map<string, string>()
   private seatAuthorizedKeys = new Map<string, Set<string>>()
   private handoffTokens = new Map<string, { playerId: string; expiresAt: number }>()
@@ -950,6 +952,11 @@ export class MonopolyRoom extends Room {
         if (this.tradeComposingPlayerId !== seat.playerId) return
         this.tradeComposingPlayerId = null
         this.broadcast('trade_composing', { playerId: null })
+        if (!this.pausedByHost) {
+          this.lastHumanActivityAt = Date.now()
+          this.armPendingHumanAfkTimer(0)
+          this.broadcastAfkTimerSync()
+        }
         return
       }
 
@@ -965,7 +972,33 @@ export class MonopolyRoom extends Room {
       }
       if (this.tradeComposingPlayerId === seat.playerId) return
       this.tradeComposingPlayerId = seat.playerId
+      this.armPendingHumanAfkTimer(0)
+      this.broadcastAfkTimerSync()
       this.broadcast('trade_composing', { playerId: this.tradeComposingPlayerId })
+    })
+
+    this.onMessage('player_activity', (client) => {
+      if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
+      if (this.gameState.phase === 'game_over') return
+      const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!seat || seat.isBot || !seat.connected) return
+
+      const pendingHumanId = getPendingHumanActorId(this.gameState)
+      if (!pendingHumanId || seat.playerId !== pendingHumanId) return
+      if (this.afkTurnPlayerId === pendingHumanId) return
+      if (this.tradeComposingPlayerId === pendingHumanId) return
+
+      const now = Date.now()
+      if (now - this.lastHumanActivityAt < 1500 && this.turnDeadlineAt !== null) return
+      this.lastHumanActivityAt = now
+      this.armPendingHumanAfkTimer(0)
+      if (
+        now - this.lastAfkSyncBroadcastAt >= 2000 ||
+        (this.turnDeadlineAt !== null && this.turnDeadlineAt - now > AFK_TURN_TIMEOUT_MS - 3000)
+      ) {
+        this.lastAfkSyncBroadcastAt = now
+        this.broadcastAfkTimerSync()
+      }
     })
 
     this.onMessage<{ action: GameAction; rollPower?: number; expectedSeq?: number }>(
@@ -1702,6 +1735,85 @@ export class MonopolyRoom extends Room {
     this.broadcast('victory_gacha_update', this.victoryGacha)
   }
 
+  private broadcastAfkTimerSync() {
+    this.broadcast('afk_timer_sync', {
+      turnRemainingMs:
+        this.turnDeadlineAt !== null ? Math.max(0, this.turnDeadlineAt - Date.now()) : null,
+      afkTurnPlayerId: this.afkTurnPlayerId,
+    })
+  }
+
+  private armPendingHumanAfkTimer(delayMs: number) {
+    if (this.afkTimer) {
+      clearTimeout(this.afkTimer)
+      this.afkTimer = null
+    }
+    this.turnDeadlineAt = null
+
+    if (
+      this.status !== 'playing' ||
+      this.pausedByHost ||
+      !this.gameState ||
+      this.gameState.phase === 'game_over'
+    ) {
+      return
+    }
+
+    const anyHumanConnected = this.seats.some((s) => s.filled && !s.isBot && s.connected)
+    if (!anyHumanConnected || decideBotAction(this.gameState)) return
+
+    const pendingHumanId = getPendingHumanActorId(this.gameState)
+    if (!pendingHumanId) return
+
+    if (this.afkTurnPlayerId && this.afkTurnPlayerId === pendingHumanId) {
+      // Already in AFK auto-finish mode for this turn: finish doubles & skip purchases quickly
+      const stepDelay = Math.max(delayMs, 650)
+      this.afkTimer = setTimeout(() => {
+        this.afkTimer = null
+        if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+        if (decideBotAction(this.gameState)) return
+        const freshAction = decideAfkTurnAction(this.gameState)
+        if (!freshAction) return
+        this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
+      }, stepDelay)
+      return
+    }
+
+    // Pause AFK auto-roll while the active player is composing a Trade offer
+    if (this.tradeComposingPlayerId === pendingHumanId) {
+      return
+    }
+
+    // Fresh 30-second inactivity countdown after animations settle or real user input
+    const totalDelayMs = Math.max(0, delayMs) + AFK_TURN_TIMEOUT_MS
+    this.turnDeadlineAt = Date.now() + totalDelayMs
+    this.afkTimer = setTimeout(() => {
+      this.afkTimer = null
+      this.turnDeadlineAt = null
+      if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+      if (decideBotAction(this.gameState)) return
+      const actorId = getPendingHumanActorId(this.gameState)
+      if (!actorId || this.tradeComposingPlayerId === actorId) return
+      const freshAction = decideAfkTurnAction(this.gameState)
+      if (!freshAction) return
+
+      const actorPlayer = this.gameState.players.find((p) => p.id === actorId)
+      const turnPlayerId = this.gameState.players[this.gameState.currentPlayerIndex]?.id
+      if (actorId === turnPlayerId && this.gameState.phase !== 'choosing_skills') {
+        this.afkTurnPlayerId = actorId
+        this.afkTurnNumber = this.gameState.turnNumber
+      }
+      this.gameState = {
+        ...this.gameState,
+        logs: [
+          `⏱️ ${actorPlayer?.name ?? 'Pemain'} AFK 30 detik — jalan otomatis tanpa membeli apa pun!`,
+          ...this.gameState.logs,
+        ].slice(0, 40),
+      }
+      this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
+    }, totalDelayMs)
+  }
+
   private scheduleNextBotStep(delayMs: number) {
     if (this.botTimer) {
       clearTimeout(this.botTimer)
@@ -1751,50 +1863,7 @@ export class MonopolyRoom extends Room {
       return
     }
 
-    const pendingHumanId = getPendingHumanActorId(this.gameState)
-    if (!pendingHumanId) return
-
-    if (this.afkTurnPlayerId && this.afkTurnPlayerId === pendingHumanId) {
-      // Already in AFK auto-finish mode for this turn: finish doubles & skip purchases quickly
-      const stepDelay = Math.max(delayMs, 650)
-      this.afkTimer = setTimeout(() => {
-        this.afkTimer = null
-        if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
-        if (decideBotAction(this.gameState)) return
-        const freshAction = decideAfkTurnAction(this.gameState)
-        if (!freshAction) return
-        this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
-      }, stepDelay)
-      return
-    }
-
-    // Fresh 30-second AFK countdown after current animations settle
-    const totalDelayMs = Math.max(0, delayMs) + AFK_TURN_TIMEOUT_MS
-    this.turnDeadlineAt = Date.now() + totalDelayMs
-    this.afkTimer = setTimeout(() => {
-      this.afkTimer = null
-      this.turnDeadlineAt = null
-      if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
-      if (decideBotAction(this.gameState)) return
-      const actorId = getPendingHumanActorId(this.gameState)
-      const freshAction = decideAfkTurnAction(this.gameState)
-      if (!actorId || !freshAction) return
-
-      const actorPlayer = this.gameState.players.find((p) => p.id === actorId)
-      const turnPlayerId = this.gameState.players[this.gameState.currentPlayerIndex]?.id
-      if (actorId === turnPlayerId && this.gameState.phase !== 'choosing_skills') {
-        this.afkTurnPlayerId = actorId
-        this.afkTurnNumber = this.gameState.turnNumber
-      }
-      this.gameState = {
-        ...this.gameState,
-        logs: [
-          `⏱️ ${actorPlayer?.name ?? 'Pemain'} AFK 30 detik — jalan otomatis tanpa membeli apa pun!`,
-          ...this.gameState.logs,
-        ].slice(0, 40),
-      }
-      this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
-    }, totalDelayMs)
+    this.armPendingHumanAfkTimer(delayMs)
   }
 
   private getPublicSeatBindings(): PublicSavedSeatBinding[] {

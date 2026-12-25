@@ -1,4 +1,4 @@
-import type { ColorGroup, GameConfig, Player, RentPhasePace, TeamId, Tile } from './types'
+import type { BoardPreset, ColorGroup, GameConfig, Player, RentPhasePace, TeamId, Tile } from './types'
 
 export const TEAM_IDS: readonly TeamId[] = ['team_1', 'team_2', 'team_3', 'team_4'] as const
 
@@ -137,11 +137,12 @@ export function pickUnusedColor(usedColors: Iterable<string>, preferred?: string
 }
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
+  boardPreset: 'standard_40',
   startingCash: STARTING_CASH,
   goSalary: GO_SALARY,
   jailBailCost: JAIL_BAIL_COST,
   auctionEnabled: true,
-  doubleGoBonus: false,
+  doubleGoBonus: true,
   freeParkingJackpot: true,
   firstRoundSafe: true,
   rollForOrder: true,
@@ -153,14 +154,29 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   teamMode: false,
 }
 
+export function getPresetEconomyDefaults(preset: BoardPreset): {
+  startingCash: number
+  goSalary: number
+} {
+  return preset === 'mega_56'
+    ? { startingCash: 2000, goSalary: 400 }
+    : { startingCash: STARTING_CASH, goSalary: GO_SALARY }
+}
+
 export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
   const clampInt = (val: unknown, fallback: number, min: number, max: number) => {
     const num = typeof val === 'number' && Number.isFinite(val) ? Math.round(val) : fallback
     return Math.max(min, Math.min(max, num))
   }
+  const boardPreset: BoardPreset =
+    partial?.boardPreset === 'mega_56' || partial?.boardPreset === 'standard_40'
+      ? partial.boardPreset
+      : (DEFAULT_GAME_CONFIG.boardPreset ?? 'standard_40')
+  const economyDefaults = getPresetEconomyDefaults(boardPreset)
   return {
-    startingCash: clampInt(partial?.startingCash, DEFAULT_GAME_CONFIG.startingCash, 200, 50000),
-    goSalary: clampInt(partial?.goSalary, DEFAULT_GAME_CONFIG.goSalary, 0, 10000),
+    boardPreset,
+    startingCash: clampInt(partial?.startingCash, economyDefaults.startingCash, 200, 50000),
+    goSalary: clampInt(partial?.goSalary, economyDefaults.goSalary, 0, 10000),
     jailBailCost: clampInt(partial?.jailBailCost, DEFAULT_GAME_CONFIG.jailBailCost, 0, 5000),
     auctionEnabled:
       typeof partial?.auctionEnabled === 'boolean'
@@ -220,6 +236,9 @@ export const COLOR_GROUP_HEX: Record<ColorGroup, string> = {
   yellow: '#facc15',
   green: '#22c55e',
   darkBlue: '#2563eb',
+  teal: '#14b8a6',
+  violet: '#8b5cf6',
+  amber: '#f59e0b',
 }
 
 export const COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
@@ -231,6 +250,9 @@ export const COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
   yellow: 'Kuning (Korea Selatan)',
   green: 'Hijau (Jepang)',
   darkBlue: 'Biru Tua (Singapura)',
+  teal: 'Toska (Kamboja)',
+  violet: 'Ungu (India)',
+  amber: 'Emas (Uni Emirat Arab)',
 }
 
 export function matchesTileSearchQuery(
@@ -243,7 +265,17 @@ export function matchesTileSearchQuery(
   const groupLabel = tile.group ? COLOR_GROUP_LABELS[tile.group].toLowerCase() : ''
   const groupKey = tile.group ? tile.group.toLowerCase() : ''
   const typeLabel =
-    tile.type === 'railroad' ? 'bandara' : tile.type === 'utility' ? 'utilitas' : ''
+    tile.type === 'railroad'
+      ? 'bandara'
+      : tile.type === 'utility'
+        ? 'utilitas'
+        : tile.type === 'toll_bridge'
+          ? 'jembatan tol'
+          : tile.type === 'commercial_hub'
+            ? 'mall komersial'
+            : tile.type === 'monument'
+              ? 'monumen dunia'
+              : ''
   const haystack =
     `${tile.id} #${tile.id} ${tile.name} ${tile.shortName} ${groupLabel} ${groupKey} ${typeLabel} ${extraText ?? ''}`.toLowerCase()
   return haystack.includes(q)
@@ -714,30 +746,321 @@ export const BOARD_TILES: readonly Tile[] = [
   },
 ]
 
-export function isOwnableTile(tile: Tile): boolean {
-  return tile.type === 'property' || tile.type === 'railroad' || tile.type === 'utility'
+const cloneWithId = (src: Tile, id: number): Tile => ({ ...src, id })
+const srcTile = (id: number): Tile => BOARD_TILES[id]
+
+export const MEGA_BOARD_TILES: readonly Tile[] = [
+  // SISI 1 (0..13) - Sudut #0 MULAI
+  cloneWithId(srcTile(0), 0),
+  cloneWithId(srcTile(1), 1), // Vietnam
+  cloneWithId(srcTile(2), 2), // Paspor
+  cloneWithId(srcTile(3), 3), // Ha Long
+  {
+    id: 4,
+    name: 'Negara Kamboja',
+    shortName: 'Kamboja',
+    type: 'property',
+    group: 'teal',
+    countryCode: 'kh',
+    isCountryHub: true,
+    image: '/landmarks/tile-mega-cambodia.webp',
+    price: 80,
+    baseRent: 4,
+    rentLevels: [4, 20, 60, 180, 320, 450],
+    houseCost: 50,
+    mortgageValue: 40,
+  },
+  {
+    id: 5,
+    name: 'Angkor Wat',
+    shortName: 'Angkor Wat',
+    type: 'property',
+    group: 'teal',
+    countryCode: 'kh',
+    image: '/landmarks/tile-mega-angkorwat.webp',
+    price: 90,
+    baseRent: 5,
+    rentLevels: [5, 25, 75, 225, 360, 500],
+    houseCost: 50,
+    mortgageValue: 45,
+  },
+  cloneWithId(srcTile(4), 6), // Bea Cukai
+  cloneWithId(srcTile(5), 7), // Bandara Soetta
+  {
+    id: 8,
+    name: 'Balai Lelang Global',
+    shortName: 'Lelang Global',
+    type: 'global_auction',
+    image: '/landmarks/tile-mega-auction.webp',
+  },
+  cloneWithId(srcTile(6), 9), // Thailand
+  cloneWithId(srcTile(7), 10), // Undian
+  cloneWithId(srcTile(8), 11), // Wat Arun
+  {
+    id: 12,
+    name: 'Jembatan Tol Selat',
+    shortName: 'Jembatan Tol',
+    type: 'toll_bridge',
+    image: '/landmarks/tile-mega-tollbridge.webp',
+    price: 500,
+    baseRent: 100,
+    mortgageValue: 250,
+  },
+  cloneWithId(srcTile(9), 13), // Phi Phi
+
+  // SISI 2 (14..27) - Sudut #14 PENJARA
+  cloneWithId(srcTile(10), 14), // Penjara
+  cloneWithId(srcTile(11), 15), // Malaysia
+  cloneWithId(srcTile(12), 16), // Listrik
+  cloneWithId(srcTile(13), 17), // Petronas
+  cloneWithId(srcTile(14), 18), // Batu Caves
+  cloneWithId(srcTile(15), 19), // Bandara Changi
+  {
+    id: 20,
+    name: 'Negara India',
+    shortName: 'India',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'in',
+    isCountryHub: true,
+    image: '/landmarks/tile-mega-india.webp',
+    price: 170,
+    baseRent: 12,
+    rentLevels: [12, 60, 180, 500, 700, 900],
+    houseCost: 100,
+    mortgageValue: 85,
+  },
+  {
+    id: 21,
+    name: 'Taj Mahal',
+    shortName: 'Taj Mahal',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'in',
+    image: '/landmarks/tile-mega-tajmahal.webp',
+    price: 170,
+    baseRent: 12,
+    rentLevels: [12, 60, 180, 500, 700, 900],
+    houseCost: 100,
+    mortgageValue: 85,
+  },
+  {
+    id: 22,
+    name: 'Hawa Mahal (Jaipur)',
+    shortName: 'Jaipur',
+    type: 'property',
+    group: 'violet',
+    countryCode: 'in',
+    image: '/landmarks/tile-mega-jaipur.webp',
+    price: 180,
+    baseRent: 14,
+    rentLevels: [14, 70, 200, 550, 750, 950],
+    houseCost: 100,
+    mortgageValue: 90,
+  },
+  cloneWithId(srcTile(16), 23), // Indonesia
+  cloneWithId(srcTile(17), 24), // Paspor
+  cloneWithId(srcTile(18), 25), // Borobudur
+  {
+    id: 26,
+    name: 'Grand Asia Mall',
+    shortName: 'Asia Mall',
+    type: 'commercial_hub',
+    image: '/landmarks/tile-mega-mall.webp',
+    price: 250,
+    baseRent: 60,
+    rentLevels: [60, 170, 350, 600, 600, 600],
+    houseCost: 150,
+    mortgageValue: 125,
+  },
+  cloneWithId(srcTile(19), 27), // Raja Ampat
+
+  // SISI 3 (28..41) - Sudut #28 TRANSIT BEBAS
+  cloneWithId(srcTile(20), 28), // Transit Bebas
+  cloneWithId(srcTile(21), 29), // Tiongkok
+  cloneWithId(srcTile(22), 30), // Undian
+  cloneWithId(srcTile(23), 31), // Tembok Besar
+  cloneWithId(srcTile(24), 32), // Kota Terlarang
+  {
+    id: 33,
+    name: 'Zona Festival',
+    shortName: 'Festival 1.5×',
+    type: 'festival_zone',
+    image: '/landmarks/tile-mega-festival.webp',
+  },
+  cloneWithId(srcTile(33), 34), // Paspor ekstra
+  cloneWithId(srcTile(25), 35), // Bandara Incheon
+  cloneWithId(srcTile(26), 36), // Korea Selatan
+  {
+    id: 37,
+    name: 'Zona Ekonomi Wilayah',
+    shortName: 'Ekonomi Sisi',
+    type: 'district_economy',
+    image: '/landmarks/tile-mega-economy.webp',
+  },
+  cloneWithId(srcTile(27), 38), // N Seoul
+  cloneWithId(srcTile(28), 39), // Air Bersih
+  cloneWithId(srcTile(36), 40), // Undian ekstra
+  cloneWithId(srcTile(29), 41), // Gyeongbokgung
+
+  // SISI 4 (42..55) - Sudut #42 MASUK PENJARA
+  cloneWithId(srcTile(30), 42), // Masuk Penjara
+  cloneWithId(srcTile(31), 43), // Jepang
+  cloneWithId(srcTile(32), 44), // Gn. Fuji
+  cloneWithId(srcTile(33), 45), // Paspor
+  cloneWithId(srcTile(34), 46), // Shibuya
+  cloneWithId(srcTile(35), 47), // Bandara Haneda
+  {
+    id: 48,
+    name: 'Negara Uni Emirat Arab',
+    shortName: 'UEA',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'ae',
+    isCountryHub: true,
+    image: '/landmarks/tile-mega-uae.webp',
+    price: 340,
+    baseRent: 30,
+    rentLevels: [30, 150, 450, 1000, 1200, 1400],
+    houseCost: 200,
+    mortgageValue: 170,
+  },
+  {
+    id: 49,
+    name: 'Burj Khalifa',
+    shortName: 'Burj Khalifa',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'ae',
+    image: '/landmarks/tile-mega-burjkhalifa.webp',
+    price: 340,
+    baseRent: 30,
+    rentLevels: [30, 150, 450, 1000, 1200, 1400],
+    houseCost: 200,
+    mortgageValue: 170,
+  },
+  {
+    id: 50,
+    name: 'Palm Jumeirah',
+    shortName: 'Palm Jumeirah',
+    type: 'property',
+    group: 'amber',
+    countryCode: 'ae',
+    image: '/landmarks/tile-mega-palmjumeirah.webp',
+    price: 360,
+    baseRent: 32,
+    rentLevels: [32, 165, 480, 1050, 1250, 1450],
+    houseCost: 200,
+    mortgageValue: 180,
+  },
+  cloneWithId(srcTile(36), 51), // Undian
+  cloneWithId(srcTile(37), 52), // Singapura
+  cloneWithId(srcTile(38), 53), // Pajak Wisata
+  {
+    id: 54,
+    name: 'Monumen Keajaiban Dunia',
+    shortName: 'Monumen Dunia',
+    type: 'monument',
+    image: '/landmarks/tile-mega-monument.webp',
+    price: 200,
+    baseRent: 200,
+    mortgageValue: 100,
+  },
+  cloneWithId(srcTile(39), 55), // Marina Bay Sands
+]
+
+export function getBoardPreset(
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): BoardPreset {
+  if (configOrPreset === 'mega_56' || configOrPreset === 'standard_40') {
+    return configOrPreset
+  }
+  return configOrPreset?.boardPreset === 'mega_56' ? 'mega_56' : 'standard_40'
 }
 
-export function getTileById(tileId: number): Tile {
-  const tile = BOARD_TILES[tileId]
+export function getBoardTiles(
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): readonly Tile[] {
+  return getBoardPreset(configOrPreset) === 'mega_56' ? MEGA_BOARD_TILES : BOARD_TILES
+}
+
+export function getBoardSize(
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): number {
+  return getBoardTiles(configOrPreset).length
+}
+
+export function getCornerTileIds(
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): {
+  goTileId: number
+  jailTileId: number
+  freeParkingTileId: number
+  goToJailTileId: number
+} {
+  if (getBoardPreset(configOrPreset) === 'mega_56') {
+    return { goTileId: 0, jailTileId: 14, freeParkingTileId: 28, goToJailTileId: 42 }
+  }
+  return { goTileId: 0, jailTileId: 10, freeParkingTileId: 20, goToJailTileId: 30 }
+}
+
+export function getTileSideIndex(tileId: number, boardSize = BOARD_SIZE): 0 | 1 | 2 | 3 {
+  const sideLen = Math.max(1, Math.floor(boardSize / 4))
+  return Math.min(3, Math.max(0, Math.floor(tileId / sideLen))) as 0 | 1 | 2 | 3
+}
+
+export function resolveCardTargetTileId(
+  standardTileId: number,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): number {
+  if (getBoardPreset(configOrPreset) === 'standard_40') return standardTileId
+  const stdTile = BOARD_TILES[standardTileId]
+  if (!stdTile) return standardTileId
+  const match = MEGA_BOARD_TILES.find((t) => t.name === stdTile.name)
+  return match ? match.id : standardTileId
+}
+
+export function isOwnableTile(tile: Tile): boolean {
+  return (
+    tile.type === 'property' ||
+    tile.type === 'railroad' ||
+    tile.type === 'utility' ||
+    tile.type === 'toll_bridge' ||
+    tile.type === 'commercial_hub' ||
+    tile.type === 'monument'
+  )
+}
+
+export function getTileById(
+  tileId: number,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): Tile {
+  const tiles = getBoardTiles(configOrPreset)
+  const tile = tiles[tileId]
   if (!tile) {
     throw new Error(`Invalid tile id: ${tileId}`)
   }
   return tile
 }
 
-export function getCountryHubForTile(tile: Tile): Tile | null {
+export function getCountryHubForTile(
+  tile: Tile,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): Tile | null {
   if (!tile.group || tile.isCountryHub) return null
-  return BOARD_TILES.find((t) => t.group === tile.group && t.isCountryHub) ?? null
+  return (
+    getBoardTiles(configOrPreset).find((t) => t.group === tile.group && t.isCountryHub) ?? null
+  )
 }
 
 export function isTileLockedByCountryBuyFirst(
   tile: Tile,
   owners: Record<number, string>,
   countryBuyFirst: boolean,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
 ): Tile | null {
   if (!countryBuyFirst) return null
-  const hub = getCountryHubForTile(tile)
+  const hub = getCountryHubForTile(tile, configOrPreset)
   if (!hub || owners[hub.id]) return null
   return hub
 }

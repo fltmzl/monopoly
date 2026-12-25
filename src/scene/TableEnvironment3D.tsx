@@ -2,9 +2,15 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
-import { formatRentMultiplier, getRentPhaseMultiplier } from '../engine'
+import {
+  formatRentMultiplier,
+  getBoardRoundFromPlayers,
+  getBoardSize,
+  getRentPhaseMultiplier,
+  getRentPhaseStartRound,
+} from '../engine'
 import { useGameStore } from '../store/gameStore'
-import { BANK_VAULT_WORLD_POS } from './boardLayout'
+import { getBankVaultWorldPos } from './boardLayout'
 import { getBoardAOShadowTexture, getFeltMatTexture, getWoodTableTexture } from './boardTextures'
 
 const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
@@ -391,6 +397,8 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
   position: [number, number, number]
 }) {
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
+  const players = useGameStore((s) => s.game.players)
+  const rentPhasePace = useGameStore((s) => s.game?.config?.rentPhasePace ?? 'medium')
   const prevPhaseRef = useRef(rentPhase)
   const [burstSeq, setBurstSeq] = useState(0)
   const [burstActive, setBurstActive] = useState(false)
@@ -411,6 +419,9 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
     return () => clearTimeout(timer)
   }, [burstActive, burstSeq])
 
+  const boardRound = getBoardRoundFromPlayers(players)
+  const nextPhaseAtRound = getRentPhaseStartRound(rentPhase + 1, rentPhasePace)
+  const roundsUntilNextPhase = Math.max(1, nextPhaseAtRound - boardRound)
   const multiplier = getRentPhaseMultiplier(rentPhase)
   const multiplierLabel = formatRentMultiplier(multiplier)
   const accentColor = rentPhase >= 3 ? '#f43f5e' : rentPhase >= 2 ? '#f59e0b' : '#38bdf8'
@@ -449,11 +460,11 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
       {burstActive && <PhaseFountainFireworksFX burstId={burstSeq} accentColor={accentColor} />}
 
       {/* Tilted Billboard Plaque facing camera */}
-      <group position={[0, 0.92, 0.02]} rotation={[-0.36, 0, 0]}>
-        <RoundedBox args={[3.35, 1.06, 0.14]} radius={0.06} smoothness={3} castShadow receiveShadow>
+      <group position={[0, 0.98, 0.02]} rotation={[-0.36, 0, 0]}>
+        <RoundedBox args={[3.45, 1.22, 0.14]} radius={0.06} smoothness={3} castShadow receiveShadow>
           <meshStandardMaterial color="#0f172a" roughness={0.55} metalness={0.28} />
         </RoundedBox>
-        <RoundedBox args={[3.18, 0.9, 0.04]} radius={0.04} smoothness={2} position={[0, 0, 0.065]}>
+        <RoundedBox args={[3.28, 1.06, 0.04]} radius={0.04} smoothness={2} position={[0, 0, 0.065]}>
           <meshStandardMaterial
             color="#0b1325"
             emissive={accentColor}
@@ -462,8 +473,8 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
           />
         </RoundedBox>
         {/* Top trim bar */}
-        <mesh position={[0, 0.42, 0.08]}>
-          <boxGeometry args={[2.9, 0.07, 0.03]} />
+        <mesh position={[0, 0.49, 0.08]}>
+          <boxGeometry args={[2.96, 0.07, 0.03]} />
           <meshStandardMaterial
             color={accentColor}
             emissive={accentColor}
@@ -472,9 +483,9 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
         </mesh>
 
         <Text
-          position={[0, 0.18, 0.095]}
+          position={[0, 0.25, 0.095]}
           font={GAME_FONT_URL}
-          fontSize={0.26}
+          fontSize={0.25}
           color="#ffffff"
           anchorX="center"
           anchorY="middle"
@@ -484,9 +495,9 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
           {`FASE ${rentPhase}`}
         </Text>
         <Text
-          position={[0, -0.18, 0.095]}
+          position={[0, -0.04, 0.095]}
           font={GAME_FONT_URL}
-          fontSize={0.23}
+          fontSize={0.22}
           color={textColor}
           anchorX="center"
           anchorY="middle"
@@ -494,6 +505,18 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
           outlineColor="#020617"
         >
           {`SEWA ${multiplierLabel}`}
+        </Text>
+        <Text
+          position={[0, -0.32, 0.095]}
+          font={GAME_FONT_URL}
+          fontSize={0.145}
+          color="#cbd5e1"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.015}
+          outlineColor="#020617"
+        >
+          {`${roundsUntilNextPhase} PUTARAN LAGI -> FASE ${rentPhase + 1}`}
         </Text>
       </group>
     </group>
@@ -504,38 +527,44 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
   const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
+  const boardSize = getBoardSize(boardPreset)
+  const isMega = boardSize >= 56
+  const propOffset = isMega ? 2.05 : 0
+  const feltSize = isMega ? 21.8 : 17.8
+  const aoSize = isMega ? 19.2 : 14.8
 
   return (
     <group>
       {/* Expansive warm wooden board-game tabletop */}
       <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[52, 52]} />
+        <planeGeometry args={[56, 56]} />
         <meshStandardMaterial map={woodTex} roughness={0.68} metalness={0.04} />
       </mesh>
 
       {/* Premium teal felt gaming mat underneath the board */}
       <mesh position={[0, -0.19, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[17.8, 17.8]} />
+        <planeGeometry args={[feltSize, feltSize]} />
         <meshStandardMaterial map={feltTex} roughness={0.88} />
       </mesh>
 
       {/* Soft Ambient Occlusion contact shadow directly under the wooden board frame */}
       <mesh position={[0, -0.155, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[14.8, 14.8]} />
+        <planeGeometry args={[aoSize, aoSize]} />
         <meshBasicMaterial map={aoTex} transparent depthWrite={false} />
       </mesh>
 
       {/* Decorative Tabletop Props outside board perimeter */}
-      <BanknoteStack position={[-7.8, -0.18, 4.4]} rotationY={0.32} color="#86efac" bandColor="#facc15" />
-      <BanknoteStack position={[-7.6, -0.18, 2.9]} rotationY={-0.18} color="#93c5fd" bandColor="#ef4444" />
-      <DeedCardFan position={[7.9, -0.18, 3.8]} rotationY={-0.45} />
+      <BanknoteStack position={[-7.8 - propOffset, -0.18, 4.4]} rotationY={0.32} color="#86efac" bandColor="#facc15" />
+      <BanknoteStack position={[-7.6 - propOffset, -0.18, 2.9]} rotationY={-0.18} color="#93c5fd" bandColor="#ef4444" />
+      <DeedCardFan position={[7.9 + propOffset, -0.18, 3.8]} rotationY={-0.45} />
 
-      <CoffeeMug position={[7.8, -0.19, -5.2]} />
-      <MiniGlobe position={[-7.9, -0.19, -5.0]} />
+      <CoffeeMug position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
+      <MiniGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
 
-      <BanknoteStack position={[5.2, -0.18, 7.6]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
-      <MiniBankVault3D position={BANK_VAULT_WORLD_POS} />
-      <RentPhaseBoard3D position={[0, -0.18, -7.45]} />
+      <BanknoteStack position={[5.2, -0.18, 7.6 + propOffset]} rotationY={1.35} color="#fde68a" bandColor="#0ea5e9" />
+      <MiniBankVault3D position={getBankVaultWorldPos(boardSize)} />
+      <RentPhaseBoard3D position={[0, -0.18, -7.45 - propOffset]} />
     </group>
   )
 })

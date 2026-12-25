@@ -4,17 +4,18 @@ import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
-import { BOARD_SIZE } from '../engine'
-import { TILE_TRANSFORMS, getTokenWorldTarget } from './boardLayout'
+import { getBoardSize } from '../engine'
+import { getTileTransforms, getTokenWorldTarget } from './boardLayout'
 
 const ISO_POSITION = new THREE.Vector3(10.5, 13.0, 11.5)
 const ORIGIN_TARGET = new THREE.Vector3(0, 0, 0)
 const DICE_TARGET = new THREE.Vector3(0, 0.35, 1.35)
 const DICE_CAM_POS = new THREE.Vector3(6.0, 8.8, 7.8)
 
-function getForwardStepDir(tileId: number): [number, number] {
-  const cur = TILE_TRANSFORMS[tileId] ?? TILE_TRANSFORMS[0]
-  const next = TILE_TRANSFORMS[(tileId + 1) % BOARD_SIZE] ?? TILE_TRANSFORMS[1]
+function getForwardStepDir(tileId: number, boardSize: number): [number, number] {
+  const transforms = getTileTransforms(boardSize)
+  const cur = transforms[tileId] ?? transforms[0]
+  const next = transforms[(tileId + 1) % boardSize] ?? transforms[1]
   const dx = next.x - cur.x
   const dz = next.z - cur.z
   const len = Math.hypot(dx, dz) || 1
@@ -26,6 +27,9 @@ export function CameraRig() {
   const { camera, size } = useThree()
   const cameraMode = useGameStore((s) => s.cameraMode)
   const cameraResetNonce = useGameStore((s) => s.cameraResetNonce)
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
+  const boardSize = getBoardSize(boardPreset)
+  const boardScale = boardSize >= 56 ? 1.26 : 1
   const rentImpactId = useGameStore((s) => (s.rentImpact?.isHeavy ? s.rentImpact.id : 0))
 
   const aspect = size.width / Math.max(1, size.height)
@@ -33,6 +37,7 @@ export function CameraRig() {
   const portraitDistScale = isPortrait
     ? Math.min(1.55, Math.max(1.12, 0.95 / Math.max(0.55, aspect)))
     : 1
+  const isoDistScale = portraitDistScale * boardScale
 
   const desiredCamRef = useRef(new THREE.Vector3().copy(ISO_POSITION))
   const desiredTargetRef = useRef(new THREE.Vector3().copy(ORIGIN_TARGET))
@@ -54,12 +59,12 @@ export function CameraRig() {
     }
     if (!portraitInitAppliedRef.current && cameraMode === 'free') {
       portraitInitAppliedRef.current = true
-      if (isPortrait) {
-        camera.position.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+      if (isPortrait || boardScale > 1) {
+        camera.position.copy(ISO_POSITION).multiplyScalar(isoDistScale)
         controlsRef.current?.update()
       }
     }
-  }, [camera, aspect, isPortrait, portraitDistScale, cameraMode])
+  }, [camera, aspect, isPortrait, isoDistScale, boardScale, cameraMode])
 
   useEffect(() => {
     if (rentImpactId > 0) {
@@ -101,7 +106,7 @@ export function CameraRig() {
 
     if (cameraMode === 'iso') {
       const k = Math.min(1, delta * 5.5)
-      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(isoDistScale)
       camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(ORIGIN_TARGET, k)
       controls.update()
@@ -112,6 +117,7 @@ export function CameraRig() {
     if (cameraMode === 'action') {
       const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
       const { players, currentPlayerIndex } = game
+      const activeBoardSize = getBoardSize(game.config)
       if (isRollingDice) {
         desiredTargetRef.current.copy(DICE_TARGET)
         desiredCamRef.current.copy(DICE_CAM_POS).multiplyScalar(portraitDistScale)
@@ -119,7 +125,7 @@ export function CameraRig() {
         const currentPlayer = players[currentPlayerIndex]
         if (currentPlayer) {
           const tileId = visualPositions[currentPlayer.id] ?? currentPlayer.position
-          const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex)
+          const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex, activeBoardSize)
           const pull = isAnimating ? 0.5 : 0.25
           desiredTargetRef.current.set(wx * pull, 0.25, wz * pull)
           desiredCamRef.current.set(
@@ -129,7 +135,7 @@ export function CameraRig() {
           )
         } else {
           desiredTargetRef.current.copy(ORIGIN_TARGET)
-          desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+          desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(isoDistScale)
         }
       }
 
@@ -144,11 +150,12 @@ export function CameraRig() {
     if (cameraMode === 'tpp') {
       const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
       const { players, currentPlayerIndex } = game
+      const activeBoardSize = getBoardSize(game.config)
       const activePlayer = players[currentPlayerIndex]
       if (activePlayer) {
         const tileId = visualPositions[activePlayer.id] ?? activePlayer.position
-        const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex)
-        const [rawFx, rawFz] = getForwardStepDir(tileId)
+        const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex, activeBoardSize)
+        const [rawFx, rawFz] = getForwardStepDir(tileId, activeBoardSize)
         const kDir = Math.min(1, delta * 7.5)
         smoothForwardRef.current.lerp(new THREE.Vector2(rawFx, rawFz), kDir).normalize()
         const fx = smoothForwardRef.current.x
@@ -187,7 +194,7 @@ export function CameraRig() {
     // Free Orbit mode
     if (freeResettingRef.current) {
       const k = Math.min(1, delta * 5.5)
-      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(portraitDistScale)
+      desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(isoDistScale)
       camera.position.lerp(desiredCamRef.current, k)
       controls.target.lerp(ORIGIN_TARGET, k)
       controls.update()
@@ -205,7 +212,7 @@ export function CameraRig() {
       enableDamping
       dampingFactor={0.07}
       minDistance={cameraMode === 'tpp' ? 2.2 : 7.5}
-      maxDistance={isPortrait ? 38 : 28}
+      maxDistance={(isPortrait ? 38 : 28) * boardScale}
       maxPolarAngle={cameraMode === 'tpp' ? Math.PI / 2.1 : Math.PI / 2.25}
       minPolarAngle={0.25}
       enableRotate={cameraMode === 'free'}

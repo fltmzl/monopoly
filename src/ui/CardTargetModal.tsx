@@ -17,14 +17,15 @@ import {
   Zap,
 } from 'lucide-react'
 import {
-  BOARD_SIZE,
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
   MAX_COMPLEX_INVESTOR_SHARE,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
+  getBoardSize,
+  getBoardTiles,
   getComplexInvestment,
+  getCornerTileIds,
   getPickpocketAmount,
   getPickpocketCandidates,
   getTileById,
@@ -40,6 +41,9 @@ import { GameButton, GameModal, GamePanel, ModalSearchInput } from './components
 function getTileColor(tile: Tile): string {
   if (tile.group) return COLOR_GROUP_HEX[tile.group]
   if (tile.type === 'railroad') return '#d694ff'
+  if (tile.type === 'toll_bridge') return '#0f766e'
+  if (tile.type === 'commercial_hub') return '#be185d'
+  if (tile.type === 'monument') return '#b45309'
   return '#06b6d4'
 }
 
@@ -76,6 +80,10 @@ export function CardTargetModal() {
       isPlayerControlledLocally(playMode, localPlayerId, rentPlayer),
   )
 
+  const boardTiles = getBoardTiles(game.config)
+  const boardSize = getBoardSize(game.config)
+  const { jailTileId, goToJailTileId } = getCornerTileIds(game.config)
+
   const pendingCard = game.pendingCardAction
   const cardPlayer = pendingCard
     ? game.players.find((p) => p.id === pendingCard.playerId) ?? null
@@ -90,17 +98,17 @@ export function CardTargetModal() {
 
   const myNonHotelTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter(
+    return boardTiles.filter(
       (t) =>
         game.owners[t.id] === cardPlayer.id &&
         (game.houses[t.id] ?? 0) < 5 &&
         !isTileProtectedByInvestor(game, t.id),
     )
-  }, [cardPlayer, game])
+  }, [boardTiles, cardPlayer, game])
 
   const oppNonHotelTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter((t) => {
+    return boardTiles.filter((t) => {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
       return (
@@ -114,15 +122,15 @@ export function CardTargetModal() {
         !isTileProtectedByInvestor(game, t.id)
       )
     })
-  }, [cardPlayer, game])
+  }, [boardTiles, cardPlayer, game])
 
   const myUpgradeableTiles = useMemo(() => {
     if (!cardPlayer) return []
     const requireEven = Boolean(pendingCard?.requireFullGroupEven)
-    return BOARD_TILES.filter((t) =>
+    return boardTiles.filter((t) =>
       canFreeUpgradeTile(game, cardPlayer.id, t.id, requireEven),
     )
-  }, [cardPlayer, game, pendingCard?.requireFullGroupEven])
+  }, [boardTiles, cardPlayer, game, pendingCard?.requireFullGroupEven])
 
   const swappableOpponents = useMemo(() => {
     if (!cardPlayer) return []
@@ -142,7 +150,7 @@ export function CardTargetModal() {
 
   const oppMortgageableTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter((t) => {
+    return boardTiles.filter((t) => {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
       if (
@@ -155,15 +163,15 @@ export function CardTargetModal() {
         return false
       }
       if (t.group) {
-        return !BOARD_TILES.some((gt) => gt.group === t.group && (game.houses[gt.id] ?? 0) > 0)
+        return !boardTiles.some((gt) => gt.group === t.group && (game.houses[gt.id] ?? 0) > 0)
       }
       return (game.houses[t.id] ?? 0) === 0
     })
-  }, [cardPlayer, game])
+  }, [boardTiles, cardPlayer, game])
 
   const oppDemolishableTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter((t) => {
+    return boardTiles.filter((t) => {
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
       return Boolean(
@@ -174,12 +182,12 @@ export function CardTargetModal() {
           (game.houses[t.id] ?? 0) > 0,
       )
     })
-  }, [cardPlayer, game])
+  }, [boardTiles, cardPlayer, game])
 
   const oppEmbargoGroups = useMemo(() => {
     if (!cardPlayer) return []
     const groups = new Map<ColorGroup, { group: ColorGroup; ownerNames: string[]; totalHouses: number }>()
-    for (const t of BOARD_TILES) {
+    for (const t of boardTiles) {
       if (!t.group) continue
       const ownerId = game.owners[t.id]
       const owner = game.players.find((p) => p.id === ownerId)
@@ -197,12 +205,12 @@ export function CardTargetModal() {
       groups.set(t.group, prev)
     }
     return Array.from(groups.values()).sort((a, b) => b.totalHouses - a.totalHouses)
-  }, [cardPlayer, game.owners, game.players, game.houses])
+  }, [boardTiles, cardPlayer, game.owners, game.players, game.houses])
 
   const charterFlightTiles = useMemo(() => {
     if (!cardPlayer) return []
-    return BOARD_TILES.filter((t) => t.id !== 30 && t.id !== cardPlayer.position)
-  }, [cardPlayer])
+    return boardTiles.filter((t) => t.id !== goToJailTileId && t.id !== cardPlayer.position)
+  }, [boardTiles, cardPlayer, goToJailTileId])
 
   const placeTrapTiles = useMemo(() => {
     if (!cardPlayer) return []
@@ -211,8 +219,10 @@ export function CardTargetModal() {
         .filter((tr) => tr.ownerId === cardPlayer.id)
         .map((tr) => tr.tileId),
     )
-    return BOARD_TILES.filter((t) => t.id !== 10 && t.id !== 30 && !ownTrapIds.has(t.id))
-  }, [cardPlayer, game.hiddenTraps])
+    return boardTiles.filter(
+      (t) => t.id !== jailTileId && t.id !== goToJailTileId && !ownTrapIds.has(t.id),
+    )
+  }, [boardTiles, cardPlayer, game.hiddenTraps, goToJailTileId, jailTileId])
 
   useEffect(() => {
     if (!showCardTarget || !pendingCard) {
@@ -274,7 +284,7 @@ export function CardTargetModal() {
   }, [game.phase, pendingRent?.tileId, pendingCard?.kind, pendingCard?.cardTitle])
 
   if (showRentDecision && pendingRent && rentPlayer) {
-    const tile = getTileById(pendingRent.tileId)
+    const tile = getTileById(pendingRent.tileId, game.config)
     const canAfford = rentPlayer.cash >= pendingRent.amount
 
     if (minimized) {
@@ -815,7 +825,7 @@ export function CardTargetModal() {
         {pendingCard.kind === 'swap_position' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {swappableOpponents.map((opp) => {
-              const oppTile = getTileById(opp.position)
+              const oppTile = getTileById(opp.position, game.config)
               const selected = selectedTargetPlayerId === opp.id
               return (
                 <button
@@ -938,7 +948,7 @@ export function CardTargetModal() {
               const q = searchQuery.trim().toLowerCase()
               const filtered = oppEmbargoGroups.filter((item) => {
                 if (!q) return true
-                const groupTilesText = BOARD_TILES.filter((t) => t.group === item.group)
+                const groupTilesText = boardTiles.filter((t) => t.group === item.group)
                   .map((t) => `${t.name} ${t.shortName}`)
                   .join(' ')
                 const haystack =
@@ -988,7 +998,7 @@ export function CardTargetModal() {
         {pendingCard.kind === 'deport_opponent' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
             {swappableOpponents.map((opp) => {
-              const oppTile = getTileById(opp.position)
+              const oppTile = getTileById(opp.position, game.config)
               const selected = selectedTargetPlayerId === opp.id
               return (
                 <button
@@ -1177,11 +1187,11 @@ export function CardTargetModal() {
                 const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
                 const selected = selectedTargetTileId === tile.id
                 const isNetSkill = pendingCard.sourceSkillId === 'deploy_trap'
-                const prevId = (tile.id - 1 + BOARD_SIZE) % BOARD_SIZE
-                const nextId = (tile.id + 1) % BOARD_SIZE
+                const prevId = (tile.id - 1 + boardSize) % boardSize
+                const nextId = (tile.id + 1) % boardSize
                 const nearbyOpp = game.players.find((p) => {
                   if (p.bankrupt || p.id === cardPlayer.id || p.inJail) return false
-                  const ahead = (tile.id - p.position + 40) % 40
+                  const ahead = (tile.id - p.position + boardSize) % boardSize
                   return ahead >= 1 && ahead <= 9
                 })
                 return (
@@ -1270,7 +1280,7 @@ export function CardTargetModal() {
                   </div>
                   <div className="space-y-1 border-t border-white/10 pt-2">
                     {opt.stepsList.map((steps) => {
-                      const dest = getTileById((cardPlayer.position + steps) % BOARD_SIZE)
+                      const dest = getTileById((cardPlayer.position + steps) % boardSize, game.config)
                       const ownerId = game.owners[dest.id]
                       const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
                       return (
@@ -1284,7 +1294,7 @@ export function CardTargetModal() {
                           </span>
                           <span
                             className={`shrink-0 text-[10px] font-bold ${
-                              dest.id === 30
+                              dest.id === goToJailTileId
                                 ? 'text-rose-400'
                                 : owner && owner.id !== cardPlayer.id
                                   ? 'text-amber-300'
@@ -1293,7 +1303,7 @@ export function CardTargetModal() {
                                     : 'text-slate-400'
                             }`}
                           >
-                            {dest.id === 30
+                            {dest.id === goToJailTileId
                               ? 'Penjara'
                               : owner
                                 ? owner.id === cardPlayer.id

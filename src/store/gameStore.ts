@@ -51,18 +51,18 @@ import {
   type DiceSimulationResult,
 } from '../scene/dicePhysics'
 import {
-  BOARD_SIZE,
-  BOARD_TILES,
   COLOR_GROUP_LABELS,
   DEFAULT_GAME_CONFIG,
   DEFAULT_TEAM_COLORS,
-  JAIL_TILE_ID,
   PLAYER_COLORS,
   createInitialGameState,
   decideBotAction,
   formatRentMultiplier,
   gameReducer,
   getBoardRoundFromPlayers,
+  getBoardSize,
+  getBoardTiles,
+  getCornerTileIds,
   getRentPhaseFromRound,
   getRentPhaseMultiplier,
   getTileById,
@@ -231,7 +231,7 @@ function pickBannerFromEvents(
   const angelUsed = events.find((e) => e.type === 'ANGEL_CARD_USED')
   if (angelUsed) {
     const p = state.players.find((pl) => pl.id === angelUsed.playerId)
-    const tile = getTileById(angelUsed.tileId)
+    const tile = getTileById(angelUsed.tileId, state.config)
     return {
       title: 'KARTU ANGEL AKTIF!',
       subtitle: `${p?.name ?? 'Pemain'} bebas sewa $${angelUsed.savedAmount} di ${tile.shortName}!`,
@@ -265,7 +265,7 @@ function pickBannerFromEvents(
   if (trapTriggered) {
     const victim = state.players.find((pl) => pl.id === trapTriggered.victimId)
     const owner = state.players.find((pl) => pl.id === trapTriggered.ownerId)
-    const tile = getTileById(trapTriggered.tileId)
+    const tile = getTileById(trapTriggered.tileId, state.config)
     if (trapTriggered.kind === 'cash_bomb') {
       return {
         title: '💣 BOM TUNAI MELEDAK!',
@@ -276,7 +276,7 @@ function pickBannerFromEvents(
     if (trapTriggered.kind === 'teleport_owner') {
       const destTile =
         trapTriggered.bouncedToTileId !== undefined
-          ? getTileById(trapTriggered.bouncedToTileId)
+          ? getTileById(trapTriggered.bouncedToTileId, state.config)
           : null
       return {
         title: '🌀 PORTAL RANJAU AKTIF!',
@@ -339,7 +339,7 @@ function pickBannerFromEvents(
   if (takeover) {
     const toP = state.players.find((pl) => pl.id === takeover.toPlayerId)
     const fromP = state.players.find((pl) => pl.id === takeover.fromPlayerId)
-    const tile = getTileById(takeover.tileId)
+    const tile = getTileById(takeover.tileId, state.config)
     return {
       title: 'AMBIL ALIH PAKSA!',
       subtitle: `${toP?.name} merebut ${tile.shortName} dari ${fromP?.name}!`,
@@ -383,7 +383,7 @@ function pickBannerFromEvents(
   if (forcedMort) {
     const attacker = state.players.find((pl) => pl.id === forcedMort.playerId)
     const owner = state.players.find((pl) => pl.id === forcedMort.ownerId)
-    const tile = getTileById(forcedMort.tileId)
+    const tile = getTileById(forcedMort.tileId, state.config)
     return {
       title: 'SABOTASE GADAI!',
       subtitle: `${attacker?.name} memaksa ${tile.shortName} milik ${owner?.name} tergadai ($0 sewa)!`,
@@ -406,7 +406,7 @@ function pickBannerFromEvents(
   if (demolished) {
     const atk = state.players.find((pl) => pl.id === demolished.playerId)
     const owner = state.players.find((pl) => pl.id === demolished.ownerId)
-    const tile = getTileById(demolished.tileId)
+    const tile = getTileById(demolished.tileId, state.config)
     return {
       title: 'BONGKAR BANGUNAN!',
       subtitle: `${atk?.name} membongkar 1 bangunan di ${tile.shortName} milik ${owner?.name}!`,
@@ -437,7 +437,7 @@ function pickBannerFromEvents(
   const summon = events.find((e) => e.type === 'SUMMON_ALL_TRIGGERED')
   if (summon) {
     const p = state.players.find((pl) => pl.id === summon.playerId)
-    const tile = getTileById(summon.tileId)
+    const tile = getTileById(summon.tileId, state.config)
     return {
       title: 'KTT WISATA (TARIK SEMUA)!',
       subtitle: `Semua lawan ditarik ke ${tile.shortName} (+$${summon.totalFee} untuk ${p?.name})!`,
@@ -569,7 +569,7 @@ function pickBannerFromEvents(
         : ''
     const fromP = state.players.find((p) => p.id === rent.fromPlayerId)
     const toP = state.players.find((p) => p.id === rent.toPlayerId)
-    const tile = getTileById(rent.tileId)
+    const tile = getTileById(rent.tileId, state.config)
     const houseLevel = state.houses[rent.tileId] ?? 0
     const isLandlord =
       playMode === 'online'
@@ -615,7 +615,7 @@ function pickBannerFromEvents(
 
   const tax = events.find((e) => e.type === 'TAX_PAID')
   if (tax) {
-    const tile = getTileById(tax.tileId)
+    const tile = getTileById(tax.tileId, state.config)
     return {
       title: `PAJAK -$${tax.amount}`,
       subtitle: tile.name,
@@ -661,7 +661,7 @@ function pickBannerFromEvents(
   const bought = events.find((e) => e.type === 'PROPERTY_BOUGHT')
   if (bought) {
     const buyer = state.players.find((p) => p.id === bought.playerId)
-    const tile = getTileById(bought.tileId)
+    const tile = getTileById(bought.tileId, state.config)
     return {
       title: `TERJUAL! ${tile.shortName}`,
       subtitle: `${buyer?.name} membeli seharga $${bought.price}`,
@@ -682,7 +682,7 @@ function pickBannerFromEvents(
   const houseBuilt = events.find((e) => e.type === 'HOUSE_BUILT')
   if (houseBuilt) {
     const builder = state.players.find((p) => p.id === houseBuilt.playerId)
-    const tile = getTileById(houseBuilt.tileId)
+    const tile = getTileById(houseBuilt.tileId, state.config)
     return {
       title: houseBuilt.level >= 5 ? `HOTEL DIBANGUN!` : `BANGUN ${houseBuilt.level} RUMAH!`,
       subtitle: `${builder?.name} upgrade ${tile.shortName} ($${houseBuilt.cost})`,
@@ -778,10 +778,54 @@ function pickBannerFromEvents(
 
   const auctionEnded = events.find((e) => e.type === 'AUCTION_ENDED')
   if (auctionEnded && !auctionEnded.winnerId) {
-    const tile = getTileById(auctionEnded.tileId)
+    const tile = getTileById(auctionEnded.tileId, state.config)
     return {
       title: 'LELANG SELESAI',
       subtitle: `Tidak ada penawar untuk ${tile.shortName}.`,
+      tone: 'blue',
+    }
+  }
+
+  const monumentBuyout = events.find((e) => e.type === 'MONUMENT_BOUGHT_OUT')
+  if (monumentBuyout) {
+    const buyer = state.players.find((p) => p.id === monumentBuyout.buyerId)
+    const tile = getTileById(monumentBuyout.tileId, state.config)
+    return {
+      title: `👑 BUYOUT MONUMEN!`,
+      subtitle: `${buyer?.name ?? 'Pemain'} membeli alih ${tile.shortName} ($${monumentBuyout.price})!`,
+      tone: 'gold',
+    }
+  }
+
+  const festivalSet = events.find((e) => e.type === 'FESTIVAL_SET')
+  if (festivalSet) {
+    const p = state.players.find((pl) => pl.id === festivalSet.playerId)
+    const tile = getTileById(festivalSet.tileId, state.config)
+    return {
+      title: `🎪 KOTA FESTIVAL 1.5×!`,
+      subtitle: `${p?.name ?? 'Pemain'} menetapkan ${tile.shortName} (Sewa 1.5×)!`,
+      tone: 'gold',
+    }
+  }
+
+  const distEcon = events.find((e) => e.type === 'DISTRICT_ECONOMY_SET')
+  if (distEcon) {
+    const p = state.players.find((pl) => pl.id === distEcon.playerId)
+    return {
+      title: distEcon.mode === 'boom' ? '📈 BOOM WILAYAH (+50%)' : '📉 RESESI WILAYAH (-50%)',
+      subtitle: `${p?.name ?? 'Pemain'} mengubah ekonomi Sisi ${distEcon.sideIndex + 1}!`,
+      tone: distEcon.mode === 'boom' ? 'green' : 'red',
+    }
+  }
+
+  const tollPaid = events.find((e) => e.type === 'TOLL_PAID')
+  if (tollPaid) {
+    const payer = state.players.find((p) => p.id === tollPaid.fromPlayerId)
+    const owner = state.players.find((p) => p.id === tollPaid.toPlayerId)
+    const tile = getTileById(tollPaid.tileId, state.config)
+    return {
+      title: `🌉 TOL $${tollPaid.amount}`,
+      subtitle: `${payer?.name ?? 'Pemain'} melintasi ${tile.shortName} → ${owner?.name ?? 'Pemilik'}`,
       tone: 'blue',
     }
   }
@@ -829,7 +873,7 @@ function pickBannerFromEvents(
 
   const notice = events.find((e) => e.type === 'INFO_NOTICE')
   if (notice) {
-    const tile = getTileById(notice.tileId)
+    const tile = getTileById(notice.tileId, state.config)
     return {
       title: tile.name,
       subtitle: notice.message,
@@ -1052,6 +1096,7 @@ interface GameStoreState {
   setOnlineGameConfig: (patch: Partial<GameConfig>) => void
   startOnlineGame: () => void
   sendChatMessage: (text: string, emote?: string) => void
+  reportOnlineActivity: () => void
   dismissChatToast: (id: number) => void
   clearOnlineError: () => void
   refreshSavedSessions: () => Promise<void>
@@ -1114,6 +1159,7 @@ let stateSyncRevision = 0
 let handoffRequestNonce = 0
 let localDispatchInFlight = false
 let pendingTeamModeServerCheck = false
+let lastActivitySentAt = 0
 let onlinePendingTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearOnlinePendingTimer() {
@@ -1226,6 +1272,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       })
     }
 
+    const boardSize = getBoardSize(nextGame.config)
+    const { jailTileId } = getCornerTileIds(nextGame.config)
+
     if (moveEvents.length > 0 || jailedEvent) {
       for (const moveEvent of moveEvents) {
         const count = Math.abs(moveEvent.steps)
@@ -1246,7 +1295,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         for (let step = 1; step <= count; step += 1) {
           if (abortIfStale()) return
           const intermediatePos =
-            (((moveEvent.from + step * dir) % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+            (((moveEvent.from + step * dir) % boardSize) + boardSize) % boardSize
           soundFX.playHop(step - 1)
           set((prev) => ({
             visualPositions: {
@@ -1269,7 +1318,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         set((prev) => ({
           visualPositions: {
             ...prev.visualPositions,
-            [jailedEvent.playerId]: JAIL_TILE_ID,
+            [jailedEvent.playerId]: jailTileId,
           },
         }))
         await sleep(Math.round(260 / get().animationSpeed))
@@ -1917,6 +1966,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
       })
     })
+
+    room.onMessage<{ turnRemainingMs?: number | null; afkTurnPlayerId?: string | null }>(
+      'afk_timer_sync',
+      (payload) => {
+        if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+        set({
+          afkDeadlineAt:
+            typeof payload?.turnRemainingMs === 'number'
+              ? Date.now() + payload.turnRemainingMs
+              : null,
+          afkTurnPlayerId: payload?.afkTurnPlayerId ?? null,
+        })
+      },
+    )
 
     room.onMessage<VictoryGachaState>('victory_gacha_update', (payload) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
@@ -2625,6 +2688,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeRoomInstance?.send('chat', { text, emote })
     },
 
+    reportOnlineActivity: () => {
+      const state = get()
+      if (
+        state.playMode !== 'online' ||
+        state.screen !== 'playing' ||
+        state.onlinePausedByHost ||
+        !activeRoomInstance
+      ) {
+        return
+      }
+      const now = Date.now()
+      if (now - lastActivitySentAt < 2000) return
+      lastActivitySentAt = now
+      activeRoomInstance.send('player_activity')
+    },
+
     dismissChatToast: (id) =>
       set((curr) => ({
         liveChatToasts: curr.liveChatToasts.filter((t) => t.id !== id),
@@ -2875,7 +2954,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   devTeleportToTile: (playerId, tileId, inJail) =>
     set((s) => {
-      const clamped = ((tileId % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE
+      const boardSize = getBoardSize(s.game.config)
+      const clamped = ((tileId % boardSize) + boardSize) % boardSize
       const nextPlayers = s.game.players.map((p) =>
         p.id === playerId
           ? {
@@ -2904,8 +2984,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const currentPlayer = state.game.players[state.game.currentPlayerIndex]
     if (!currentPlayer || currentPlayer.bankrupt) return
 
+    const boardSize = getBoardSize(state.game.config)
     // If player is in jail or target is <2 or >12 steps away, stage 4 steps before target (non-double 1+3)
-    const steps = (tileId - currentPlayer.position + BOARD_SIZE) % BOARD_SIZE
+    const steps = (tileId - currentPlayer.position + boardSize) % boardSize
     let forcedDice: [number, number]
 
     if (!currentPlayer.inJail && steps >= 2 && steps <= 12) {
@@ -2914,7 +2995,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       // Avoid accidental doubles if not needed by shifting 1 when possible
       forcedDice = d1 === d2 && d1 < 6 && d2 > 1 ? [d1 + 1, d2 - 1] : [d1, d2]
     } else {
-      const stagedPos = (tileId - 4 + BOARD_SIZE) % BOARD_SIZE
+      const stagedPos = (tileId - 4 + boardSize) % boardSize
       get().devTeleportToTile(currentPlayer.id, stagedPos, false)
       forcedDice = [1, 3]
     }
@@ -2929,7 +3010,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   devGrantColorGroup: (playerId, group) =>
     set((s) => {
       const nextOwners = { ...s.game.owners }
-      for (const tile of BOARD_TILES) {
+      for (const tile of getBoardTiles(s.game.config)) {
         if (tile.group === group) {
           nextOwners[tile.id] = playerId
         }
@@ -2944,9 +3025,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   devSetPropertyLevel: (tileId, level, ownerId) =>
     set((s) => {
-      const tile = getTileById(tileId)
-      if (tile.type !== 'property') return s
-      const clamped = Math.max(0, Math.min(5, Math.round(level)))
+      const tile = getTileById(tileId, s.game.config)
+      if (tile.type !== 'property' && tile.type !== 'commercial_hub') return s
+      const maxLvl = tile.type === 'commercial_hub' ? 3 : 5
+      const clamped = Math.max(0, Math.min(maxLvl, Math.round(level)))
       const fallbackOwner = ownerId ?? s.game.players[s.game.currentPlayerIndex]?.id
       const nextOwners = { ...s.game.owners }
       const nextHouses = { ...s.game.houses }
@@ -2979,7 +3061,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const nextOwners = { ...s.game.owners }
       const nextHouses = { ...s.game.houses }
 
-      for (const tile of BOARD_TILES) {
+      for (const tile of getBoardTiles(s.game.config)) {
         if (tile.group === group) {
           if (clamped > 0 && fallbackOwner) {
             nextOwners[tile.id] = fallbackOwner
@@ -3011,16 +3093,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const nextMortgaged = { ...s.game.mortgaged }
       const groupOrder: ColorGroup[] = [
         'brown',
+        'teal',
         'lightBlue',
         'pink',
+        'violet',
         'orange',
         'red',
         'yellow',
         'green',
+        'amber',
         'darkBlue',
       ]
 
-      for (const tile of BOARD_TILES) {
+      for (const tile of getBoardTiles(s.game.config)) {
         if (tile.type !== 'property') continue
         if (clamped === 0) {
           delete nextHouses[tile.id]

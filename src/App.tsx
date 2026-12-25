@@ -31,6 +31,7 @@ import { PropertyWalletModal } from './ui/PropertyWalletModal'
 import { RandomSkillRevealModal } from './ui/RandomSkillRevealModal'
 import { SettingsModal } from './ui/SettingsModal'
 import { SkillDraftModal } from './ui/SkillDraftModal'
+import { SpecialTileActionModal } from './ui/SpecialTileActionModal'
 import { TradeModal } from './ui/TradeModal'
 import { GameButton } from './ui/components'
 
@@ -275,6 +276,7 @@ export function App() {
           <BuyPropertyModal />
           <AuctionModal />
           <FreeParkingModal />
+          <SpecialTileActionModal />
           <TradeModal />
           <DebtModal />
           <AmnestyModal />

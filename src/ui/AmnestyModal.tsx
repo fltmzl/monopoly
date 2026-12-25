@@ -10,9 +10,9 @@ import {
   X,
 } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   COLOR_GROUP_LABELS,
+  getBoardTiles,
   getTileById,
   matchesTileSearchQuery,
   ownsFullColorGroup,
@@ -26,6 +26,9 @@ import { GameBadge, GameButton, GameModal, GamePanel, ModalSearchInput } from '.
 function getTileDotColor(tile: Tile): string {
   if (tile.group) return COLOR_GROUP_HEX[tile.group]
   if (tile.type === 'railroad') return '#d694ff'
+  if (tile.type === 'toll_bridge') return '#0f766e'
+  if (tile.type === 'commercial_hub') return '#be185d'
+  if (tile.type === 'monument') return '#b45309'
   return '#06b6d4'
 }
 
@@ -70,6 +73,7 @@ function AmnestyOfferBuilder({
     [debtorTiles, searchQuery],
   )
   const groupedComplexes = useMemo(() => {
+    const boardTiles = getBoardTiles(game.config)
     const groups = new Map<ColorGroup, Tile[]>()
     for (const tile of debtorTiles) {
       if (!tile.group) continue
@@ -82,14 +86,14 @@ function AmnestyOfferBuilder({
       label: COLOR_GROUP_LABELS[group],
       hex: COLOR_GROUP_HEX[group],
       tiles,
-      isFullComplex: ownsFullColorGroup(game.owners, debtorId, group),
+      isFullComplex: ownsFullColorGroup(game.owners, debtorId, group, boardTiles),
     }))
-  }, [debtorTiles, game.owners, debtorId])
+  }, [debtorTiles, game.owners, game.config, debtorId])
 
   const estimatedTotal = useMemo(() => {
     let sum = offerCash
     for (const tid of selectedTileIds) {
-      sum += estimateTileDisplayValue(game, getTileById(tid))
+      sum += estimateTileDisplayValue(game, getTileById(tid, game.config))
     }
     return sum
   }, [offerCash, selectedTileIds, game])
@@ -334,12 +338,13 @@ export function AmnestyModal() {
   const activeDebtAmount = pendingAmnesty?.debtAmount ?? debt?.amount ?? 0
   const activeReasonLabel = pendingAmnesty?.reasonLabel ?? debt?.reasonLabel ?? ''
 
+  const boardTiles = getBoardTiles(game.config)
   const debtorTiles = useMemo(
     () =>
       activeDebtor
-        ? BOARD_TILES.filter((t) => game.owners[t.id] === activeDebtor.id)
+        ? boardTiles.filter((t) => game.owners[t.id] === activeDebtor.id)
         : [],
-    [activeDebtor, game.owners],
+    [activeDebtor, boardTiles, game.owners],
   )
 
   useEffect(() => {
@@ -412,7 +417,7 @@ export function AmnestyModal() {
     const incomingAssetVal =
       pendingAmnesty.offerCash +
       pendingAmnesty.offerTileIds.reduce(
-        (sum, tid) => sum + estimateTileDisplayValue(game, getTileById(tid)),
+        (sum, tid) => sum + estimateTileDisplayValue(game, getTileById(tid, game.config)),
         0,
       )
     const isCreditorResponding = responder.id === amnestyCreditor.id
@@ -533,7 +538,7 @@ export function AmnestyModal() {
                   )}
 
                   {pendingAmnesty.offerTileIds.map((tid) => {
-                    const tile = getTileById(tid)
+                    const tile = getTileById(tid, game.config)
                     const houseLvl = game.houses[tid] ?? 0
                     const mortgaged = Boolean(game.mortgaged[tid])
                     return (

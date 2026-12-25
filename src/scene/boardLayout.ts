@@ -8,72 +8,123 @@ export interface TileTransform {
   depth: number
 }
 
+export interface BoardMetrics {
+  boardSize: number
+  sideLen: number
+  sideInnerCount: number
+  cornerSize: number
+  tileWidth: number
+  tileDepth: number
+  boardOuterHalf: number
+  boardInnerHalf: number
+  edgeCoord: number
+}
+
 export const CORNER_SIZE = 1.6
 export const TILE_WIDTH = 1.0
 export const TILE_DEPTH = 1.6
 export const BOARD_OUTER_HALF = 6.1
 export const BOARD_INNER_HALF = 4.5
-const EDGE_COORD = 5.3
 
-export const TILE_TRANSFORMS: TileTransform[] = Array.from({ length: 40 }, (_, id) => {
-  if (id === 0) {
-    return { id, x: EDGE_COORD, z: EDGE_COORD, rotationY: 0, isCorner: true, width: CORNER_SIZE, depth: CORNER_SIZE }
-  }
-  if (id >= 1 && id <= 9) {
-    return {
-      id,
-      x: 4.5 - (id - 0.5) * TILE_WIDTH,
-      z: EDGE_COORD,
-      rotationY: 0,
-      isCorner: false,
-      width: TILE_WIDTH,
-      depth: TILE_DEPTH,
-    }
-  }
-  if (id === 10) {
-    return { id, x: -EDGE_COORD, z: EDGE_COORD, rotationY: -Math.PI / 2, isCorner: true, width: CORNER_SIZE, depth: CORNER_SIZE }
-  }
-  if (id >= 11 && id <= 19) {
-    const idx = id - 10
-    return {
-      id,
-      x: -EDGE_COORD,
-      z: 4.5 - (idx - 0.5) * TILE_WIDTH,
-      rotationY: -Math.PI / 2,
-      isCorner: false,
-      width: TILE_WIDTH,
-      depth: TILE_DEPTH,
-    }
-  }
-  if (id === 20) {
-    return { id, x: -EDGE_COORD, z: -EDGE_COORD, rotationY: Math.PI, isCorner: true, width: CORNER_SIZE, depth: CORNER_SIZE }
-  }
-  if (id >= 21 && id <= 29) {
-    const idx = id - 20
-    return {
-      id,
-      x: -4.5 + (idx - 0.5) * TILE_WIDTH,
-      z: -EDGE_COORD,
-      rotationY: Math.PI,
-      isCorner: false,
-      width: TILE_WIDTH,
-      depth: TILE_DEPTH,
-    }
-  }
-  if (id === 30) {
-    return { id, x: EDGE_COORD, z: -EDGE_COORD, rotationY: Math.PI / 2, isCorner: true, width: CORNER_SIZE, depth: CORNER_SIZE }
-  }
-  const idx = id - 30
+export function getBoardMetrics(boardSize = 40): BoardMetrics {
+  const safeSize = boardSize >= 56 ? 56 : 40
+  const sideLen = safeSize / 4
+  const sideInnerCount = sideLen - 1
+  const boardInnerHalf = (sideInnerCount * TILE_WIDTH) / 2
+  const edgeCoord = boardInnerHalf + CORNER_SIZE / 2
+  const boardOuterHalf = boardInnerHalf + CORNER_SIZE
   return {
-    id,
-    x: EDGE_COORD,
-    z: -4.5 + (idx - 0.5) * TILE_WIDTH,
-    rotationY: Math.PI / 2,
-    isCorner: false,
-    width: TILE_WIDTH,
-    depth: TILE_DEPTH,
+    boardSize: safeSize,
+    sideLen,
+    sideInnerCount,
+    cornerSize: CORNER_SIZE,
+    tileWidth: TILE_WIDTH,
+    tileDepth: TILE_DEPTH,
+    boardOuterHalf,
+    boardInnerHalf,
+    edgeCoord,
   }
-})
+}
+
+function buildTileTransforms(boardSize: number): TileTransform[] {
+  const m = getBoardMetrics(boardSize)
+  const { sideLen, boardInnerHalf, edgeCoord, cornerSize, tileWidth, tileDepth } = m
+  return Array.from({ length: m.boardSize }, (_, id) => {
+    const side = Math.floor(id / sideLen)
+    const idx = id % sideLen
+    if (idx === 0) {
+      if (side === 0) {
+        return { id, x: edgeCoord, z: edgeCoord, rotationY: 0, isCorner: true, width: cornerSize, depth: cornerSize }
+      }
+      if (side === 1) {
+        return { id, x: -edgeCoord, z: edgeCoord, rotationY: -Math.PI / 2, isCorner: true, width: cornerSize, depth: cornerSize }
+      }
+      if (side === 2) {
+        return { id, x: -edgeCoord, z: -edgeCoord, rotationY: Math.PI, isCorner: true, width: cornerSize, depth: cornerSize }
+      }
+      return { id, x: edgeCoord, z: -edgeCoord, rotationY: Math.PI / 2, isCorner: true, width: cornerSize, depth: cornerSize }
+    }
+    if (side === 0) {
+      return {
+        id,
+        x: boardInnerHalf - (idx - 0.5) * tileWidth,
+        z: edgeCoord,
+        rotationY: 0,
+        isCorner: false,
+        width: tileWidth,
+        depth: tileDepth,
+      }
+    }
+    if (side === 1) {
+      return {
+        id,
+        x: -edgeCoord,
+        z: boardInnerHalf - (idx - 0.5) * tileWidth,
+        rotationY: -Math.PI / 2,
+        isCorner: false,
+        width: tileWidth,
+        depth: tileDepth,
+      }
+    }
+    if (side === 2) {
+      return {
+        id,
+        x: -boardInnerHalf + (idx - 0.5) * tileWidth,
+        z: -edgeCoord,
+        rotationY: Math.PI,
+        isCorner: false,
+        width: tileWidth,
+        depth: tileDepth,
+      }
+    }
+    return {
+      id,
+      x: edgeCoord,
+      z: -boardInnerHalf + (idx - 0.5) * tileWidth,
+      rotationY: Math.PI / 2,
+      isCorner: false,
+      width: tileWidth,
+      depth: tileDepth,
+    }
+  })
+}
+
+const TRANSFORMS_CACHE = new Map<number, TileTransform[]>([
+  [40, buildTileTransforms(40)],
+  [56, buildTileTransforms(56)],
+])
+
+export function getTileTransforms(boardSize = 40): TileTransform[] {
+  const safe = boardSize >= 56 ? 56 : 40
+  let cached = TRANSFORMS_CACHE.get(safe)
+  if (!cached) {
+    cached = buildTileTransforms(safe)
+    TRANSFORMS_CACHE.set(safe, cached)
+  }
+  return cached
+}
+
+export const TILE_TRANSFORMS: TileTransform[] = getTileTransforms(40)
 
 const SLOT_OFFSETS: [number, number][] = [
   [-0.3, -0.26],
@@ -89,8 +140,17 @@ const SLOT_OFFSETS: [number, number][] = [
 export const POT_WORLD_POS: [number, number, number] = [0, 0.244, -1.25]
 export const BANK_VAULT_WORLD_POS: [number, number, number] = [7.85, -0.18, -0.5]
 
-export function getTokenWorldTarget(tileId: number, slotIndex: number): [number, number] {
-  const t = TILE_TRANSFORMS[tileId] ?? TILE_TRANSFORMS[0]
+export function getBankVaultWorldPos(boardSize = 40): [number, number, number] {
+  return boardSize >= 56 ? [9.95, -0.18, -0.5] : BANK_VAULT_WORLD_POS
+}
+
+export function getTokenWorldTarget(
+  tileId: number,
+  slotIndex: number,
+  boardSize = 40,
+): [number, number] {
+  const transforms = getTileTransforms(boardSize)
+  const t = transforms[tileId] ?? transforms[0]
   const [ox, oz] = SLOT_OFFSETS[slotIndex % SLOT_OFFSETS.length]
   const cos = Math.cos(t.rotationY)
   const sin = Math.sin(t.rotationY)

@@ -1,4 +1,4 @@
-import { Camera, FastForward, Monitor, Music, Settings, Volume2, VolumeX, X } from 'lucide-react'
+import { Camera, FastForward, Home, Monitor, Music, Settings, Volume2, VolumeX, X } from 'lucide-react'
 import { useGameStore } from '../store/gameStore'
 import type { CameraMode, GraphicsQuality } from '../store/gameStore'
 import { GameButton, GameModal, GamePanel } from './components'
@@ -29,6 +29,10 @@ export function SettingsModal() {
   const toggleSound = useGameStore((s) => s.toggleSound)
   const bgmMuted = useGameStore((s) => s.bgmMuted)
   const toggleBgm = useGameStore((s) => s.toggleBgm)
+  const screen = useGameStore((s) => s.screen)
+  const playMode = useGameStore((s) => s.playMode)
+  const returnToLobby = useGameStore((s) => s.returnToLobby)
+  const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
 
   return (
     <GameModal
@@ -175,6 +179,27 @@ export function SettingsModal() {
         <GameButton variant="slate" size="md" className="w-full" onClick={() => setOpen(false)}>
           TUTUP PENGATURAN
         </GameButton>
+
+        {screen === 'playing' && (
+          <div className="border-t border-white/10 pt-3">
+            <GameButton
+              variant="red"
+              size="md"
+              className="w-full"
+              onClick={() => {
+                setOpen(false)
+                if (playMode === 'online') {
+                  void leaveOnlineRoom()
+                } else {
+                  returnToLobby()
+                }
+              }}
+            >
+              <Home className="h-4 w-4" />
+              <span>{playMode === 'online' ? 'KELUAR DARI ROOM' : 'KEMBALI KE LOBI'}</span>
+            </GameButton>
+          </div>
+        )}
       </GamePanel>
     </GameModal>
   )

@@ -1,8 +1,16 @@
-import { BOARD_SIZE, BOARD_TILES, JAIL_TILE_ID, getTileById, isOwnableTile } from './boardData'
+import {
+  getBoardTiles,
+  getCornerTileIds,
+  getTileById,
+  getTileSideIndex,
+  isOwnableTile,
+  isTileLockedByCountryBuyFirst,
+} from './boardData'
 import { ACTIVE_SKILLS, PASSIVE_SKILLS } from './skills'
 import {
   AUCTION_MIN_STEP,
   calculateMaxLiquidationCash,
+  calculateTileRent,
   canBuildHouse,
   canFreeUpgradeTile,
   canMortgageProperty,
@@ -42,13 +50,14 @@ function estimateTileStrategicValue(
   forPlayerId: string,
   extraHeldTileIds: readonly number[] = [],
 ): number {
-  const tile = getTileById(tileId)
+  const tiles = getBoardTiles(state.config)
+  const tile = getTileById(tileId, state.config)
   const basePrice = tile.price ?? 100
   if (state.mortgaged[tileId]) return Math.round(basePrice * 0.55)
 
   let val = basePrice
   if (tile.group) {
-    const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+    const groupTiles = tiles.filter((t) => t.group === tile.group)
     const extraSet = new Set(extraHeldTileIds)
     const ownedByTarget = groupTiles.filter(
       (t) => t.id !== tileId && (state.owners[t.id] === forPlayerId || extraSet.has(t.id)),
@@ -95,17 +104,18 @@ export function computeBotTradeAcceptChance(state: GameState, trade: TradeOffer)
     return 1
   }
 
+  const tiles = getBoardTiles(state.config)
   let receivedValue = trade.offerCash + trade.offerJailCards * 65
   let botGainsMonopoly = false
   for (const tid of trade.offerTileIds) {
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const houseLvl = state.houses[tid] ?? 0
     const buildingValue =
-      tile.type === 'property' && houseLvl > 0
+      (tile.type === 'property' || tile.type === 'commercial_hub') && houseLvl > 0
         ? Math.round(houseLvl * (tile.houseCost ?? 100) * (houseLvl >= 5 ? 1.15 : 1.0))
         : 0
     if (tile.group) {
-      const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+      const groupTiles = tiles.filter((t) => t.group === tile.group)
       const offerSet = new Set(trade.offerTileIds)
       const afterOwned = groupTiles.filter(
         (t) => state.owners[t.id] === botId || offerSet.has(t.id),
@@ -130,15 +140,15 @@ export function computeBotTradeAcceptChance(state: GameState, trade: TradeOffer)
 
   for (const tid of trade.requestTileIds) {
     let val = estimateTileStrategicValue(state, tid, botId)
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const houseLvl = state.houses[tid] ?? 0
     const buildingValue =
-      tile.type === 'property' && houseLvl > 0
+      (tile.type === 'property' || tile.type === 'commercial_hub') && houseLvl > 0
         ? Math.round(houseLvl * (tile.houseCost ?? 100) * (houseLvl >= 5 ? 1.15 : 1.0))
         : 0
     // Penalize giving away tiles that complete or hand over an opponent's full complex (single or bundle)
     if (tile.group) {
-      const groupTiles = BOARD_TILES.filter((t) => t.group === tile.group)
+      const groupTiles = tiles.filter((t) => t.group === tile.group)
       const oppAfterOwned = groupTiles.filter(
         (t) => state.owners[t.id] === giverId || reqSet.has(t.id),
       ).length
@@ -217,7 +227,7 @@ function shouldBotAcceptTrade(
 function estimateAmnestyOfferValue(state: GameState, amnesty: AmnestyOffer): number {
   let total = amnesty.offerCash
   for (const tid of amnesty.offerTileIds) {
-    const tile = getTileById(tid)
+    const tile = getTileById(tid, state.config)
     const houseLvl = state.houses[tid] ?? 0
     const buildingValue =
       tile.type === 'property' && houseLvl > 0
@@ -252,10 +262,11 @@ function resolveDebtLiquidationAction(state: GameState, playerId: string): GameA
     return { type: 'PAY_DEBT', playerId: currentPlayer.id }
   }
 
+  const tiles = getBoardTiles(state.config)
   const maxRaiseable = calculateMaxLiquidationCash(state, currentPlayer.id)
   if (maxRaiseable >= state.pendingDebt.amount) {
     // Prefer mortgaging isolated / non-complete properties first
-    for (const tile of BOARD_TILES) {
+    for (const tile of tiles) {
       if (state.owners[tile.id] === currentPlayer.id) {
         const isComplete = tile.group
           ? teamOwnsFullColorGroup(state, currentPlayer.id, tile.group)
@@ -270,8 +281,11 @@ function resolveDebtLiquidationAction(state: GameState, playerId: string): GameA
     }
 
     // Next sell buildings from lowest-tier properties first
-    for (const tile of BOARD_TILES) {
-      if (state.owners[tile.id] === currentPlayer.id && tile.type === 'property') {
+    for (const tile of tiles) {
+      if (
+        state.owners[tile.id] === currentPlayer.id &&
+        (tile.type === 'property' || tile.type === 'commercial_hub')
+      ) {
         const check = canSellHouse(state, currentPlayer.id, tile.id)
         if (check.ok) {
           return { type: 'SELL_HOUSE', playerId: currentPlayer.id, tileId: tile.id }
@@ -304,7 +318,7 @@ function resolveDebtLiquidationAction(state: GameState, playerId: string): GameA
     }
 
     // Finally mortgage any remaining properties
-    for (const tile of BOARD_TILES) {
+    for (const tile of tiles) {
       if (state.owners[tile.id] === currentPlayer.id) {
         const check = canMortgageProperty(state, currentPlayer.id, tile.id)
         if (check.ok) {
@@ -358,6 +372,10 @@ export function decideBotAction(
       : { type: 'REJECT_AMNESTY', playerId: responder.id }
   }
 
+  const tiles = getBoardTiles(state.config)
+  const boardSize = tiles.length
+  const { jailTileId, freeParkingTileId, goToJailTileId } = getCornerTileIds(state.config)
+
   // 2. Participate in active Auction turn if current bidder is a Bot
   if (state.phase === 'awaiting_auction' && state.auction) {
     const bidder = state.players[state.auction.currentBidderIndex]
@@ -373,11 +391,11 @@ export function decideBotAction(
     const minBid = state.auction.highestBidderId
       ? state.auction.highestBid + AUCTION_MIN_STEP
       : AUCTION_MIN_STEP
-    const tile = getTileById(state.auction.tileId)
+    const tile = getTileById(state.auction.tileId, state.config)
     const basePrice = tile.price ?? 100
     const completesGroup =
       tile.group !== undefined &&
-      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+      tiles.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
         const oId = state.owners[t.id]
         return Boolean(oId && (oId === bidder.id || isTeammate(state, bidder.id, oId)))
       })
@@ -424,6 +442,7 @@ export function decideBotAction(
         state.players,
         currentPlayer.id,
         Boolean(state.config.teamMode),
+        boardSize,
       )
       const oppHasCash = pickpocketTargets.some((t) => t.player.cash >= 300)
       const hasHouseOnBoard = Object.entries(state.owners).some(
@@ -432,7 +451,7 @@ export function decideBotAction(
       )
       const oppHasHouseAhead =
         !currentPlayer.inJail &&
-        Array.from({ length: 11 }, (_, idx) => (currentPlayer.position + idx + 2) % BOARD_SIZE).some(
+        Array.from({ length: 11 }, (_, idx) => (currentPlayer.position + idx + 2) % boardSize).some(
           (tid) => {
             const oId = state.owners[tid]
             return Boolean(
@@ -460,7 +479,8 @@ export function decideBotAction(
           .map((p) => p.id),
       )
       const oppHasGroup = Object.entries(state.owners).some(
-        ([tidStr, oId]) => activeOppIds.has(oId) && Boolean(getTileById(Number(tidStr)).group),
+        ([tidStr, oId]) =>
+          activeOppIds.has(oId) && Boolean(getTileById(Number(tidStr), state.config).group),
       )
       const shouldUse =
         (sk === 'instant_cash' && currentPlayer.cash <= 650) ||
@@ -485,7 +505,7 @@ export function decideBotAction(
   // 4. Unowned tile Buy vs Skip (which opens Auction)
   if (state.phase === 'awaiting_decision' && state.pendingPropertyTileId !== null) {
     const tileId = state.pendingPropertyTileId
-    const tile = getTileById(tileId)
+    const tile = getTileById(tileId, state.config)
     const price = getEffectivePropertyBuyPrice(tile, currentPlayer)
 
     if (currentPlayer.cash < price) {
@@ -498,7 +518,7 @@ export function decideBotAction(
 
     const completesGroup =
       tile.group !== undefined &&
-      BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+      tiles.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
         const oId = state.owners[t.id]
         return Boolean(oId && (oId === currentPlayer.id || isTeammate(state, currentPlayer.id, oId)))
       })
@@ -518,12 +538,12 @@ export function decideBotAction(
     let bestTileId: number | null = null
     let bestScore = -1
 
-    for (const tile of BOARD_TILES) {
+    for (const tile of tiles) {
       if (tile.id === currentPlayer.position || tile.type === 'go_to_jail') continue
       if (isOwnableTile(tile) && !state.owners[tile.id] && currentPlayer.cash >= (tile.price ?? 0)) {
         const completesGroup =
           tile.group !== undefined &&
-          BOARD_TILES.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
+          tiles.filter((t) => t.group === tile.group && t.id !== tile.id).every((t) => {
             const oId = state.owners[t.id]
             return Boolean(
               oId && (oId === currentPlayer.id || isTeammate(state, currentPlayer.id, oId)),
@@ -675,9 +695,9 @@ export function decideBotAction(
         .map(([tidStr]) => Number(tidStr))
 
       for (const src of myTiles) {
-        const srcTile = getTileById(src)
+        const srcTile = getTileById(src, state.config)
         const srcOwnGroup = srcTile.group
-          ? ownsFullColorGroup(state.owners, currentPlayer.id, srcTile.group)
+          ? ownsFullColorGroup(state.owners, currentPlayer.id, srcTile.group, tiles)
           : false
         const srcVal =
           estimateTileStrategicValue(state, src, currentPlayer.id) + (srcOwnGroup ? 300 : 0)
@@ -705,7 +725,7 @@ export function decideBotAction(
       const requireEven = Boolean(state.pendingCardAction?.requireFullGroupEven)
       let bestTileId: number | null = null
       let bestScore = -1
-      for (const tile of BOARD_TILES) {
+      for (const tile of tiles) {
         if (canFreeUpgradeTile(state, currentPlayer.id, tile.id, requireEven)) {
           const score = (tile.baseRent ?? 10) * 10 + (state.houses[tile.id] ?? 0) * 50
           if (score > bestScore) {
@@ -758,9 +778,9 @@ export function decideBotAction(
         ) {
           continue
         }
-        const t = getTileById(tid)
+        const t = getTileById(tid, state.config)
         const hasBuildings = t.group
-          ? BOARD_TILES.some((gt) => gt.group === t.group && (state.houses[gt.id] ?? 0) > 0)
+          ? tiles.some((gt) => gt.group === t.group && (state.houses[gt.id] ?? 0) > 0)
           : (state.houses[tid] ?? 0) > 0
         if (hasBuildings) continue
         const score = estimateTileStrategicValue(state, tid, owner.id)
@@ -795,7 +815,7 @@ export function decideBotAction(
         ) {
           continue
         }
-        const tile = getTileById(tid)
+        const tile = getTileById(tid, state.config)
         const shieldPenalty = (owner.takeoverShieldCards ?? 0) > 0 ? -400 : 0
         const score = lvl * 120 + (tile.baseRent ?? 20) * 5 + shieldPenalty
         if (score > bestScore) {
@@ -815,7 +835,7 @@ export function decideBotAction(
 
     if (kind === 'embargo_group') {
       const groupScores = new Map<ColorGroup, number>()
-      for (const tile of BOARD_TILES) {
+      for (const tile of tiles) {
         if (!tile.group) continue
         const ownerId = state.owners[tile.id]
         const owner = state.players.find((p) => p.id === ownerId)
@@ -869,10 +889,10 @@ export function decideBotAction(
     }
 
     if (kind === 'charter_flight') {
-      let bestTileId = 20
+      let bestTileId = freeParkingTileId
       let bestScore = state.freeParkingPot >= 180 ? state.freeParkingPot + 60 : 50
-      for (const tile of BOARD_TILES) {
-        if (tile.id === 30 || tile.id === currentPlayer.position) continue
+      for (const tile of tiles) {
+        if (tile.id === goToJailTileId || tile.id === currentPlayer.position) continue
         if (!isOwnableTile(tile) || state.owners[tile.id]) continue
         const price = tile.price ?? 100
         if (currentPlayer.cash < price) continue
@@ -883,7 +903,7 @@ export function decideBotAction(
         }
       }
       if (bestTileId === currentPlayer.position) {
-        bestTileId = currentPlayer.position === 0 ? 20 : 0
+        bestTileId = currentPlayer.position === 0 ? freeParkingTileId : 0
       }
       return {
         type: 'RESOLVE_CARD_TARGET',
@@ -894,10 +914,10 @@ export function decideBotAction(
 
     if (kind === 'precision_roll') {
       const scoreStep = (step: number): number => {
-        const tid = (currentPlayer.position + step) % BOARD_SIZE
-        const t = getTileById(tid)
+        const tid = (currentPlayer.position + step) % boardSize
+        const t = getTileById(tid, state.config)
         const ownerId = state.owners[tid]
-        if (tid === 30) return -500
+        if (tid === goToJailTileId) return -500
         if (
           isOwnableTile(t) &&
           !ownerId &&
@@ -947,6 +967,7 @@ export function decideBotAction(
         state.players,
         currentPlayer.id,
         Boolean(state.config.teamMode),
+        boardSize,
       ).sort((a, b) => b.player.cash - a.player.cash)
       if (targets.length > 0) {
         return {
@@ -975,8 +996,8 @@ export function decideBotAction(
           .filter((tr) => tr.ownerId === currentPlayer.id)
           .map((tr) => tr.tileId),
       )
-      const validTiles = BOARD_TILES.filter(
-        (t) => t.id !== JAIL_TILE_ID && t.id !== 30 && !ownTrapTileIds.has(t.id),
+      const validTiles = tiles.filter(
+        (t) => t.id !== jailTileId && t.id !== goToJailTileId && !ownTrapTileIds.has(t.id),
       )
       if (validTiles.length > 0) {
         const opponents = state.players.filter(
@@ -993,7 +1014,7 @@ export function decideBotAction(
         for (const tile of validTiles) {
           let score = 0
           for (const opp of opponents) {
-            const ahead = (tile.id - opp.position + BOARD_SIZE) % BOARD_SIZE
+            const ahead = (tile.id - opp.position + boardSize) % boardSize
             if (isNetSkill) {
               // Nets catch landings at tile-1, tile, tile+1 (dice 6-8 ahead -> covers 5..9)
               if (ahead >= 4 && ahead <= 9) {
@@ -1056,6 +1077,143 @@ export function decideBotAction(
     }
   }
 
+  // 4b-ter. Mega Board Special Tile Action (Festival, Global Auction, District Economy, Monument Buyout)
+  if (
+    state.phase === 'awaiting_special_action' &&
+    state.pendingSpecialAction?.playerId === currentPlayer.id
+  ) {
+    const special = state.pendingSpecialAction
+    if (special.kind === 'festival_zone') {
+      let bestTileId: number | null = null
+      let bestRent = -1
+      for (const tile of tiles) {
+        if (!isOwnableTile(tile)) continue
+        const oid = state.owners[tile.id]
+        if (!oid || (oid !== currentPlayer.id && !isTeammate(state, currentPlayer.id, oid))) {
+          continue
+        }
+        const rent = calculateTileRent(
+          tile,
+          state.owners,
+          7,
+          state.houses,
+          state.mortgaged,
+          state.rentBoostByPlayer,
+          state.embargoedGroups,
+          null,
+          state.skillRentBoostByPlayer,
+          state.rentPhase ?? 1,
+          state.complexInvestors,
+          Boolean(tile.group && teamOwnsFullColorGroup(state, oid, tile.group)),
+          { config: state.config, monumentPrices: state.monumentPrices },
+        )
+        if (rent > bestRent) {
+          bestRent = rent
+          bestTileId = tile.id
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_SPECIAL_ACTION',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_SPECIAL_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (special.kind === 'global_auction') {
+      let bestTileId: number | null = null
+      let bestScore = -1
+      for (const tile of tiles) {
+        if (
+          !isOwnableTile(tile) ||
+          state.owners[tile.id] ||
+          isTileLockedByCountryBuyFirst(tile, state.owners, state.config.countryBuyFirst, state.config)
+        ) {
+          continue
+        }
+        const score = estimateTileStrategicValue(state, tile.id, currentPlayer.id)
+        if (score > bestScore) {
+          bestScore = score
+          bestTileId = tile.id
+        }
+      }
+      if (bestTileId !== null) {
+        return {
+          type: 'RESOLVE_SPECIAL_ACTION',
+          playerId: currentPlayer.id,
+          targetTileId: bestTileId,
+        }
+      }
+      return { type: 'SKIP_SPECIAL_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (special.kind === 'district_economy') {
+      const sideTeamRent: [number, number, number, number] = [0, 0, 0, 0]
+      const sideOppRent: [number, number, number, number] = [0, 0, 0, 0]
+      for (const tile of tiles) {
+        if (!isOwnableTile(tile) || state.mortgaged[tile.id]) continue
+        const oid = state.owners[tile.id]
+        if (!oid) continue
+        const sIdx = getTileSideIndex(tile.id, boardSize)
+        const r = calculateTileRent(
+          tile,
+          state.owners,
+          7,
+          state.houses,
+          state.mortgaged,
+          state.rentBoostByPlayer,
+          state.embargoedGroups,
+          null,
+          state.skillRentBoostByPlayer,
+          state.rentPhase ?? 1,
+          state.complexInvestors,
+          Boolean(tile.group && teamOwnsFullColorGroup(state, oid, tile.group)),
+          { config: state.config, monumentPrices: state.monumentPrices },
+        )
+        if (oid === currentPlayer.id || isTeammate(state, currentPlayer.id, oid)) {
+          sideTeamRent[sIdx] += r
+        } else {
+          sideOppRent[sIdx] += r
+        }
+      }
+      let bestSide: 0 | 1 | 2 | 3 = 0
+      let bestMode: 'boom' | 'recession' = 'boom'
+      let bestScore = -1
+      for (const sIdx of [0, 1, 2, 3] as const) {
+        const boomScore = sideTeamRent[sIdx] - sideOppRent[sIdx] * 0.6
+        if (boomScore > bestScore) {
+          bestScore = boomScore
+          bestSide = sIdx
+          bestMode = 'boom'
+        }
+        const recScore = sideOppRent[sIdx] - sideTeamRent[sIdx] * 0.6
+        if (recScore > bestScore) {
+          bestScore = recScore
+          bestSide = sIdx
+          bestMode = 'recession'
+        }
+      }
+      return {
+        type: 'RESOLVE_SPECIAL_ACTION',
+        playerId: currentPlayer.id,
+        sideIndex: bestSide,
+        economyMode: bestMode,
+      }
+    }
+
+    if (special.kind === 'monument_buyout') {
+      const buyoutPrice = special.buyoutPrice ?? 300
+      const acceptBuyout = currentPlayer.cash - buyoutPrice >= 220
+      return {
+        type: 'RESOLVE_SPECIAL_ACTION',
+        playerId: currentPlayer.id,
+        acceptBuyout,
+      }
+    }
+  }
+
   // 4c. Debt settlement: pay if able, liquidate isolated -> housed properties, else declare bankrupt
   if (state.phase === 'awaiting_debt_settlement' && state.pendingDebt?.playerId === currentPlayer.id) {
     return resolveDebtLiquidationAction(state, currentPlayer.id)
@@ -1064,7 +1222,7 @@ export function decideBotAction(
   // 5. End-turn management: Unmortgage -> Build Houses/Hotels -> Emergency Mortgage -> End Turn
   if (state.phase === 'awaiting_end_turn') {
     // 5a. Unmortgage properties when flush with cash
-    for (const tile of BOARD_TILES) {
+    for (const tile of tiles) {
       if (state.owners[tile.id] === currentPlayer.id && state.mortgaged[tile.id]) {
         const check = canUnmortgageProperty(state, currentPlayer.id, tile.id)
         if (check.ok && currentPlayer.cash - check.cost >= UNMORTGAGE_CASH_RESERVE) {
@@ -1073,13 +1231,13 @@ export function decideBotAction(
       }
     }
 
-    // 5b. Build houses/hotels evenly on complete team/own color groups while keeping reserve
-    for (const tile of BOARD_TILES) {
+    // 5b. Build houses/hotels evenly on complete team/own color groups or Mall while keeping reserve
+    for (const tile of tiles) {
       const tileOwnerId = state.owners[tile.id]
       if (
         tileOwnerId &&
         (tileOwnerId === currentPlayer.id || isTeammate(state, currentPlayer.id, tileOwnerId)) &&
-        tile.type === 'property'
+        (tile.type === 'property' || tile.type === 'commercial_hub')
       ) {
         const useDiscount =
           (currentPlayer.buildDiscountCards ?? 0) > 0 && (tile.houseCost ?? 100) >= 100
@@ -1098,7 +1256,7 @@ export function decideBotAction(
 
     // 5c. Emergency liquidity: mortgage isolated properties if dangerously low on cash
     if (currentPlayer.cash < 80) {
-      for (const tile of BOARD_TILES) {
+      for (const tile of tiles) {
         if (state.owners[tile.id] === currentPlayer.id) {
           const isComplete = tile.group
             ? teamOwnsFullColorGroup(state, currentPlayer.id, tile.group)

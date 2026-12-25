@@ -15,7 +15,6 @@ import {
   FastForward,
   Flame,
   Focus,
-  Home,
   KeyRound,
   LockOpen,
   Menu,
@@ -40,6 +39,7 @@ import {
   getActiveSkill,
   getBoardRoundFromPlayers,
   getEffectiveJailBailCost,
+  getPendingHumanActorId,
   getPickpocketTargets,
   getRentPhaseFromRound,
   getRentPhaseMultiplier,
@@ -385,8 +385,6 @@ export function TopControls() {
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
-  const returnToLobby = useGameStore((s) => s.returnToLobby)
-  const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const pauseAndSaveOnlineGame = useGameStore((s) => s.pauseAndSaveOnlineGame)
   const onlineSessionId = useGameStore((s) => s.onlineSessionId)
   const onlineHostSessionId = useGameStore((s) => s.onlineHostSessionId)
@@ -574,7 +572,7 @@ export function TopControls() {
                     className="w-full justify-center py-1.5"
                   >
                     <Settings className="h-3.5 w-3.5" />
-                    <span>Pengaturan Grafis &amp; BGM</span>
+                    <span>Pengaturan &amp; Keluar</span>
                   </GamePillButton>
 
                   {playMode === 'online' && Boolean(localPlayerId) && (
@@ -610,22 +608,6 @@ export function TopControls() {
                       <span>{confirmPause ? 'Klik Lagi: JEDA & SIMPAN!' : 'Simpan & Jeda Sesi'}</span>
                     </GamePillButton>
                   )}
-
-                  <GamePillButton
-                    tone="rose"
-                    onClick={() => {
-                      setMobileMenuOpen(false)
-                      if (playMode === 'online') {
-                        void leaveOnlineRoom()
-                      } else {
-                        returnToLobby()
-                      }
-                    }}
-                    className="w-full justify-center py-1.5 text-rose-200"
-                  >
-                    <Home className="h-3.5 w-3.5" />
-                    <span>{playMode === 'online' ? 'Keluar Room' : 'Kembali ke Lobi'}</span>
-                  </GamePillButton>
                 </div>
               </GamePanel>
             </motion.div>
@@ -633,10 +615,10 @@ export function TopControls() {
         </AnimatePresence>
       </div>
 
-      {/* Desktop Full Top Controls (md+) */}
+      {/* Desktop Compact Top Controls (md+) */}
       <div
         className={`pointer-events-none fixed top-4 right-4 z-20 hidden flex-wrap items-center justify-end gap-2 md:flex ${
-          playerCount > 4 ? 'md:max-w-[calc(100vw-432px)]' : 'md:max-w-[calc(100vw-270px)]'
+          playerCount > 4 ? 'md:max-w-[calc(100vw-432px)]' : 'md:max-w-[calc(100vw-320px)]'
         }`}
       >
         {playMode === 'online' && onlineRoomId && (
@@ -666,76 +648,6 @@ export function TopControls() {
           </GameBadge>
         </GamePanel>
 
-        <GamePanel
-          className={`pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold ${
-            rentPhase >= 3
-              ? 'border-rose-400/50 bg-rose-950/85 text-rose-200'
-              : isEscalatedPhase
-                ? 'border-amber-400/55 bg-amber-950/85 text-amber-200'
-                : 'text-sky-200'
-          }`}
-        >
-          <Flame className={`h-3.5 w-3.5 ${isEscalatedPhase ? 'text-amber-300' : 'text-sky-300'}`} />
-          <span
-            title={`Fase ${rentPhase + 1} (${formatRentMultiplier(getRentPhaseMultiplier(rentPhase + 1))}) dimulai pada Putaran START #${nextPhaseAtRound}`}
-          >
-            FASE {rentPhase}
-          </span>
-          <GameBadge
-            tone={rentPhase >= 3 ? 'rose' : isEscalatedPhase ? 'gold' : 'sky'}
-            className="rounded-lg px-1.5 py-0.5 text-xs"
-          >
-            SEWA {rentMultiplierLabel}
-          </GameBadge>
-          <span className="text-[11px] opacity-85">• {roundsUntilNextPhase} ptr → F{rentPhase + 1}</span>
-        </GamePanel>
-
-        {freeParkingJackpot && (
-          <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-emerald-300">
-            <span title="Akumulasi Jackpot di Petak Transit Bebas">🅿️ POT</span>
-            <GameBadge tone="emerald" className="rounded-lg px-1.5 py-0.5 text-xs">
-              ${freeParkingPot.toLocaleString()}
-            </GameBadge>
-          </GamePanel>
-        )}
-
-        <GamePillButton
-          tone="amber"
-          active={animationSpeed === 2}
-          title="Ubah kecepatan animasi"
-          onClick={() => setAnimationSpeed(animationSpeed === 1 ? 2 : 1)}
-        >
-          <FastForward className="h-3.5 w-3.5" />
-          {animationSpeed}x
-        </GamePillButton>
-
-        <div
-          role="group"
-          aria-label="Mode Kamera"
-          className="pointer-events-auto inline-flex items-center gap-0.5 rounded-2xl border-2 border-b-4 border-white/20 bg-slate-900/85 p-0.5 shadow-[0_3px_0_rgba(15,23,42,0.75)] backdrop-blur-md"
-        >
-          {CAMERA_MODE_BUTTONS.map(({ mode, label, title, icon: Icon, activeClass }) => {
-            const isActive = cameraMode === mode
-            return (
-              <button
-                key={mode}
-                type="button"
-                title={title}
-                aria-label={label}
-                aria-pressed={isActive}
-                onClick={() => setCameraMode(mode)}
-                className={`inline-flex h-6 w-7 cursor-pointer items-center justify-center rounded-xl transition active:scale-95 ${
-                  isActive
-                    ? activeClass
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-              </button>
-            )
-          })}
-        </div>
-
         {cameraMode === 'free' && (
           <GamePillButton
             tone="slate"
@@ -748,16 +660,6 @@ export function TopControls() {
         )}
 
         <GamePillButton
-          tone={soundMuted ? 'rose' : 'slate'}
-          active={soundMuted}
-          title={soundMuted ? 'Nyalakan efek suara' : 'Matikan efek suara'}
-          onClick={toggleSound}
-          className="px-2.5"
-        >
-          {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-        </GamePillButton>
-
-        <GamePillButton
           tone="sky"
           title="Buku Panduan & Aturan Lengkap Monopoly"
           onClick={() => setManualBookOpen(true)}
@@ -765,15 +667,6 @@ export function TopControls() {
         >
           <BookOpen className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">PANDUAN</span>
-        </GamePillButton>
-
-        <GamePillButton
-          tone="slate"
-          title="Pengaturan Grafis, Audio & Kecepatan"
-          onClick={() => setSettingsModalOpen(true)}
-          className="px-2.5"
-        >
-          <Settings className="h-3.5 w-3.5" />
         </GamePillButton>
 
         {playMode === 'online' && Boolean(localPlayerId) && (
@@ -813,19 +706,12 @@ export function TopControls() {
         )}
 
         <GamePillButton
-          tone="rose"
-          title={playMode === 'online' ? 'Keluar dari room online' : 'Kembali ke lobi'}
-          onClick={() => {
-            if (playMode === 'online') {
-              void leaveOnlineRoom()
-            } else {
-              returnToLobby()
-            }
-          }}
-          className="px-2.5 text-rose-200"
+          tone="slate"
+          title="Pengaturan Grafis, Kamera, Audio & Keluar Room"
+          onClick={() => setSettingsModalOpen(true)}
+          className="px-2.5"
         >
-          <Home className="h-3.5 w-3.5" />
-          <span>{playMode === 'online' ? 'KELUAR' : 'LOBI'}</span>
+          <Settings className="h-3.5 w-3.5" />
         </GamePillButton>
       </div>
     </>
@@ -863,6 +749,8 @@ function AfkCountdownPill({
 
   if (deadlineAt === null) return null
   const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000))
+  // Hide countdown while user is actively thinking/moving; only show after >=10s of genuine inactivity
+  if (secs > 20) return null
   const urgent = secs <= 10
 
   return (
@@ -872,10 +760,10 @@ function AfkCountdownPill({
           ? 'animate-pulse border-rose-400/80 bg-rose-950/90 text-rose-200'
           : 'border-white/20 bg-slate-950/85 text-sky-200'
       }`}
-      title="Jika diam 30 detik, giliran berjalan otomatis & diakhiri tanpa membeli properti"
+      title="Tidak ada aktivitas — jika terus diam hingga 30 detik, giliran berjalan otomatis"
     >
       <Clock className={`h-3.5 w-3.5 ${urgent ? 'text-rose-300' : 'text-amber-300'}`} />
-      <span>{urgent ? `Auto-jalan ${secs}d` : `Batas aksi ${secs}d`}</span>
+      <span>{urgent ? `AFK • Auto-jalan ${secs}d` : `AFK • Batas aksi ${secs}d`}</span>
     </div>
   )
 }
@@ -892,10 +780,43 @@ export function ActionDeck() {
   const afkTurnPlayerId = useGameStore((s) => s.afkTurnPlayerId)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
+  const reportOnlineActivity = useGameStore((s) => s.reportOnlineActivity)
+
+  // Reset AFK inactivity timer whenever the pending online human interacts (mouse/touch/keyboard/scroll)
+  useEffect(() => {
+    if (playMode !== 'online' || !localPlayerId) return
+    const pingIfPending = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      const st = useGameStore.getState()
+      if (st.playMode !== 'online' || st.screen !== 'playing' || st.onlinePausedByHost) return
+      const pendingActor = getPendingHumanActorId(st.game)
+      if (pendingActor && pendingActor === st.localPlayerId) {
+        st.reportOnlineActivity()
+      }
+    }
+    const events: (keyof WindowEventMap)[] = [
+      'mousemove',
+      'pointerdown',
+      'keydown',
+      'wheel',
+      'touchstart',
+      'touchmove',
+    ]
+    for (const ev of events) {
+      window.addEventListener(ev, pingIfPending, { passive: true })
+    }
+    document.addEventListener('visibilitychange', pingIfPending)
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, pingIfPending)
+      }
+      document.removeEventListener('visibilitychange', pingIfPending)
+    }
+  }, [playMode, localPlayerId, reportOnlineActivity])
 
   const currentPlayer = game.players[game.currentPlayerIndex]
   const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
-  const currentTile = currentPlayer ? getTileById(currentPlayer.position) : null
+  const currentTile = currentPlayer ? getTileById(currentPlayer.position, game.config) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
   const endTurnSpaceBlocked = useSpacebarBlocked(
     isBusy || !isHumanTurn || game.phase !== 'awaiting_end_turn' || !currentPlayer,
@@ -1050,7 +971,7 @@ export function ActionDeck() {
                     !owner.bankrupt &&
                     o !== currentPlayer.id &&
                     !isTeammate(game, currentPlayer.id, o) &&
-                    getTileById(Number(tid)).group,
+                    getTileById(Number(tid), game.config).group,
                 )
               })
             : activeSkillDef.id === 'quick_upgrade'

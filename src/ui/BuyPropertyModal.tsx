@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowRight, Maximize2, Minimize2, ShieldAlert, Wallet } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   MAX_COMPLEX_INVESTOR_SHARE,
   UTILITY_DICE_MULTIPLIERS,
   calculateTileRent,
   formatRentMultiplier,
+  getBoardTiles,
   getComplexInvestment,
   getEffectivePropertyBuyPrice,
   getRentPhaseMultiplier,
@@ -42,7 +42,7 @@ export function BuyPropertyModal() {
   }, [game.pendingPropertyTileId, show])
 
   const tile =
-    game.pendingPropertyTileId !== null ? getTileById(game.pendingPropertyTileId) : null
+    game.pendingPropertyTileId !== null ? getTileById(game.pendingPropertyTileId, game.config) : null
   const price = tile ? getEffectivePropertyBuyPrice(tile, currentPlayer) : 0
   const remainingCash = currentPlayer ? currentPlayer.cash - price : 0
   const isLowRemaining = remainingCash < 150
@@ -63,7 +63,13 @@ export function BuyPropertyModal() {
                     ? COLOR_GROUP_HEX[tile.group]
                     : tile.type === 'railroad'
                       ? '#d694ff'
-                      : '#0ea5e9',
+                      : tile.type === 'toll_bridge'
+                        ? '#0f766e'
+                        : tile.type === 'commercial_hub'
+                          ? '#be185d'
+                          : tile.type === 'monument'
+                            ? '#b45309'
+                            : '#0ea5e9',
                 }}
               />
               <span className="truncate font-display text-xs font-extrabold text-amber-300 uppercase">
@@ -224,6 +230,10 @@ export function TileInspector() {
   const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const rentPhase = useGameStore((s) => s.game.rentPhase ?? 1)
   const config = useGameStore((s) => s.game.config)
+  const festivalTileId = useGameStore((s) => s.game.festivalTileId ?? null)
+  const districtEconomy = useGameStore((s) => s.game.districtEconomy ?? null)
+  const monumentPrices = useGameStore((s) => s.game.monumentPrices ?? {})
+  const boardTiles = getBoardTiles(config)
   const countryBuyFirst = config?.countryBuyFirst ?? true
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
@@ -231,11 +241,11 @@ export function TileInspector() {
   const displayDice = useGameStore((s) => s.displayDice)
   const phase = useGameStore((s) => s.game.phase)
 
-  const tile = selectedTileId !== null ? getTileById(selectedTileId) : null
+  const tile = selectedTileId !== null ? getTileById(selectedTileId, config) : null
   const isOwnableSelected = Boolean(tile && isOwnableTile(tile))
   const hoveredTile =
     hoveredTileId !== null && hoveredTileId !== selectedTileId && phase !== 'awaiting_decision'
-      ? getTileById(hoveredTileId)
+      ? getTileById(hoveredTileId, config)
       : null
   const hoveredOwnerId = hoveredTile ? owners[hoveredTile.id] : undefined
   const hoveredOwner = hoveredOwnerId ? players.find((p) => p.id === hoveredOwnerId) : null
@@ -283,6 +293,7 @@ export function TileInspector() {
               ownerId &&
               teamOwnsFullColorGroup({ owners, players, config }, ownerId, tile.group),
           ),
+          { config, festivalTileId, districtEconomy, monumentPrices },
         )
       : tile?.baseRent !== undefined
         ? Math.floor(tile.baseRent * phaseMultiplier)
@@ -309,7 +320,13 @@ export function TileInspector() {
                     ? COLOR_GROUP_HEX[hoveredTile.group]
                     : hoveredTile.type === 'railroad'
                       ? '#d694ff'
-                      : '#0ea5e9',
+                      : hoveredTile.type === 'toll_bridge'
+                        ? '#0f766e'
+                        : hoveredTile.type === 'commercial_hub'
+                          ? '#be185d'
+                          : hoveredTile.type === 'monument'
+                            ? '#b45309'
+                            : '#0ea5e9',
                 }}
               >
                 {hoveredTile.image ? (
@@ -367,6 +384,7 @@ export function TileInspector() {
                                           hoveredTile.group,
                                         ),
                                     ),
+                                    { config, festivalTileId, districtEconomy, monumentPrices },
                                   )
                                 : Math.floor(hoveredTile.baseRent * phaseMultiplier)
                             }`}
@@ -481,6 +499,7 @@ export function TileInspector() {
           <DeedCard
             key={`inspect-${tile.id}`}
             tile={tile}
+            currentPrice={tile.type === 'monument' ? monumentPrices[tile.id] : undefined}
             houseLevel={houseLevel}
             mortgaged={isTileMortgaged}
             rentPhase={rentPhase}
@@ -489,7 +508,7 @@ export function TileInspector() {
                 ? isTileMortgaged
                   ? 0
                   : tile.type === 'utility'
-                    ? BOARD_TILES.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
+                    ? boardTiles.filter((t) => t.type === 'utility' && owners[t.id] === ownerId)
                         .length >= 2
                       ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
                       : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`

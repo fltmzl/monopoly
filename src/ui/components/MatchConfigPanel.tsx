@@ -13,6 +13,8 @@ import {
 import {
   DEFAULT_GAME_CONFIG,
   RENT_PHASE_PACE_LABELS,
+  getPresetEconomyDefaults,
+  type BoardPreset,
   type GameConfig,
   type RentPhasePace,
 } from '../../engine'
@@ -134,6 +136,8 @@ export function MatchConfigPanel({
 
   const summary = `Modal $${config.startingCash.toLocaleString()} • MULAI $${config.goSalary} • Denda $${config.jailBailCost}`
   const isTeamMode = Boolean(config.teamMode)
+  const boardPreset: BoardPreset = config.boardPreset ?? 'standard_40'
+  const isMegaBoard = boardPreset === 'mega_56'
   const isSkillsOn = Boolean(config.skillsEnabled)
   const isRandomSkills = isSkillsOn && config.skillDraftMode === 'random'
   const rentPhasePace: RentPhasePace = config.rentPhasePace ?? 'medium'
@@ -141,6 +145,60 @@ export function MatchConfigPanel({
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
+      {/* Always-visible 1-click Board Preset Selector (40 vs 56 Petak) */}
+      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="font-display text-[11px] font-extrabold tracking-wide text-emerald-200 uppercase">
+            Ukuran Papan
+          </span>
+          {readOnly && (
+            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+              Diatur Host
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() =>
+              onChange({
+                boardPreset: 'standard_40',
+                ...getPresetEconomyDefaults('standard_40'),
+              })
+            }
+            className={`flex flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              !isMegaBoard
+                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <span>Standar (40 Petak)</span>
+            <span className="text-[9px] font-semibold text-slate-300/80">10x10 • $1.500 / Start $200</span>
+          </button>
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() =>
+              onChange({
+                boardPreset: 'mega_56',
+                ...getPresetEconomyDefaults('mega_56'),
+              })
+            }
+            className={`flex flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
+              isMegaBoard
+                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
+                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+          >
+            <span>Mega Board (56 Petak)</span>
+            <span className="text-[9px] font-semibold text-emerald-200/85">
+              56 Petak • $2.000 / Start $400
+            </span>
+          </button>
+        </div>
+      </div>
+
       {/* Always-visible 1-click Match Mode (Solo vs Team) */}
       <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
         <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -255,6 +313,7 @@ export function MatchConfigPanel({
           </div>
           <div className="mt-0.5 truncate text-[10px] font-bold text-slate-300/85">
             {summary}
+            {isMegaBoard ? ' • Mega Board 56' : ' • Standar 40'}
             {config.doubleGoBonus ? ' • 2x MULAI' : ''}
             {config.freeParkingJackpot ? ' • Jackpot Parkir' : ''}
             {config.rollForOrder ? ' • Undi Urutan' : ''}
@@ -274,10 +333,71 @@ export function MatchConfigPanel({
 
       {expanded && (
         <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5">
+          {!readOnly && (
+            <div className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5">
+              <div className="mb-1.5 text-[11px] font-extrabold text-slate-200">
+                Template Ekonomi Cepat
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  {
+                    id: 'classic',
+                    label: 'Standar Klasik',
+                    sub: '$1.500 / $200',
+                    patch: {
+                      boardPreset: 'standard_40' as const,
+                      startingCash: 1500,
+                      goSalary: 200,
+                    },
+                  },
+                  {
+                    id: 'mega',
+                    label: 'Mega Seimbang',
+                    sub: '$2.000 / $400',
+                    patch: {
+                      boardPreset: 'mega_56' as const,
+                      startingCash: 2000,
+                      goSalary: 400,
+                    },
+                  },
+                  {
+                    id: 'turbo',
+                    label: 'Turbo Sultan',
+                    sub: '$5.000 / $500',
+                    patch: {
+                      startingCash: 5000,
+                      goSalary: 500,
+                    },
+                  },
+                ].map((tpl) => {
+                  const active =
+                    config.startingCash === tpl.patch.startingCash &&
+                    config.goSalary === tpl.patch.goSalary &&
+                    (!tpl.patch.boardPreset || boardPreset === tpl.patch.boardPreset)
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => onChange(tpl.patch)}
+                      className={`cursor-pointer rounded-xl border px-2 py-1.5 text-center transition ${
+                        active
+                          ? 'border-amber-300 bg-amber-400/20 text-white'
+                          : 'border-white/10 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="text-[10px] font-extrabold">{tpl.label}</div>
+                      <div className="text-[9px] font-bold text-amber-300/90">{tpl.sub}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           <NumberRuleRow
             label="Uang Awal Pemain"
             value={config.startingCash}
-            presets={[1000, 1500, 2500, 5000]}
+            presets={[1000, 1500, 2000, 2500, 5000]}
             min={200}
             max={50000}
             step={100}
@@ -288,7 +408,7 @@ export function MatchConfigPanel({
           <NumberRuleRow
             label="Gaji Lewat MULAI"
             value={config.goSalary}
-            presets={[100, 200, 300, 500]}
+            presets={[100, 200, 300, 400, 500]}
             min={0}
             max={10000}
             step={50}
@@ -422,7 +542,13 @@ export function MatchConfigPanel({
             <div className="flex justify-end pt-1">
               <GamePillButton
                 tone="slate"
-                onClick={() => onChange(DEFAULT_GAME_CONFIG)}
+                onClick={() =>
+                  onChange({
+                    ...DEFAULT_GAME_CONFIG,
+                    boardPreset,
+                    ...getPresetEconomyDefaults(boardPreset),
+                  })
+                }
                 className="rounded-xl px-2.5 py-1 text-[10px]"
               >
                 <RotateCcw className="h-3 w-3" />

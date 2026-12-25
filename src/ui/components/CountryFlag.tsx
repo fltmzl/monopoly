@@ -89,6 +89,33 @@ export function CountryFlag({
           <rect x="4" y="14" width="4" height="1" fill="#0f172a" />
         </>
       )}
+      {code === 'kh' && (
+        <>
+          <rect width="30" height="20" fill="#032ea1" />
+          <rect y="5" width="30" height="10" fill="#e00025" />
+          <polygon points="10,14 12,8 14,14" fill="#ffffff" />
+          <polygon points="13,14 15,6 17,14" fill="#ffffff" />
+          <polygon points="16,14 18,8 20,14" fill="#ffffff" />
+          <rect x="9" y="13.5" width="12" height="1.5" fill="#ffffff" />
+        </>
+      )}
+      {code === 'in' && (
+        <>
+          <rect width="30" height="6.7" fill="#ff9933" />
+          <rect y="6.7" width="30" height="6.6" fill="#ffffff" />
+          <rect y="13.3" width="30" height="6.7" fill="#138808" />
+          <circle cx="15" cy="10" r="2.3" fill="none" stroke="#000080" strokeWidth="1" />
+          <circle cx="15" cy="10" r="0.8" fill="#000080" />
+        </>
+      )}
+      {code === 'ae' && (
+        <>
+          <rect width="8" height="20" fill="#ff0000" />
+          <rect x="8" width="22" height="6.7" fill="#00732f" />
+          <rect x="8" y="6.7" width="22" height="6.6" fill="#ffffff" />
+          <rect x="8" y="13.3" width="22" height="6.7" fill="#000000" />
+        </>
+      )}
     </svg>
   )
 }

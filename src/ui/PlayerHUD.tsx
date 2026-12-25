@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Bot, Flame, User } from 'lucide-react'
 import {
-  BOARD_TILES,
   COLOR_GROUP_HEX,
   TEAM_IDS,
   TEAM_LABELS,
   getActiveSkill,
+  getBoardTiles,
   getPassiveSkill,
   teamOwnsFullColorGroup,
 } from '../engine'
@@ -38,6 +38,7 @@ export function PlayerHUD() {
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
 
   const compact = players.length > 4
+  const boardTiles = getBoardTiles(config)
 
   return (
     <>
@@ -45,7 +46,7 @@ export function PlayerHUD() {
       <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 md:hidden">
         {players.map((player, index) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
-          const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
+          const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
           const investorSharesCount = Object.values(complexInvestors).filter(
             (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
           ).length
@@ -192,7 +193,7 @@ export function PlayerHUD() {
       >
       {players.map((player, index) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
-        const ownedTiles = BOARD_TILES.filter((t) => owners[t.id] === player.id)
+        const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
         const investorSharesCount = Object.values(complexInvestors).filter(
           (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
         ).length
@@ -560,7 +561,7 @@ export function PlayerHUD() {
             if (m.bankrupt) continue
             netWorth += m.cash
           }
-          for (const t of BOARD_TILES) {
+          for (const t of boardTiles) {
             const ownerId = owners[t.id]
             if (!ownerId) continue
             if (members.some((m) => !m.bankrupt && m.id === ownerId)) {
