@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Dices,
@@ -123,6 +124,147 @@ function ToggleRuleRow({
   )
 }
 
+const BOARD_PRESET_CARDS: {
+  preset: BoardPreset
+  title: string
+  shortBadge: string
+  previewSrc: string
+  subtitle: string
+  startBonusLabel: string
+  activeBorderClass: string
+  activeBadgeClass: string
+}[] = [
+  {
+    preset: 'standard_40',
+    title: 'Klasik • 40 Petak',
+    shortBadge: '10×10',
+    previewSrc: '/maps/40x-map.webp',
+    subtitle: 'Modal $1.500',
+    startBonusLabel: 'Start $200',
+    activeBorderClass:
+      'border-amber-300 ring-2 ring-amber-300/45 shadow-[0_0_18px_rgba(251,191,36,0.32)]',
+    activeBadgeClass: 'bg-amber-400 text-slate-950',
+  },
+  {
+    preset: 'mega_56',
+    title: 'Tropical • 56 Petak',
+    shortBadge: 'MEGA',
+    previewSrc: '/maps/56x-map.webp',
+    subtitle: 'Modal $2.000',
+    startBonusLabel: 'Start $400',
+    activeBorderClass:
+      'border-emerald-300 ring-2 ring-emerald-300/45 shadow-[0_0_18px_rgba(52,211,153,0.32)]',
+    activeBadgeClass: 'bg-emerald-400 text-slate-950',
+  },
+]
+
+export function BoardPresetSelector({
+  boardPreset,
+  readOnly = false,
+  compact = false,
+  onSelect,
+}: {
+  boardPreset: BoardPreset
+  readOnly?: boolean
+  compact?: boolean
+  onSelect: (preset: BoardPreset) => void
+}) {
+  const isMegaBoard = boardPreset === 'mega_56'
+
+  return (
+    <div
+      className={
+        compact
+          ? 'w-full rounded-2xl border-2 border-white/25 bg-slate-950/85 p-1.5 shadow-xl backdrop-blur-md md:p-2'
+          : 'rounded-xl border border-white/10 bg-slate-900/70 p-2'
+      }
+    >
+      <div className={`${compact ? 'mb-1.5 px-0.5' : 'mb-1.5'} flex items-center justify-between gap-2`}>
+        <span
+          className={`font-display font-extrabold tracking-wide text-emerald-200 uppercase ${
+            compact ? 'text-[10px] md:text-[11px]' : 'text-[11px]'
+          }`}
+        >
+          {compact ? 'Pilih Map' : 'Ukuran Papan'}
+        </span>
+        {readOnly ? (
+          <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+            Diatur Host
+          </span>
+        ) : (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+              isMegaBoard
+                ? 'bg-emerald-500/20 text-emerald-200'
+                : 'bg-amber-400/20 text-amber-200'
+            }`}
+          >
+            {isMegaBoard ? 'Tropical 56 Aktif' : 'Klasik 40 Aktif'}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
+        {BOARD_PRESET_CARDS.map((card) => {
+          const isSelected = boardPreset === card.preset
+          return (
+            <button
+              key={card.preset}
+              type="button"
+              disabled={readOnly}
+              onClick={() => onSelect(card.preset)}
+              className={`group relative flex flex-col justify-between overflow-hidden rounded-xl border-2 text-left transition ${
+                compact ? 'h-[72px] sm:h-[82px] md:h-[94px]' : 'h-[88px] sm:h-[98px]'
+              } ${
+                isSelected
+                  ? card.activeBorderClass
+                  : 'border-white/15 opacity-80 hover:border-white/40 hover:opacity-100'
+              } ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
+            >
+              <img
+                src={card.previewSrc}
+                alt={card.title}
+                loading="lazy"
+                className={`absolute inset-0 h-full w-full object-cover transition duration-300 ${
+                  isSelected ? 'scale-105 brightness-105' : 'brightness-75 group-hover:scale-105 group-hover:brightness-95'
+                }`}
+              />
+              {/* PUBG-style dark bottom scrim for crisp title legibility */}
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/35 to-slate-950/20" />
+
+              {/* Top row: mode tag + active check */}
+              <div className="relative z-10 flex w-full items-start justify-between p-1.5">
+                <span className="rounded-md bg-slate-950/75 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-slate-100 uppercase backdrop-blur-xs md:text-[9px]">
+                  {card.shortBadge}
+                </span>
+                {isSelected && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[8px] font-black uppercase shadow ${card.activeBadgeClass}`}
+                  >
+                    <Check className="h-2.5 w-2.5 stroke-[3]" />
+                    <span className="hidden sm:inline">Dipilih</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Bottom row: Map name + economy summary */}
+              <div className="relative z-10 w-full px-2 pb-1.5">
+                <div className="truncate font-display text-[11px] leading-tight font-black text-white drop-shadow md:text-xs">
+                  {card.title}
+                </div>
+                <div className="truncate text-[8.5px] font-bold text-slate-200/90 md:text-[9.5px]">
+                  {card.subtitle}
+                  <span className="hidden sm:inline"> • {card.startBonusLabel}</span>
+                </div>
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function MatchConfigPanel({
   config,
   readOnly = false,
@@ -146,58 +288,16 @@ export function MatchConfigPanel({
   return (
     <div className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-slate-950/55 p-3">
       {/* Always-visible 1-click Board Preset Selector (40 vs 56 Petak) */}
-      <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="font-display text-[11px] font-extrabold tracking-wide text-emerald-200 uppercase">
-            Ukuran Papan
-          </span>
-          {readOnly && (
-            <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
-              Diatur Host
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() =>
-              onChange({
-                boardPreset: 'standard_40',
-                ...getPresetEconomyDefaults('standard_40'),
-              })
-            }
-            className={`flex flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              !isMegaBoard
-                ? 'border-amber-300 bg-amber-400/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <span>Standar (40 Petak)</span>
-            <span className="text-[9px] font-semibold text-slate-300/80">10x10 • $1.500 / Start $200</span>
-          </button>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() =>
-              onChange({
-                boardPreset: 'mega_56',
-                ...getPresetEconomyDefaults('mega_56'),
-              })
-            }
-            className={`flex flex-col items-center justify-center rounded-xl border-2 px-2 py-1.5 text-[11px] font-extrabold transition ${
-              isMegaBoard
-                ? 'border-emerald-300 bg-emerald-500/20 text-white shadow'
-                : 'border-white/10 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
-            } ${readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
-          >
-            <span>Mega Board (56 Petak)</span>
-            <span className="text-[9px] font-semibold text-emerald-200/85">
-              56 Petak • $2.000 / Start $400
-            </span>
-          </button>
-        </div>
-      </div>
+      <BoardPresetSelector
+        boardPreset={boardPreset}
+        readOnly={readOnly}
+        onSelect={(preset) =>
+          onChange({
+            boardPreset: preset,
+            ...getPresetEconomyDefaults(preset),
+          })
+        }
+      />
 
       {/* Always-visible 1-click Match Mode (Solo vs Team) */}
       <div className="rounded-xl border border-white/10 bg-slate-900/70 p-2">
