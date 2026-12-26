@@ -28,6 +28,7 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
     '/version.json',
     '/robots.txt',
     '/favicon.ico',
+    '/favicon.svg',
   ])
   const ALLOWED_PREFIXES = [
     '/assets/',
@@ -101,6 +102,17 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
         }
         if (cleanPath === '/' || cleanPath === '/index.html' || cleanPath === '/version.json') {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+        } else if (cleanPath.startsWith('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+        } else if (
+          cleanPath.startsWith('/landmarks/') ||
+          cleanPath.startsWith('/dice-skins/') ||
+          cleanPath.startsWith('/logos/') ||
+          cleanPath.startsWith('/maps/') ||
+          cleanPath.startsWith('/audio/') ||
+          cleanPath.startsWith('/fonts/')
+        ) {
+          res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400')
         }
         next()
       })

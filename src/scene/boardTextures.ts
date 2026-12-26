@@ -36,10 +36,35 @@ function createCanvas(width: number, height: number): [HTMLCanvasElement, Canvas
   return [canvas, ctx]
 }
 
+const managedTextures = new Set<THREE.Texture>()
+
+export function getPreferredTextureAnisotropy(): number {
+  if (typeof document !== 'undefined' && document.documentElement.classList.contains('battery-saver')) {
+    return 1
+  }
+  return 4
+}
+
+export function registerManagedTexture(tex: THREE.Texture): THREE.Texture {
+  tex.anisotropy = getPreferredTextureAnisotropy()
+  managedTextures.add(tex)
+  return tex
+}
+
+export function updateManagedTextureAnisotropy(batterySaver: boolean): void {
+  const next = batterySaver ? 1 : 4
+  for (const tex of managedTextures) {
+    if (tex.anisotropy !== next) {
+      tex.anisotropy = next
+      tex.needsUpdate = true
+    }
+  }
+}
+
 function finalizeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
+  registerManagedTexture(tex)
   tex.needsUpdate = true
   return tex
 }

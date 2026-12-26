@@ -55,6 +55,7 @@ import {
   getJatengCarvedWoodTrimTexture,
   getJatengCourtyardTexture,
   getWorldMapTexture,
+  registerManagedTexture,
 } from './boardTextures'
 
 const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
@@ -119,7 +120,7 @@ function useSafeLandmarkTexture(url: string | undefined, targetAspect: number): 
           ctx.drawImage(img, 0, 0, w, h)
           const canvasTex = new THREE.CanvasTexture(canvas)
           canvasTex.colorSpace = THREE.SRGBColorSpace
-          canvasTex.anisotropy = 4
+          registerManagedTexture(canvasTex)
           applyCoverCrop(canvasTex, targetAspect)
           landmarkTexCache.set(cacheKey, canvasTex)
           setTex(canvasTex)
@@ -134,7 +135,7 @@ function useSafeLandmarkTexture(url: string | undefined, targetAspect: number): 
         url,
         (loaded) => {
           loaded.colorSpace = THREE.SRGBColorSpace
-          loaded.anisotropy = 4
+          registerManagedTexture(loaded)
           applyCoverCrop(loaded, targetAspect)
           landmarkTexCache.set(cacheKey, loaded)
           if (active) setTex(loaded)

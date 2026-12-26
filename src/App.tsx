@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { soundFX } from './audio/soundEffects'
+import { updateManagedTextureAnisotropy } from './scene/boardTextures'
 import { MonopolyScene } from './scene/MonopolyScene'
 import { getSavedReconnectInfo } from './multiplayer/client'
 import { isPlayerControlledLocally, runBotTurnStep, useGameStore } from './store/gameStore'
@@ -115,6 +116,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('battery-saver', batterySaver)
+    updateManagedTextureAnisotropy(batterySaver)
   }, [batterySaver])
 
   // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, incoming trade, or amnesty)
