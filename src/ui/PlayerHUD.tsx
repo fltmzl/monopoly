@@ -465,10 +465,10 @@ export function PlayerHUD() {
                           : 'border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 text-white'
                       return (
                         <span
-                          title={`${emoji} ${label} — ${desc}`}
+                          title=""
                           className={`group/title relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border text-[10px] leading-none shadow-sm ${badgeCls}`}
                         >
-                          <span>{emoji}</span>
+                          <span title="">{emoji}</span>
                           <span className="pointer-events-none invisible absolute top-full left-0 z-50 mt-1.5 whitespace-nowrap rounded-lg border border-white/20 bg-slate-950/95 px-2 py-1 text-left opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/title:visible group-hover/title:opacity-100">
                             <span className="block font-display text-[10px] leading-tight font-extrabold text-amber-300">
                               {emoji} {label}

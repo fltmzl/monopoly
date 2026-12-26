@@ -42,6 +42,7 @@ import { useAutoMobileLandscapeFullscreen } from './ui/useFullscreenControl'
 export function App() {
   useAutoMobileLandscapeFullscreen()
   const screen = useGameStore((s) => s.screen)
+  const batterySaver = useGameStore((s) => s.batterySaver)
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
@@ -111,6 +112,10 @@ export function App() {
     const shouldPlayKeraton = screen === 'playing' && boardPreset === 'jateng_56'
     soundFX.setTheme(shouldPlayKeraton ? 'keraton' : 'default')
   }, [screen, boardPreset])
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('battery-saver', batterySaver)
+  }, [batterySaver])
 
   // Audible chime alert when it becomes the active human player's turn (roll, order roll, auction bid, incoming trade, or amnesty)
   useEffect(() => {

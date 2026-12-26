@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { useGameStore } from '../store/gameStore'
 import { getSunlitTeakDeckTexture } from './boardTextures'
 
 // ============================================================================
@@ -829,6 +830,8 @@ export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
   const valleyTex = useMemo(() => getJatengValleyTexture(), [])
   const teakDeckTex = useMemo(() => getSunlitTeakDeckTexture(), [])
   const stonePlazaTex = useMemo(() => getStonePlazaTexture(), [])
+  const batterySaver = useGameStore((s) => s.batterySaver)
+  const graphicsQuality = useGameStore((s) => s.graphicsQuality)
   const railEdge = deckHalf - 0.35
 
   return (
@@ -924,8 +927,8 @@ export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
       <JatengPalmTree3D position={[-24.0, -0.75, 8.5]} scale={1.25} rotY={1.6} />
       <JatengPalmTree3D position={[24.5, -0.75, -6.0]} scale={1.3} rotY={-2.1} />
 
-      {/* Gently drifting golden fireflies */}
-      <FloatingFireflies3D />
+      {/* Gently drifting golden fireflies (disabled in Battery Saver / Low graphics) */}
+      {!batterySaver && graphicsQuality !== 'low' && <FloatingFireflies3D />}
     </group>
   )
 })

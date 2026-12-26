@@ -3880,6 +3880,7 @@ function SimulatedDie({
   const rollNonce = useGameStore((s) => s.rollNonce)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const activeDiceSim = useGameStore((s) => s.activeDiceSim)
+  const batterySaver = useGameStore((s) => s.batterySaver)
 
   const outerRef = useRef<THREE.Group>(null)
   const innerOffsetRef = useRef<THREE.Group>(null)
@@ -4010,7 +4011,13 @@ function SimulatedDie({
         </group>
       </group>
 
-      <DiceSkinAuraFX skinId={skinId} targetRef={outerRef} scaleFactor={1} seedOffset={index} />
+      <DiceSkinAuraFX
+        skinId={skinId}
+        targetRef={outerRef}
+        scaleFactor={1}
+        seedOffset={index}
+        density={batterySaver ? 0.5 : 1}
+      />
     </group>
   )
 }

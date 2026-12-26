@@ -179,3 +179,9 @@
 .game-btn-3d:active:not(:disabled) {
   transform: translateY(4px);
 }
+
+/* Battery Saver Mode: disable expensive GPU backdrop-blur passes on mobile/low-power devices */
+html.battery-saver [class*='backdrop-blur'] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

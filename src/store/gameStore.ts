@@ -160,6 +160,45 @@ export type PlayMode = 'local' | 'online'
 export type CameraMode = 'iso' | 'action' | 'free' | 'tpp'
 export type GraphicsQuality = 'low' | 'medium' | 'high'
 
+const GRAPHICS_QUALITY_STORAGE_KEY = 'polyville_graphics_quality'
+const BATTERY_SAVER_STORAGE_KEY = 'polyville_battery_saver'
+
+function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false
+    const narrow = window.innerWidth <= 900 || window.innerHeight <= 540
+    const ua = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+    return ua || (coarse && narrow)
+  } catch {
+    return false
+  }
+}
+
+function loadInitialBatterySaver(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const saved = window.localStorage.getItem(BATTERY_SAVER_STORAGE_KEY)
+    if (saved === '1' || saved === 'true') return true
+    if (saved === '0' || saved === 'false') return false
+  } catch {
+    // Ignore storage restrictions
+  }
+  return detectMobileDevice()
+}
+
+function loadInitialGraphicsQuality(): GraphicsQuality {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY)
+      if (saved === 'low' || saved === 'medium' || saved === 'high') return saved
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+  return detectMobileDevice() ? 'medium' : 'high'
+}
+
 export function isPlayerControlledLocally(
   playMode: PlayMode,
   localPlayerId: string | null,
@@ -1089,6 +1128,7 @@ interface GameStoreState {
   displayDice: [number, number]
   animationSpeed: 1 | 2
   graphicsQuality: GraphicsQuality
+  batterySaver: boolean
   cameraMode: CameraMode
   cameraResetNonce: number
   soundMuted: boolean
@@ -1168,6 +1208,7 @@ interface GameStoreState {
   dispatchAction: (action: GameAction, options?: { rollPower?: number }) => Promise<void>
   setAnimationSpeed: (speed: 1 | 2) => void
   setGraphicsQuality: (quality: GraphicsQuality) => void
+  setBatterySaver: (enabled: boolean) => void
   setCameraMode: (mode: CameraMode) => void
   cycleCameraMode: () => void
   triggerCameraReset: () => void
@@ -2409,7 +2450,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     activeDiceSim: null,
     displayDice: [3, 4],
     animationSpeed: 1,
-    graphicsQuality: 'high',
+    graphicsQuality: loadInitialGraphicsQuality(),
+    batterySaver: loadInitialBatterySaver(),
     cameraMode: 'free',
     cameraResetNonce: 0,
     soundMuted: false,
@@ -3249,7 +3291,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
   setAnimationSpeed: (speed) => set({ animationSpeed: speed }),
-  setGraphicsQuality: (quality) => set({ graphicsQuality: quality }),
+  setGraphicsQuality: (quality) => {
+    try {
+      window.localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, quality)
+    } catch {
+      // Ignore storage restrictions
+    }
+    set({ graphicsQuality: quality })
+  },
+  setBatterySaver: (enabled) => {
+    try {
+      window.localStorage.setItem(BATTERY_SAVER_STORAGE_KEY, enabled ? '1' : '0')
+    } catch {
+      // Ignore storage restrictions
+    }
+    set({ batterySaver: enabled })
+  },
   setCameraMode: (mode) => set({ cameraMode: mode }),
   cycleCameraMode: () =>
     set((s) => {

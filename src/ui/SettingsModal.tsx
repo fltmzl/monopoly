@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
+  BatteryCharging,
   Bell,
   Camera,
   Check,
@@ -43,6 +44,8 @@ export function SettingsModal() {
   const setOpen = useGameStore((s) => s.setSettingsModalOpen)
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
   const setGraphicsQuality = useGameStore((s) => s.setGraphicsQuality)
+  const batterySaver = useGameStore((s) => s.batterySaver)
+  const setBatterySaver = useGameStore((s) => s.setBatterySaver)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const setAnimationSpeed = useGameStore((s) => s.setAnimationSpeed)
   const cameraMode = useGameStore((s) => s.cameraMode)
@@ -137,22 +140,34 @@ export function SettingsModal() {
           <div className="space-y-4 short:grid short:grid-cols-2 short:gap-2.5 short:space-y-0">
             {/* Graphics Quality */}
             <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3.5 short:p-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-sky-200 uppercase">
-                <Monitor className="h-4 w-4 text-sky-300" />
-                <span>Kualitas Grafis 3D</span>
+              <div className="flex items-center justify-between gap-2 text-xs font-extrabold tracking-wider text-sky-200 uppercase">
+                <div className="flex items-center gap-1.5">
+                  <Monitor className="h-4 w-4 text-sky-300" />
+                  <span>Kualitas Grafis 3D</span>
+                </div>
+                {batterySaver && (
+                  <span className="rounded-full border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-black text-emerald-200">
+                    ⚡ Mode Hemat Aktif
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-3 gap-2 short:gap-1.5">
                 {QUALITY_OPTIONS.map((opt) => {
-                  const active = graphicsQuality === opt.value
+                  const active = !batterySaver && graphicsQuality === opt.value
                   return (
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => setGraphicsQuality(opt.value)}
+                      onClick={() => {
+                        if (batterySaver) setBatterySaver(false)
+                        setGraphicsQuality(opt.value)
+                      }}
                       className={`cursor-pointer rounded-xl border-2 px-2 py-2 font-display text-xs font-bold transition short:py-1.5 ${
                         active
                           ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
-                          : 'border-white/15 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                          : batterySaver
+                            ? 'border-white/10 bg-slate-900/60 text-slate-400 hover:border-white/25 hover:text-slate-200'
+                            : 'border-white/15 bg-slate-900 text-slate-200 hover:bg-slate-800'
                       }`}
                     >
                       {opt.label}
@@ -161,8 +176,40 @@ export function SettingsModal() {
                 })}
               </div>
               <p className="text-[0.6875rem] font-semibold text-slate-400">
-                {QUALITY_OPTIONS.find((q) => q.value === graphicsQuality)?.desc}
+                {batterySaver
+                  ? 'Mode Hemat aktif: 30 FPS, DPR 1x, tanpa bayangan & blur kaca. Klik Rendah/Sedang/Tinggi untuk kembali ke mode normal.'
+                  : QUALITY_OPTIONS.find((q) => q.value === graphicsQuality)?.desc}
               </p>
+
+              {/* Mode Hemat Baterai (30 FPS + Kurangi Blur & Partikel) */}
+              <div className="mt-2 flex items-center justify-between gap-2.5 rounded-xl border border-emerald-400/30 bg-emerald-950/30 px-2.5 py-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-200">
+                    <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                    <span>Mode Hemat Baterai (30 FPS)</span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-snug font-semibold text-slate-300">
+                    Otomatis aktif di HP. Batasi 30 FPS, matikan blur kaca &amp; kurangi partikel agar device lebih adem.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={batterySaver}
+                  onClick={() => setBatterySaver(!batterySaver)}
+                  className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition ${
+                    batterySaver
+                      ? 'border-emerald-300 bg-emerald-500'
+                      : 'border-white/20 bg-slate-800'
+                  }`}
+                >
+                  <span
+                    className={`block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
+                      batterySaver ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
             {/* Animation Speed & Camera */}

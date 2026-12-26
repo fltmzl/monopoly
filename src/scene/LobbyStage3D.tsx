@@ -589,6 +589,22 @@ function LobbyCameraRig({
   return null
 }
 
+function LobbyBatterySaverTicker({ active, fps = 30 }: { active: boolean; fps?: number }) {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    if (!active) return
+    const intervalMs = Math.max(16, Math.round(1000 / fps))
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      invalidate()
+    }
+    tick()
+    const id = window.setInterval(tick, intervalMs)
+    return () => window.clearInterval(id)
+  }, [active, fps, invalidate])
+  return null
+}
+
 export function LobbyStage3D({
   seats,
   selectedSeatIndex,
@@ -603,8 +619,14 @@ export function LobbyStage3D({
   hideHeroDie?: boolean
 }) {
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
-  const dpr: [number, number] =
-    graphicsQuality === 'low' ? [1, 1] : graphicsQuality === 'medium' ? [1, 1.5] : [1, 1.8]
+  const batterySaver = useGameStore((s) => s.batterySaver)
+  const dpr: [number, number] = batterySaver
+    ? [1, 1]
+    : graphicsQuality === 'low'
+      ? [1, 1]
+      : graphicsQuality === 'medium'
+        ? [1, 1.5]
+        : [1, 1.8]
 
   const displayedSeats = heroCloseUp ? seats.slice(0, 1) : seats
   const layout = computeSeatLayout(displayedSeats.length, heroCloseUp)
@@ -612,10 +634,17 @@ export function LobbyStage3D({
   return (
     <div className="absolute inset-0 z-0 isolate h-full w-full overflow-hidden">
       <Canvas
+        key={`lobby-canvas-${batterySaver ? 'eco' : 'std'}`}
+        frameloop={batterySaver ? 'demand' : 'always'}
         dpr={dpr}
         camera={{ position: [0, 2.5, 7.2], fov: 42, near: 0.2, far: 80 }}
-        gl={{ alpha: true, antialias: true }}
+        gl={{
+          alpha: true,
+          antialias: !batterySaver && graphicsQuality !== 'low',
+          powerPreference: batterySaver ? 'low-power' : 'high-performance',
+        }}
       >
+        <LobbyBatterySaverTicker active={batterySaver} fps={30} />
         <ambientLight intensity={1.15} color="#f5f3ff" />
         <hemisphereLight args={['#a5f3fc', '#312e81', 1.1]} />
         <directionalLight position={[4, 9, 7]} intensity={1.65} color="#ffffff" />
@@ -623,7 +652,7 @@ export function LobbyStage3D({
         <directionalLight position={[6, 4, -5]} intensity={0.75} color="#38bdf8" />
 
         <LobbyCameraRig seatCount={displayedSeats.length} heroCloseUp={heroCloseUp} />
-        <FloatingStageShapes />
+        {!batterySaver && graphicsQuality !== 'low' && <FloatingStageShapes />}
 
         {/* Glossy Fall Guys Studio Floor Platform */}
         <group position={[0, -2.9, 0]}>
