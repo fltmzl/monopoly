@@ -167,6 +167,7 @@ export function LobbyModal() {
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const updateOnlineProfile = useGameStore((s) => s.updateOnlineProfile)
   const toggleOnlineBotSeat = useGameStore((s) => s.toggleOnlineBotSeat)
+  const kickOnlinePlayer = useGameStore((s) => s.kickOnlinePlayer)
   const setOnlineSeatTeam = useGameStore((s) => s.setOnlineSeatTeam)
   const setOnlineTeamColor = useGameStore((s) => s.setOnlineTeamColor)
   const setOnlineMaxPlayers = useGameStore((s) => s.setOnlineMaxPlayers)
@@ -1527,6 +1528,19 @@ export function LobbyModal() {
                               Lepas
                             </GamePillButton>
                           )}
+                          {!showSavedSeatMode &&
+                            !isMe &&
+                            !seat.isBot &&
+                            seat.filled &&
+                            isHost && (
+                              <GamePillButton
+                                tone="rose"
+                                onClick={() => kickOnlinePlayer(seat.playerId)}
+                                className="rounded-xl px-2 py-1 text-[10px]"
+                              >
+                                Kick
+                              </GamePillButton>
+                            )}
                           {!showSavedSeatMode && !isMe && seat.isBot && isHost && seat.seatIndex > 0 && (
                             <GamePillButton
                               tone="rose"
@@ -2427,15 +2441,16 @@ export function VictoryModal() {
             : 'Taipan Tak Terkalahkan di PolyVille!'}
         </p>
 
-        <div className="mt-2.5 flex justify-center">
-          <button
-            type="button"
+        <div className="mt-3 flex justify-center">
+          <GameButton
+            variant="blue"
+            size="sm"
             onClick={() => setPeekingPodium(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-500/15 px-3 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-500/25 active:scale-95"
+            className="px-4"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            Lihat Podium Juara 3D
-          </button>
+            <Sparkles className="h-4 w-4" />
+            <span>LIHAT PODIUM JUARA 3D</span>
+          </GameButton>
         </div>
 
         {/* Live End-of-Match Multiplayer Victory Gacha Showcase (Spectated by all!) */}

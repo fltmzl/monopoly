@@ -7579,6 +7579,7 @@ function handleResolveSpecialAction(
       return { state, events: [] }
     }
     const activeCount = Math.max(1, state.players.filter((p) => !p.bankrupt).length)
+    const durationRounds = 3
     const sideLabel = `Sisi ${sideIndex + 1}`
     const modeLabel = mode === 'boom' ? 'Boom Wisata (+50% Sewa)' : 'Resesi Pasar (-50% Sewa)'
     return {
@@ -7588,13 +7589,13 @@ function handleResolveSpecialAction(
           sideIndex,
           mode,
           casterId: currentPlayer.id,
-          turnsRemaining: activeCount,
+          turnsRemaining: activeCount * durationRounds,
         },
         pendingSpecialAction: null,
         phase: pending.nextPhaseAfter,
         logs: appendLog(
           state.logs,
-          `🌪️ EKONOMI WILAYAH! ${currentPlayer.name} menerapkan ${modeLabel} di ${sideLabel} selama 1 putaran!`,
+          `🌪️ EKONOMI WILAYAH! ${currentPlayer.name} menerapkan ${modeLabel} di ${sideLabel} selama ${durationRounds} putaran!`,
         ),
       },
       events: [

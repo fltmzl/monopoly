@@ -773,6 +773,85 @@ export class MonopolyRoom extends Room {
       this.broadcastSnapshot()
     })
 
+    this.onMessage<{ playerId: string }>('kick_player', (client, payload) => {
+      if (client.sessionId !== this.hostSessionId || !payload?.playerId) return
+      const targetSeat = this.seats.find(
+        (s) => s.seatIndex < this.maxSeats && s.playerId === payload.playerId,
+      )
+      if (!targetSeat || targetSeat.sessionId === client.sessionId) return
+      if (targetSeat.isBot) return
+
+      const kickedName = targetSeat.name
+      if (targetSeat.sessionId) {
+        const targetClient = this.clients.find((c) => c.sessionId === targetSeat.sessionId)
+        if (targetClient) {
+          targetClient.send('room_kicked', {
+            roomId: this.roomId,
+            message: 'Kamu dikeluarkan oleh Host dari room.',
+          })
+          targetClient.leave(CloseCode.CONSENTED)
+        }
+      }
+
+      this.clearSeatResumeKeys(targetSeat.playerId)
+      this.clearBotTakeoverTimer(targetSeat.playerId)
+      if (this.tradeComposingPlayerId === targetSeat.playerId) {
+        this.tradeComposingPlayerId = null
+      }
+      if (this.afkTurnPlayerId === targetSeat.playerId) {
+        this.afkTurnPlayerId = null
+        this.afkTurnNumber = -1
+      }
+
+      if (this.status === 'waiting') {
+        if (this.isResumedRoom) {
+          targetSeat.sessionId = null
+          targetSeat.connected = false
+          targetSeat.isBot = true
+          targetSeat.filled = true
+          this.savedSeatBindings = this.savedSeatBindings.map((b) =>
+            b.playerId === targetSeat.playerId ? { ...b, wasBot: true, resumeKey: null } : b,
+          )
+        } else {
+          targetSeat.sessionId = null
+          targetSeat.connected = false
+          targetSeat.isBot = false
+          targetSeat.filled = false
+          targetSeat.accountUsername = null
+          targetSeat.careerTitle = null
+          targetSeat.name = `Pemain ${targetSeat.seatIndex + 1}`
+        }
+        this.broadcastSnapshot()
+        return
+      }
+
+      // Active match: seamlessly hand seat over to Bot AI so remaining players keep playing
+      targetSeat.sessionId = null
+      targetSeat.connected = false
+      targetSeat.isBot = true
+      targetSeat.filled = true
+      this.savedSeatBindings = this.savedSeatBindings.map((b) =>
+        b.playerId === targetSeat.playerId ? { ...b, wasBot: true, resumeKey: null } : b,
+      )
+
+      if (this.gameState) {
+        this.gameState = {
+          ...this.gameState,
+          players: this.gameState.players.map((p) =>
+            p.id === targetSeat.playerId ? { ...p, isBot: true } : p,
+          ),
+          logs: [
+            `👢 Host mengeluarkan ${kickedName} (AFK) — kursi diambil alih oleh Bot AI!`,
+            ...this.gameState.logs,
+          ].slice(0, 40),
+        }
+        this.persistSession('autosave')
+      }
+
+      this.scheduleNextBotStep(500)
+      this.broadcastSnapshot()
+    })
+
     this.onMessage<{ playerId: string }>('claim_saved_seat', (client, payload) => {
       if (this.pausedByHost || !payload?.playerId) return
       const isWaitingResume = this.status === 'waiting' && this.isResumedRoom
@@ -1954,6 +2033,15 @@ export class MonopolyRoom extends Room {
         if (!freshAction) return
         this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
       }, stepDelay)
+      return
+    }
+
+    // Never rush or auto-bankrupt a player who is resolving debt (selling houses, mortgaging, trading, or amnesty)
+    if (
+      this.gameState.phase === 'awaiting_debt_settlement' ||
+      Boolean(this.gameState.pendingDebt) ||
+      Boolean(this.gameState.pendingAmnesty)
+    ) {
       return
     }
 

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
+  UserX,
   Wallet,
   X,
   Zap,
@@ -219,11 +220,15 @@ function WalletInvestmentCard({
 export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [confirmKickPlayerId, setConfirmKickPlayerId] = useState<string | null>(null)
   const game = useGameStore((s) => s.game)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const isAnimating = useGameStore((s) => s.isAnimating)
   const walletPlayerId = useGameStore((s) => s.walletPlayerId)
   const setWalletPlayerId = useGameStore((s) => s.setWalletPlayerId)
+  const onlineSessionId = useGameStore((s) => s.onlineSessionId)
+  const onlineHostSessionId = useGameStore((s) => s.onlineHostSessionId)
+  const kickOnlinePlayer = useGameStore((s) => s.kickOnlinePlayer)
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
@@ -274,9 +279,22 @@ export function PropertyWalletModal() {
     }
   }
 
+  const isHostOnline = Boolean(
+    playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
+  )
+  const canHostKickPlayer = Boolean(
+    isHostOnline &&
+      player &&
+      !player.isBot &&
+      !player.bankrupt &&
+      player.id !== localPlayerId &&
+      phase !== 'game_over',
+  )
+
   const closeModal = () => {
     setInspectTile(null)
     setSearchQuery('')
+    setConfirmKickPlayerId(null)
     setWalletPlayerId(null)
   }
 
@@ -357,6 +375,43 @@ export function PropertyWalletModal() {
                   </div>
                 </div>
               </div>
+              {canHostKickPlayer && player && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {confirmKickPlayerId === player.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmKickPlayerId(null)}
+                        className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-700"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          kickOnlinePlayer(player.id)
+                          setConfirmKickPlayerId(null)
+                          closeModal()
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow hover:bg-rose-500"
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                        Ya, Kick → Bot
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Keluarkan pemain AFK ini dari room dan ganti dengan Bot AI"
+                      onClick={() => setConfirmKickPlayerId(player.id)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/45 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/80 hover:bg-rose-900/80"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                      Kick (AFK)
+                    </button>
+                  )}
+                </div>
+              )}
               {phase === 'awaiting_debt_settlement' &&
                 pendingDebt &&
                 pendingDebt.playerId === player.id && (

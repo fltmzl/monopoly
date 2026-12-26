@@ -1190,6 +1190,7 @@ interface GameStoreState {
     diceSkin?: DiceSkinId
   }) => void
   toggleOnlineBotSeat: (seatIndex: number) => void
+  kickOnlinePlayer: (playerId: string) => void
   setOnlineSeatTeam: (seatIndex: number, teamId: TeamId) => void
   setOnlineTeamColor: (teamId: TeamId, color: string) => void
   setOnlineMaxPlayers: (maxPlayers: number) => void
@@ -2050,6 +2051,46 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         handoffLoading: false,
         handoffError: null,
       })
+    })
+
+    room.onMessage<{ roomId?: string; message?: string }>('room_kicked', (payload) => {
+      if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
+      clearSavedReconnectInfo(room.reconnectionToken)
+      clearOnlinePendingTimer()
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      void leaveActiveRoomSafely()
+      set((s) => ({
+        screen: 'lobby',
+        playMode: 'local',
+        onlineConnecting: false,
+        onlinePendingAction: false,
+        onlineError: payload?.message ?? 'Kamu dikeluarkan oleh Host dari room.',
+        onlineRoomId: null,
+        onlineRoomStatus: null,
+        onlineHostSessionId: null,
+        onlineSessionId: null,
+        localPlayerId: null,
+        onlineSeats: [],
+        onlineSaveId: null,
+        onlineIsResumedRoom: false,
+        onlinePausedByHost: false,
+        onlineSavedSeatBindings: [],
+        onlinePendingClaimants: [],
+        onlineTradeComposingPlayerId: null,
+        onlineVictoryGacha: null,
+        isAnimating: false,
+        isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
+        handoffModalOpen: false,
+        handoffTokenInfo: null,
+        handoffLoading: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+        sessionToken: s.sessionToken + 1,
+      }))
     })
 
     room.onMessage<RoomHandedOffPayload>('device_handed_off', (payload) => {
@@ -2938,6 +2979,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     toggleOnlineBotSeat: (seatIndex) => {
       activeRoomInstance?.send('toggle_bot_seat', { seatIndex })
+    },
+
+    kickOnlinePlayer: (playerId) => {
+      activeRoomInstance?.send('kick_player', { playerId })
     },
 
     setOnlineSeatTeam: (seatIndex, teamId) => {

@@ -3761,7 +3761,7 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
     expect(startAuction.state.phase).toBe('awaiting_auction')
     expect(startAuction.state.auction?.tileId).toBe(5)
 
-    // 3) District Economy (#37) -> Boom (+50%) then expires after 1 full round
+    // 3) District Economy (#37) -> Boom (+50%) then expires after 3 full rounds (6 turns for 2 players)
     const atEconStart: GameState = {
       ...base,
       owners: { 4: 'p1' },
@@ -3779,7 +3779,7 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
       sideIndex: 0,
       economyMode: 'boom',
     })
-    expect(setEcon.state.districtEconomy?.turnsRemaining).toBe(2)
+    expect(setEcon.state.districtEconomy?.turnsRemaining).toBe(6)
     const boomRent = calculateTileRent(
       propertyTile,
       setEcon.state.owners,
@@ -3797,13 +3797,21 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
     )
     expect(boomRent).toBe(Math.round((propertyTile.baseRent ?? 4) * 1.5))
 
-    const endP1 = gameReducer(setEcon.state, { type: 'END_TURN', playerId: 'p1' })
-    expect(endP1.state.districtEconomy?.turnsRemaining).toBe(1)
-    const endP2 = gameReducer(
-      { ...endP1.state, phase: 'awaiting_end_turn' },
-      { type: 'END_TURN', playerId: 'p2' },
+    let econState = setEcon.state
+    for (let t = 0; t < 5; t += 1) {
+      const pid = econState.players[econState.currentPlayerIndex].id
+      econState = gameReducer(
+        { ...econState, phase: 'awaiting_end_turn' },
+        { type: 'END_TURN', playerId: pid },
+      ).state
+    }
+    expect(econState.districtEconomy?.turnsRemaining).toBe(1)
+    const finalPid = econState.players[econState.currentPlayerIndex].id
+    const endEcon = gameReducer(
+      { ...econState, phase: 'awaiting_end_turn' },
+      { type: 'END_TURN', playerId: finalPid },
     )
-    expect(endP2.state.districtEconomy).toBeNull()
+    expect(endEcon.state.districtEconomy).toBeNull()
 
     // 4) Monument Buyout (#54) -> initial price=200 & rent=200, pay rent first then buyout 1.5x (300), then escalates price & rent to 300 (-> next buyout 450)
     const monumentTile = getTileById(54, 'mega_56')
