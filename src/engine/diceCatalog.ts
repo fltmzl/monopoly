@@ -101,7 +101,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.9,
     previewGradient: 'linear-gradient(135deg, #3b0764 0%, #7c3aed 55%, #fde047 100%)',
     faceTextureBasePath: '/dice-skins/magic-moon',
-    faceTextureExt: 'jpeg',
+    faceTextureExt: 'webp',
   },
   {
     id: 'future',
@@ -126,7 +126,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 1.0,
     previewGradient: 'linear-gradient(135deg, #0f172a 0%, #38bdf8 55%, #f1f5f9 100%)',
     faceTextureBasePath: '/dice-skins/future',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'first_place',
@@ -151,7 +151,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.45,
     previewGradient: 'linear-gradient(135deg, #991b1b 0%, #dc2626 50%, #facc15 100%)',
     faceTextureBasePath: '/dice-skins/first-place',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'conqueror',
@@ -176,7 +176,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 1.15,
     previewGradient: 'linear-gradient(135deg, #1e293b 0%, #64748b 50%, #ea580c 100%)',
     faceTextureBasePath: '/dice-skins/conqueror',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'poring',
@@ -201,7 +201,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipColorHighlight: '#fff1f2',
     previewGradient: 'linear-gradient(135deg, #f472b6 0%, #fbcfe8 100%)',
     faceTextureBasePath: '/dice-skins/poring',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'soda_cat',
@@ -226,7 +226,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipColorHighlight: '#f0f9ff',
     previewGradient: 'linear-gradient(135deg, #0ea5e9 0%, #bae6fd 100%)',
     faceTextureBasePath: '/dice-skins/soda-cat',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'sakura',
@@ -247,7 +247,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipColorHighlight: '#ec4899',
     previewGradient: 'linear-gradient(135deg, #fff1f2 0%, #f9a8d4 100%)',
     faceTextureBasePath: '/dice-skins/sakura',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'dragon',
@@ -270,7 +270,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 1.0,
     previewGradient: 'linear-gradient(135deg, #09090b 0%, #3f3f46 50%, #f59e0b 100%)',
     faceTextureBasePath: '/dice-skins/dragon',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'crystal',
@@ -297,7 +297,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.75,
     previewGradient: 'linear-gradient(135deg, #3b82f6 0%, #bae6fd 55%, #ffffff 100%)',
     faceTextureBasePath: '/dice-skins/crystal',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'card',
@@ -320,7 +320,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.3,
     previewGradient: 'linear-gradient(135deg, #111827 0%, #991b1b 52%, #eab308 100%)',
     faceTextureBasePath: '/dice-skins/card',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
   {
     id: 'black_cat',
@@ -345,7 +345,7 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.55,
     previewGradient: 'linear-gradient(135deg, #18181b 0%, #27272a 55%, #fbbf24 100%)',
     faceTextureBasePath: '/dice-skins/black-cat',
-    faceTextureExt: 'png',
+    faceTextureExt: 'webp',
   },
 ] as const
 
