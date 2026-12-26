@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Loader2, Lock, LogIn, LogOut, Sparkles, Trophy, UserPlus } from 'lucide-react'
-import { DICE_SKINS } from '../../engine'
+import { DICE_SKINS, getPlayerTitleMeta, getTitleRecapSummary } from '../../engine'
 import { useGameStore } from '../../store/gameStore'
 import { GameBadge } from './GameBadge'
 import { GameButton } from './GameButton'
@@ -19,16 +19,38 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
   const [usernameInput, setUsernameInput] = useState('')
 
   if (accountProfile) {
+    const dominantTitleMeta = getPlayerTitleMeta(accountProfile.dominantTitle)
+    const recapItems = getTitleRecapSummary(accountProfile.titleCounts, 3)
+    const recapTooltip =
+      recapItems.length > 0
+        ? `Rekap Gelar: ${recapItems
+            .map((r) => {
+              const m = getPlayerTitleMeta(r.titleId)
+              return m ? `${m.emoji} ${m.label} (${r.count}x)` : ''
+            })
+            .filter(Boolean)
+            .join(' • ')}`
+        : undefined
+
     return (
       <div className="rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
               <span className="truncate font-display text-sm font-extrabold text-white">
                 @{accountProfile.username}
               </span>
               <GameBadge tone="emerald">TERDAFTAR</GameBadge>
+              {dominantTitleMeta && (
+                <span
+                  title={recapTooltip ?? dominantTitleMeta.tagline}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black ${dominantTitleMeta.badgeClass}`}
+                >
+                  <span>{dominantTitleMeta.emoji}</span>
+                  <span>{dominantTitleMeta.label}</span>
+                </span>
+              )}
             </div>
             {!compact && (
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-300">

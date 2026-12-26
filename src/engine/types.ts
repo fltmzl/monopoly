@@ -1,4 +1,5 @@
 import type { DiceSkinId } from './diceCatalog'
+import type { CodingChallenge } from './codingChallenges'
 
 export type ColorGroup =
   | 'brown'
@@ -123,6 +124,8 @@ export type PassiveSkillId =
   | 'rent_skimmer'
   | 'hush_money'
   | 'loan_shark'
+  | 'overclock'
+  | 'packet_sniffer'
 
 export type ActiveSkillId =
   | 'precision_roll'
@@ -138,6 +141,8 @@ export type ActiveSkillId =
   | 'scapegoat_bill'
   | 'curse_roll'
   | 'police_trap'
+  | 'skill_spoof'
+  | 'packet_split'
 
 export type CardEffect =
   | { kind: 'cash'; delta: number }
@@ -164,6 +169,7 @@ export type CardEffect =
   | { kind: 'charter_flight' }
   | { kind: 'demolish_house' }
   | { kind: 'embargo_group' }
+  | { kind: 'seize_investor' }
   | { kind: 'deport_opponent' }
   | {
       kind: 'risk_choice'
@@ -193,6 +199,7 @@ export type CardEffect =
   | { kind: 'fly_best_unowned'; fallbackCash: number }
   | { kind: 'double_go_salary_card' }
   | { kind: 'tax_free_refund'; amountPerRicherOpponent: number; fallbackCash: number }
+  | { kind: 'coding_bounty'; rewardCash: number; speedBonusCash: number }
 
 export interface GameCard {
   id: string
@@ -200,6 +207,33 @@ export interface GameCard {
   title: string
   description: string
   effect: CardEffect
+}
+
+export type PlayerTitleId =
+  | 'tukang_palak'
+  | 'penghuni_penjara'
+  | 'juragan_tanah'
+  | 'raja_kontraktor'
+  | 'korban_palak'
+  | 'makelar_licik'
+  | 'anak_hoki'
+  | 'korban_bangkrut'
+  | 'sultan_tajir'
+  | 'bandar_lelang'
+  | 'tukang_sabotase'
+  | 'turis_abadi'
+
+export interface PlayerMatchStats {
+  rentCollected: number
+  rentPaid: number
+  timesJailed: number
+  propertiesBought: number
+  buildingsBuilt: number
+  tradesCompleted: number
+  auctionsWon: number
+  doublesRolled: number
+  skillsUsed: number
+  bankruptAtTurn: number | null
 }
 
 export interface Player {
@@ -210,6 +244,7 @@ export interface Player {
   teamId?: TeamId | null
   token: TokenShape
   diceSkin?: DiceSkinId
+  careerTitle?: PlayerTitleId | null
   cash: number
   position: number
   laps: number
@@ -229,6 +264,7 @@ export interface Player {
   rentImmunity?: boolean
   scapegoatBillActive?: boolean
   cursedLowRoll?: boolean
+  packetSplitActive?: boolean
   doubleGoSalary?: boolean
   queuedRollTotal?: number | null
   queuedRollParity?: 'odd' | 'even' | null
@@ -299,6 +335,7 @@ export type CardTargetKind =
   | 'charter_flight'
   | 'demolish_house'
   | 'embargo_group'
+  | 'seize_investor'
   | 'deport_opponent'
   | 'yeet_opponent'
   | 'risk_choice'
@@ -307,12 +344,16 @@ export type CardTargetKind =
   | 'pickpocket'
   | 'hijack_property'
   | 'curse_roll'
+  | 'packet_sniffer'
+  | 'skill_spoof'
+  | 'packet_split'
 
 export interface PendingCardAction {
   kind: CardTargetKind
   playerId: string
   cardTitle: string
   sourceSkillId?: ActiveSkillId
+  overrideCooldown?: number
   nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
   diceTotal?: number
   allowDoubleRollAgain?: boolean
@@ -322,6 +363,10 @@ export interface PendingCardAction {
   riskLoseCash?: number
   riskMinRoll?: number
   requireFullGroupEven?: boolean
+  sniffDeck?: CardDeckType
+  sniffCardIndices?: [number, number]
+  sniffTileId?: number
+  splitDice?: [number, number]
 }
 
 export interface PendingDebt {
@@ -388,6 +433,53 @@ export type SpecialActionKind =
   | 'monument_buyout'
   | 'airport_teleport'
 
+export type RpsChoice = 'rock' | 'paper' | 'scissors'
+export type DuelMode = 'rps' | 'coding'
+
+export interface PendingCodingChallenge {
+  id: string
+  kind: 'jail_hack' | 'bounty_card'
+  playerId: string
+  challenge: CodingChallenge
+  startedAt: number
+  deadlineAt: number
+  nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn'
+  rewardCash: number
+  speedBonusCash: number
+}
+
+export type DuelStake =
+  | { kind: 'cash'; amount: number }
+  | { kind: 'cash_percent_10' }
+  | { kind: 'property'; challengerTileId: number; targetTileId: number }
+  | {
+      kind: 'property_and_cash'
+      challengerTileId: number
+      challengerCash: number
+      targetTileId: number
+      targetCash: number
+    }
+  | { kind: 'building'; challengerTileId: number; targetTileId: number }
+
+export interface DuelState {
+  id: string
+  tileId: number
+  challengerId: string
+  targetId: string
+  mode?: DuelMode
+  stake: DuelStake
+  status: 'proposed' | 'choosing' | 'resolved'
+  deadlineAt: number | null
+  challengerChoice: RpsChoice | null
+  targetChoice: RpsChoice | null
+  codingChallenge?: CodingChallenge | null
+  challengerAnswerIndex?: number | null
+  targetAnswerIndex?: number | null
+  winnerId: string | null
+  isDraw: boolean
+  summaryText?: string
+}
+
 export interface PendingSpecialAction {
   kind: SpecialActionKind
   playerId: string
@@ -424,6 +516,8 @@ export interface GameConfig {
   investorCardsEnabled?: boolean
   rentPhasePace?: RentPhasePace
   teamMode?: boolean
+  duelEnabled?: boolean
+  codingEnabled?: boolean
 }
 
 export interface GameState {
@@ -443,6 +537,11 @@ export interface GameState {
   auction: AuctionState | null
   pendingTrade: TradeOffer | null
   pendingAmnesty: AmnestyOffer | null
+  pendingDuel?: DuelState | null
+  duelUsedThisTurn?: boolean
+  pendingCodingChallenge?: PendingCodingChallenge | null
+  jailHackTriedThisTurn?: boolean
+  usedCodingPatterns?: string[]
   pendingDebt: PendingDebt | null
   pendingRent: PendingRent | null
   pendingInvestmentOffer?: PendingInvestmentOffer | null
@@ -468,6 +567,7 @@ export interface GameState {
   lastDrawnCard: { card: GameCard; playerId: string } | null
   winnerId: string | null
   winnerTeamId?: TeamId | null
+  playerStats?: Record<string, PlayerMatchStats>
   logs: string[]
 }
 
@@ -661,6 +761,52 @@ export type GameAction =
   | {
       type: 'SKIP_SPECIAL_ACTION'
       playerId: string
+    }
+  | {
+      type: 'PROPOSE_DUEL'
+      playerId: string
+      targetId: string
+      stake: DuelStake
+      mode?: DuelMode
+    }
+  | {
+      type: 'ACCEPT_DUEL'
+      playerId: string
+    }
+  | {
+      type: 'REJECT_DUEL'
+      playerId: string
+    }
+  | {
+      type: 'SUBMIT_DUEL_CHOICE'
+      playerId: string
+      choice: RpsChoice
+    }
+  | {
+      type: 'SUBMIT_DUEL_CODING_ANSWER'
+      playerId: string
+      optionIndex: number
+    }
+  | {
+      type: 'TIMEOUT_DUEL'
+      playerId?: string
+    }
+  | {
+      type: 'CLOSE_DUEL_RESULT'
+      playerId: string
+    }
+  | {
+      type: 'START_JAIL_HACK'
+      playerId: string
+    }
+  | {
+      type: 'SUBMIT_CODING_ANSWER'
+      playerId: string
+      optionIndex: number
+    }
+  | {
+      type: 'TIMEOUT_CODING_CHALLENGE'
+      playerId?: string
     }
   | {
       type: 'END_TURN'
@@ -1065,6 +1211,22 @@ export type GameEvent =
       refund: number
     }
   | {
+      type: 'DUEL_PROPOSED'
+      duel: DuelState
+    }
+  | {
+      type: 'DUEL_ACCEPTED'
+      duel: DuelState
+    }
+  | {
+      type: 'DUEL_REJECTED'
+      duel: DuelState
+    }
+  | {
+      type: 'DUEL_RESOLVED'
+      duel: DuelState
+    }
+  | {
       type: 'FESTIVAL_SET'
       playerId: string
       tileId: number
@@ -1109,4 +1271,5 @@ export interface PlayerSetupConfig {
   teamId?: TeamId | null
   token: TokenShape
   diceSkin?: DiceSkinId
+  careerTitle?: PlayerTitleId | null
 }

@@ -9,6 +9,7 @@ import { Dice3D } from './Dice3D'
 import { MoneyTransfer3DFX } from './MoneyTransfer3DFX'
 import { TableEnvironment3D } from './TableEnvironment3D'
 import { Token3D } from './Token3D'
+import { VictoryPodium3D } from './VictoryPodium3D'
 
 const SUNSET_SPARK_GEO = new THREE.OctahedronGeometry(0.055, 0)
 const SUNSET_SPARK_MAT = new THREE.MeshBasicMaterial({
@@ -174,6 +175,8 @@ export function MonopolyScene() {
             isCurrentTurn={player.id === currentPlayerId}
           />
         ))}
+
+        <VictoryPodium3D />
 
         <CameraRig />
       </Canvas>

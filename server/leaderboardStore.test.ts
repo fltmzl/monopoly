@@ -201,4 +201,69 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('tracks career funny titles and dynamically updates dominant title by frequency', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'polyville-titles-'))
+    const store = createLeaderboardStore(join(dir, 'test.sqlite'))
+    try {
+      store.registerUsername('Raka')
+      store.registerUsername('Dina')
+
+      store.recordMultiplayerMatchResult({
+        matchId: 'title-match-1',
+        roomCode: 'TTL1',
+        humanUsernames: ['Raka', 'Dina'],
+        winnerUsername: 'Raka',
+        playerCount: 2,
+        turnNumber: 20,
+        playerTitles: {
+          Raka: 'tukang_palak',
+          Dina: 'penghuni_penjara',
+        },
+      })
+
+      expect(store.getProfileByUsername('Raka')?.dominantTitle).toBe('tukang_palak')
+      expect(store.getProfileByUsername('Dina')?.dominantTitle).toBe('penghuni_penjara')
+
+      // Raka gets penghuni_penjara twice -> dominant title shifts dynamically!
+      store.recordMultiplayerMatchResult({
+        matchId: 'title-match-2',
+        roomCode: 'TTL2',
+        humanUsernames: ['Raka', 'Dina'],
+        winnerUsername: 'Dina',
+        playerCount: 2,
+        turnNumber: 22,
+        playerTitles: {
+          Raka: 'penghuni_penjara',
+          Dina: 'sultan_tajir',
+        },
+      })
+      store.recordMultiplayerMatchResult({
+        matchId: 'title-match-3',
+        roomCode: 'TTL3',
+        humanUsernames: ['Raka', 'Dina'],
+        winnerUsername: 'Dina',
+        playerCount: 2,
+        turnNumber: 25,
+        playerTitles: {
+          Raka: 'penghuni_penjara',
+          Dina: 'sultan_tajir',
+        },
+      })
+
+      const raka = store.getProfileByUsername('Raka')
+      expect(raka?.dominantTitle).toBe('penghuni_penjara')
+      expect(raka?.titleCounts?.penghuni_penjara).toBe(2)
+      expect(raka?.titleCounts?.tukang_palak).toBe(1)
+
+      const leaderboard = store.getLeaderboard(10)
+      const dinaRow = leaderboard.find((e) => e.username === 'Dina')
+      const rakaRow = leaderboard.find((e) => e.username === 'Raka')
+      expect(dinaRow?.dominantTitle).toBe('sultan_tajir')
+      expect(rakaRow?.dominantTitle).toBe('penghuni_penjara')
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

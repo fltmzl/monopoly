@@ -107,6 +107,22 @@ export const PASSIVE_SKILLS: readonly PassiveSkillDef[] = [
     description:
       'Setiap kali lawan menggadaikan properti, kamu langsung dapat komisi +$50; biaya tebus gadai mereka juga +10% masuk ke kasmu.',
   },
+  {
+    id: 'overclock',
+    name: 'Overclock CPU',
+    emoji: '⚡',
+    shortLabel: 'Cooldown -1 (MULAI / Kembar)',
+    description:
+      'Setiap kali kamu melewati/mendarat di MULAI atau lempar dadu kembar (double), cooldown Skill Aktifmu langsung berkurang ekstra -1!',
+  },
+  {
+    id: 'packet_sniffer',
+    name: 'Packet Sniffer',
+    emoji: '🕵️',
+    shortLabel: 'Intip 2 Kartu Pilih 1',
+    description:
+      'Saat mendarat di petak Undian atau Paspor Traveling, kamu mengintip 2 kartu teratas dan bebas memilih 1 untuk dipakai!',
+  },
 ] as const
 
 export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
@@ -233,6 +249,26 @@ export const ACTIVE_SKILLS: readonly ActiveSkillDef[] = [
     shortLabel: 'Pasang Razia Penjara',
     description:
       'Pasang 1 jebakan Razia Polisi tersembunyi di petak pilihan (maks 1 aktif). Lawan yang mendarat di sana langsung masuk Penjara!',
+  },
+  {
+    id: 'skill_spoof',
+    name: 'Spoofing Skill',
+    emoji: '🎭',
+    cooldown: 5,
+    needsTargetModal: true,
+    shortLabel: 'Kloning Skill Aktif Lawan',
+    description:
+      'Pilih 1 lawan dan kloning serta langsung jalankan Skill Aktif miliknya pada giliran ini!',
+  },
+  {
+    id: 'packet_split',
+    name: 'Packet Split',
+    emoji: '🎯',
+    cooldown: 4,
+    needsTargetModal: false,
+    shortLabel: 'Pilih Dadu 1 / Dadu 2 / Total',
+    description:
+      'Aktifkan sebelum melempar dadu: setelah 2 dadu keluar, kamu bebas memilih maju sejauh Dadu 1, Dadu 2, atau Total keduanya!',
   },
 ] as const
 

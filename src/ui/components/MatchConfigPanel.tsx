@@ -438,6 +438,7 @@ export function MatchConfigPanel({
             {config.firstRoundSafe ? ' • Aman Putaran 1' : ''}
             {config.countryBuyFirst ? ' • Buy First Negara' : ''}
             {config.investorCardsEnabled !== false ? ' • Investor Kompleks' : ''}
+            {config.codingEnabled ? ' • Mode Ngoding' : ''}
             {` • Fase ${paceMeta.name}`}
             {isTeamMode ? ' • Mode Team' : ' • Solo FFA'}
             {isSkillsOn ? (isRandomSkills ? ' • Skill Acak' : ' • Pilih Skill') : ' • Tanpa Skill'}
@@ -601,6 +602,22 @@ export function MatchConfigPanel({
             checked={config.investorCardsEnabled !== false}
             disabled={readOnly}
             onChange={(investorCardsEnabled) => onChange({ investorCardsEnabled })}
+          />
+
+          <ToggleRuleRow
+            label="Duel Suit Batu-Gunting-Kertas"
+            description="Saat berhenti di petak yang sama dengan lawan, boleh tantang Suit (kesepakatan bersama, taruhan uang/properti/bangunan)"
+            checked={config.duelEnabled !== false}
+            disabled={readOnly}
+            onChange={(duelEnabled) => onChange({ duelEnabled })}
+          />
+
+          <ToggleRuleRow
+            label="Mode Ngoding & Bug Bounty (Opsional)"
+            description="Aktifkan Hack Penjara, kartu proyek Bug Bounty, & mode Duel Adu Cepat Ngoding (soal acak, default nonaktif)"
+            checked={Boolean(config.codingEnabled)}
+            disabled={readOnly}
+            onChange={(codingEnabled) => onChange({ codingEnabled })}
           />
 
           <div className="rounded-xl border border-white/10 bg-slate-950/60 p-2.5">

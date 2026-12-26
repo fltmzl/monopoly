@@ -25,7 +25,9 @@ import {
   resolveCardTargetTileId,
 } from './boardData'
 import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS, localizeCardForBoard } from './cards'
+import { generateDynamicCodingChallenge } from './codingChallenges'
 import { normalizeDiceSkinId } from './diceCatalog'
+import { createEmptyPlayerMatchStats } from './titles'
 import {
   ACTIVE_SKILLS,
   PASSIVE_SKILLS,
@@ -35,6 +37,7 @@ import {
   getPickpocketAmount,
 } from './skills'
 import type {
+  ActiveSkillId,
   AmnestyOffer,
   AuctionState,
   CardDeckType,
@@ -42,12 +45,18 @@ import type {
   ColorGroup,
   ComplexInvestment,
   DistrictEconomyState,
+  DuelMode,
+  DuelStake,
+  DuelState,
   GameAction,
   GameCard,
   GameConfig,
   GameEvent,
   GameState,
   HeldDeckCard,
+  PendingCodingChallenge,
+  PlayerMatchStats,
+  RpsChoice,
   HiddenTrap,
   HiddenTrapKind,
   PassiveSkillId,
@@ -1220,6 +1229,7 @@ export function createInitialGameState(
       teamId,
       token: s.token,
       diceSkin: normalizeDiceSkinId(s.diceSkin),
+      careerTitle: s.careerTitle ?? null,
       cash: config.startingCash,
       position: 0,
       laps: 0,
@@ -1286,6 +1296,11 @@ export function createInitialGameState(
     auction: null,
     pendingTrade: null,
     pendingAmnesty: null,
+    pendingDuel: null,
+    duelUsedThisTurn: false,
+    pendingCodingChallenge: null,
+    jailHackTriedThisTurn: false,
+    usedCodingPatterns: [],
     pendingDebt: null,
     pendingRent: null,
     pendingInvestmentOffer: null,
@@ -1311,6 +1326,7 @@ export function createInitialGameState(
     lastDrawnCard: null,
     winnerId: null,
     winnerTeamId: null,
+    playerStats: Object.fromEntries(players.map((p) => [p.id, createEmptyPlayerMatchStats()])),
     logs: [
       chooseSkills
         ? 'Persiapan Skill: Setiap pemain memilih 1 Skill Pasif & 1 Skill Aktif sebelum undi urutan!'
@@ -1615,6 +1631,11 @@ export function normalizeGameState(
     pendingTrade,
     pendingAmnesty:
       phase === 'awaiting_debt_settlement' && pendingDebt?.creditorId ? rawPendingAmnesty : null,
+    pendingDuel: raw.pendingDuel ?? null,
+    duelUsedThisTurn: Boolean(raw.duelUsedThisTurn),
+    pendingCodingChallenge: raw.pendingCodingChallenge ?? null,
+    jailHackTriedThisTurn: Boolean(raw.jailHackTriedThisTurn),
+    usedCodingPatterns: Array.isArray(raw.usedCodingPatterns) ? raw.usedCodingPatterns : [],
     pendingDebt,
     pendingRent,
     pendingInvestmentOffer,
@@ -1840,8 +1861,163 @@ function syncRentPhaseFromBoardRound(result: ReducerResult): ReducerResult {
   }
 }
 
+function accumulatePlayerMatchStats(
+  prevState: GameState,
+  result: ReducerResult,
+  action: GameAction,
+): ReducerResult {
+  const { state, events } = result
+  if (state === prevState && events.length === 0) return result
+
+  let stats: Record<string, PlayerMatchStats> | null = null
+  const ensureStats = () => {
+    if (!stats) {
+      stats = { ...(state.playerStats ?? {}) }
+    }
+    return stats
+  }
+  const bump = (
+    playerId: string | null | undefined,
+    mutate: (entry: PlayerMatchStats) => void,
+  ) => {
+    if (!playerId) return
+    const map = ensureStats()
+    const current = map[playerId]
+      ? { ...map[playerId] }
+      : createEmptyPlayerMatchStats()
+    mutate(current)
+    map[playerId] = current
+  }
+
+  if (action.type === 'ACTIVATE_ACTIVE_SKILL' && state !== prevState) {
+    bump(action.playerId, (s) => {
+      s.skillsUsed += 1
+    })
+  }
+
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'RENT_PAID':
+        if (ev.amount > 0) {
+          bump(ev.fromPlayerId, (s) => {
+            s.rentPaid += ev.amount
+          })
+          bump(ev.toPlayerId, (s) => {
+            s.rentCollected += ev.amount
+          })
+        }
+        break
+      case 'SENT_TO_JAIL':
+        bump(ev.playerId, (s) => {
+          s.timesJailed += 1
+        })
+        break
+      case 'PROPERTY_BOUGHT':
+        bump(ev.playerId, (s) => {
+          s.propertiesBought += 1
+        })
+        break
+      case 'HOUSE_BUILT':
+        bump(ev.playerId, (s) => {
+          s.buildingsBuilt += 1
+        })
+        break
+      case 'TRADE_COMPLETED':
+        bump(ev.trade.fromPlayerId, (s) => {
+          s.tradesCompleted += 1
+        })
+        bump(ev.trade.toPlayerId, (s) => {
+          s.tradesCompleted += 1
+        })
+        break
+      case 'AUCTION_ENDED':
+        if (ev.winnerId) {
+          bump(ev.winnerId, (s) => {
+            s.auctionsWon += 1
+          })
+        }
+        break
+      case 'DICE_ROLLED':
+        if (ev.isDouble) {
+          bump(ev.playerId, (s) => {
+            s.doublesRolled += 1
+          })
+        }
+        break
+      case 'PLAYER_BANKRUPT':
+        bump(ev.playerId, (s) => {
+          if (s.bankruptAtTurn === null) {
+            s.bankruptAtTurn = state.turnNumber
+          }
+        })
+        break
+      default:
+        break
+    }
+  }
+
+  if (!stats) return result
+  return {
+    ...result,
+    state: {
+      ...state,
+      playerStats: stats,
+    },
+  }
+}
+
+function applyOverclockPassive(result: ReducerResult): ReducerResult {
+  const { state, events } = result
+  if (events.length === 0) return result
+
+  const jailedIds = new Set(
+    events
+      .filter((e): e is Extract<GameEvent, { type: 'SENT_TO_JAIL' }> => e.type === 'SENT_TO_JAIL')
+      .map((e) => e.playerId),
+  )
+
+  const reductions = new Map<string, number>()
+  for (const ev of events) {
+    if (ev.type === 'PASSED_GO') {
+      reductions.set(ev.playerId, (reductions.get(ev.playerId) ?? 0) + 1)
+    } else if (ev.type === 'DICE_ROLLED' && ev.isDouble && !jailedIds.has(ev.playerId)) {
+      reductions.set(ev.playerId, (reductions.get(ev.playerId) ?? 0) + 1)
+    }
+  }
+  if (reductions.size === 0) return result
+
+  let changed = false
+  let logs = state.logs
+  const players = state.players.map((p) => {
+    const dec = reductions.get(p.id) ?? 0
+    if (dec <= 0 || p.passiveSkill !== 'overclock') return p
+    const curCd = p.activeSkillCooldown ?? 0
+    if (curCd <= 0) return p
+    changed = true
+    const nextCd = Math.max(0, curCd - dec)
+    const actualDec = curCd - nextCd
+    logs = appendLog(
+      logs,
+      `⚡ Overclock CPU! Cooldown skill ${p.name} berkurang ekstra -${actualDec} (sisa ${nextCd}).`,
+    )
+    return { ...p, activeSkillCooldown: nextCd }
+  })
+
+  if (!changed) return result
+  return {
+    ...result,
+    state: {
+      ...state,
+      players,
+      logs,
+    },
+  }
+}
+
 export function gameReducer(state: GameState, action: GameAction): ReducerResult {
-  return syncRentPhaseFromBoardRound(reduceGameAction(state, action))
+  const reduced = syncRentPhaseFromBoardRound(reduceGameAction(state, action))
+  const overclocked = applyOverclockPassive(reduced)
+  return accumulatePlayerMatchStats(state, overclocked, action)
 }
 
 function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
@@ -1887,6 +2063,48 @@ function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
   }
 
   if (state.pendingAmnesty) {
+    return { state, events: [] }
+  }
+
+  // Coding challenge (Jail Hack or Bug Bounty card)
+  if (
+    action.type === 'SUBMIT_CODING_ANSWER' ||
+    action.type === 'TIMEOUT_CODING_CHALLENGE'
+  ) {
+    if (!state.pendingCodingChallenge) return { state, events: [] }
+    if (action.type === 'SUBMIT_CODING_ANSWER') {
+      return handleSubmitCodingAnswer(state, action.playerId, action.optionIndex)
+    }
+    return handleTimeoutCodingChallenge(state)
+  }
+
+  if (state.pendingCodingChallenge) {
+    return { state, events: [] }
+  }
+
+  // Duel RPS / Speed Coding actions can be sent by either challenger or target regardless of turn owner
+  if (
+    action.type === 'ACCEPT_DUEL' ||
+    action.type === 'REJECT_DUEL' ||
+    action.type === 'SUBMIT_DUEL_CHOICE' ||
+    action.type === 'SUBMIT_DUEL_CODING_ANSWER' ||
+    action.type === 'TIMEOUT_DUEL' ||
+    action.type === 'CLOSE_DUEL_RESULT'
+  ) {
+    if (!state.pendingDuel) return { state, events: [] }
+    if (action.type === 'ACCEPT_DUEL') return handleAcceptDuel(state, action.playerId)
+    if (action.type === 'REJECT_DUEL') return handleRejectDuel(state, action.playerId)
+    if (action.type === 'SUBMIT_DUEL_CHOICE') {
+      return handleSubmitDuelChoice(state, action.playerId, action.choice)
+    }
+    if (action.type === 'SUBMIT_DUEL_CODING_ANSWER') {
+      return handleSubmitDuelCodingAnswer(state, action.playerId, action.optionIndex)
+    }
+    if (action.type === 'TIMEOUT_DUEL') return handleTimeoutDuel(state)
+    return handleCloseDuelResult(state, action.playerId)
+  }
+
+  if (state.pendingDuel) {
     return { state, events: [] }
   }
 
@@ -1961,6 +2179,10 @@ function reduceGameAction(state: GameState, action: GameAction): ReducerResult {
       return handleResolveSpecialAction(state, currentPlayer, action)
     case 'SKIP_SPECIAL_ACTION':
       return handleSkipSpecialAction(state, currentPlayer)
+    case 'PROPOSE_DUEL':
+      return handleProposeDuel(state, currentPlayer, action.targetId, action.stake, action.mode)
+    case 'START_JAIL_HACK':
+      return handleStartJailHack(state, currentPlayer)
     case 'END_TURN':
       return handleEndTurn(state, currentPlayer)
     default:
@@ -2074,10 +2296,74 @@ function handleActivateActiveSkill(state: GameState, currentPlayer: Player): Red
   if (!skillDef || (currentPlayer.activeSkillCooldown ?? 0) > 0) {
     return { state, events: [] }
   }
+  return executeActiveSkillById(state, currentPlayer, skillDef.id, skillDef.cooldown)
+}
+
+function executeActiveSkillById(
+  state: GameState,
+  currentPlayer: Player,
+  skillId: ActiveSkillId,
+  cooldownToApply: number,
+): ReducerResult {
+  const skillDef = getActiveSkill(skillId)
+  if (!skillDef) return { state, events: [] }
 
   const withCooldownPlayers = state.players.map((p) =>
-    p.id === currentPlayer.id ? { ...p, activeSkillCooldown: skillDef.cooldown } : p,
+    p.id === currentPlayer.id ? { ...p, activeSkillCooldown: cooldownToApply } : p,
   )
+
+  if (skillDef.id === 'packet_split') {
+    if (currentPlayer.inJail || currentPlayer.packetSplitActive) {
+      return { state, events: [] }
+    }
+    const players = withCooldownPlayers.map((p) =>
+      p.id === currentPlayer.id ? { ...p, packetSplitActive: true } : p,
+    )
+    const summary = 'Setelah lempar dadu, bebas pilih langkah Dadu 1, Dadu 2, atau Total!'
+    return {
+      state: {
+        ...state,
+        players,
+        logs: appendLog(
+          state.logs,
+          `🎯 ${currentPlayer.name} mengaktifkan Packet Split — bebas pilih langkah Dadu 1 / Dadu 2 / Total!`,
+        ),
+      },
+      events: [
+        { type: 'ACTIVE_SKILL_USED', playerId: currentPlayer.id, skillId: skillDef.id, summary },
+      ],
+    }
+  }
+
+  if (skillDef.id === 'skill_spoof') {
+    const spoofableOpponents = state.players.filter(
+      (p) =>
+        !p.bankrupt &&
+        p.id !== currentPlayer.id &&
+        Boolean(p.activeSkill) &&
+        p.activeSkill !== 'skill_spoof',
+    )
+    if (spoofableOpponents.length === 0) return { state, events: [] }
+    return {
+      state: {
+        ...state,
+        players: withCooldownPlayers,
+        phase: 'awaiting_card_target',
+        pendingCardAction: {
+          kind: 'skill_spoof',
+          playerId: currentPlayer.id,
+          cardTitle: `${skillDef.emoji} ${skillDef.name}`,
+          sourceSkillId: skillDef.id,
+          nextPhaseAfter: 'awaiting_roll',
+        },
+        logs: appendLog(
+          state.logs,
+          `🎭 ${currentPlayer.name} mengaktifkan Spoofing Skill — pilih 1 lawan untuk dikloning Skill Aktifnya!`,
+        ),
+      },
+      events: [],
+    }
+  }
 
   if (skillDef.id === 'precision_roll') {
     if (
@@ -2958,6 +3244,34 @@ function handleRollDice(
       reason: 'Raja Kembar (+$100)',
     })
     logs = appendLog(logs, `🎲 Raja Kembar! ${currentPlayer.name} mendapat bonus +$100!`)
+  }
+
+  if (currentPlayer.packetSplitActive) {
+    const splitPlayers = nextStateForMove.players.map((p) =>
+      p.id === currentPlayer.id ? { ...p, packetSplitActive: false } : p,
+    )
+    return {
+      state: {
+        ...nextStateForMove,
+        players: splitPlayers,
+        lastDice: dice,
+        doublesCount: nextDoublesCount,
+        phase: 'awaiting_card_target',
+        pendingCardAction: {
+          kind: 'packet_split',
+          playerId: currentPlayer.id,
+          cardTitle: '🎯 Packet Split — Pilih Langkah',
+          nextPhaseAfter: isDouble ? 'awaiting_roll' : 'awaiting_end_turn',
+          splitDice: dice,
+          allowDoubleRollAgain: isDouble,
+        },
+        logs: appendLog(
+          logs,
+          `🎯 Packet Split! ${currentPlayer.name} melempar ${d1} & ${d2} — pilih maju ${d1}, ${d2}, atau ${diceTotal} petak!`,
+        ),
+      },
+      events,
+    }
   }
 
   return resolveBoardMovement(
@@ -5001,6 +5315,45 @@ function resolveTileLanding(
 
   if ((landedTile.type === 'chance' || landedTile.type === 'community_chest') && cardDepth < 2) {
     const deck: CardDeckType = landedTile.type === 'chance' ? 'chance' : 'community_chest'
+    if (player.passiveSkill === 'packet_sniffer') {
+      const order = deck === 'chance' ? state.chanceOrder : state.communityChestOrder
+      if (order.length >= 2) {
+        const cursor = deck === 'chance' ? state.chanceCursor : state.communityChestCursor
+        const pos0 = cursor > 0 && cursor < order.length ? cursor : 0
+        const pos1 = (pos0 + 1) % order.length
+        const idx0 = order[pos0]
+        const idx1 = order[pos1]
+        if (idx0 !== idx1) {
+          return {
+            state: {
+              ...state,
+              phase: 'awaiting_card_target',
+              pendingCardAction: {
+                kind: 'packet_sniffer',
+                playerId,
+                cardTitle:
+                  deck === 'chance'
+                    ? '🕵️ Packet Sniffer — Pilih 1 dari 2 Kartu Undian'
+                    : '🕵️ Packet Sniffer — Pilih 1 dari 2 Paspor Traveling',
+                nextPhaseAfter:
+                  fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn',
+                diceTotal,
+                allowDoubleRollAgain,
+                cardDepth,
+                sniffDeck: deck,
+                sniffCardIndices: [idx0, idx1],
+                sniffTileId: landedTile.id,
+              },
+              logs: appendLog(
+                state.logs,
+                `🕵️ Packet Sniffer! ${player.name} mengintip 2 kartu teratas untuk memilih 1!`,
+              ),
+            },
+            events,
+          }
+        }
+      }
+    }
     const drawn = drawCardFromDeck(state, deck)
     const card = drawn.card
     if (!card) {
@@ -7744,6 +8097,214 @@ function handleResolveCardTarget(
     }
   }
 
+  if (cardAct.kind === 'packet_sniffer') {
+    const deck = cardAct.sniffDeck
+    const indices = cardAct.sniffCardIndices
+    if (!deck || !indices) return { state, events: [] }
+    const chosenIndex =
+      typeof action.targetTileId === 'number' && indices.includes(action.targetTileId)
+        ? action.targetTileId
+        : indices[0]
+    const unchosenIndex = indices[0] === chosenIndex ? indices[1] : indices[0]
+    const cards = deck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
+    const rawCard = cards[chosenIndex]
+    if (!rawCard) return { state, events: [] }
+    const card = localizeCardForBoard(rawCard, state.config)
+
+    const order = deck === 'chance' ? state.chanceOrder : state.communityChestOrder
+    const filtered = order.filter((idx) => idx !== chosenIndex && idx !== unchosenIndex)
+    const nextOrder = isHoldableCard(card)
+      ? [...filtered, unchosenIndex]
+      : [...filtered, unchosenIndex, chosenIndex]
+
+    const deckUpdatedState: GameState =
+      deck === 'chance'
+        ? { ...state, chanceOrder: nextOrder, chanceCursor: 0, pendingCardAction: null }
+        : { ...state, communityChestOrder: nextOrder, communityChestCursor: 0, pendingCardAction: null }
+
+    const pendingDrawnCard: PendingDrawnCard = {
+      card,
+      deck,
+      cardIndex: chosenIndex,
+      playerId: currentPlayer.id,
+      tileId: cardAct.sniffTileId ?? currentPlayer.position,
+      diceTotal: cardAct.diceTotal ?? 0,
+      allowDoubleRollAgain: Boolean(cardAct.allowDoubleRollAgain),
+      cardDepth: cardAct.cardDepth ?? 0,
+    }
+    const applied = handleApplyDrawnCard(
+      {
+        ...deckUpdatedState,
+        phase: 'awaiting_card_reveal',
+        lastDrawnCard: { card, playerId: currentPlayer.id },
+        pendingDrawnCard,
+        logs: appendLog(
+          deckUpdatedState.logs,
+          `🕵️ Packet Sniffer: ${currentPlayer.name} memilih kartu "${card.title}"!`,
+        ),
+      },
+      currentPlayer,
+    )
+    return {
+      state: applied.state,
+      events: [{ type: 'CARD_DRAWN', playerId: currentPlayer.id, card }, ...applied.events],
+    }
+  }
+
+  if (cardAct.kind === 'skill_spoof') {
+    const targetPid = action.targetPlayerId
+    const target = state.players.find(
+      (p) => p.id === targetPid && !p.bankrupt && p.id !== currentPlayer.id,
+    )
+    if (!target || !target.activeSkill || target.activeSkill === 'skill_spoof') {
+      return { state, events: [] }
+    }
+    const spoofCooldown = getActiveSkill('skill_spoof')?.cooldown ?? 5
+    const clearedState: GameState = {
+      ...state,
+      pendingCardAction: null,
+      phase: 'awaiting_roll',
+      logs: appendLog(
+        state.logs,
+        `🎭 Spoofing Skill! ${currentPlayer.name} mengkloning ${getActiveSkill(target.activeSkill)?.name ?? 'Skill'} milik ${target.name}!`,
+      ),
+    }
+    const executed = executeActiveSkillById(
+      clearedState,
+      currentPlayer,
+      target.activeSkill,
+      spoofCooldown,
+    )
+    // If cloned skill has no valid targets right now, give data ransom fallback (+$120) so Spoof never stalls
+    if (executed.state === clearedState && executed.events.length === 0) {
+      const fallbackCash = 120
+      const players = clearedState.players.map((p) =>
+        p.id === currentPlayer.id
+          ? { ...p, cash: p.cash + fallbackCash, activeSkillCooldown: spoofCooldown }
+          : p,
+      )
+      const fallbackEvents: GameEvent[] = [
+        {
+          type: 'CASH_ADJUSTED',
+          playerId: currentPlayer.id,
+          delta: fallbackCash,
+          reason: 'Spoofing Skill (Data Ransom)',
+        },
+        {
+          type: 'ACTIVE_SKILL_USED',
+          playerId: currentPlayer.id,
+          skillId: 'skill_spoof',
+          summary: `Kloning gagal target — dapat kompensasi +$${fallbackCash}!`,
+        },
+      ]
+      pushCashFlow(
+        fallbackEvents,
+        { kind: 'bank' },
+        { kind: 'player', playerId: currentPlayer.id },
+        fallbackCash,
+        'Spoofing Skill',
+      )
+      return {
+        state: {
+          ...clearedState,
+          players,
+          logs: appendLog(
+            clearedState.logs,
+            `🎭 Spoofing Skill: target skill kloning belum tersedia — ${currentPlayer.name} menyedot data +$${fallbackCash}!`,
+          ),
+        },
+        events: fallbackEvents,
+      }
+    }
+    return executed
+  }
+
+  if (cardAct.kind === 'packet_split') {
+    const splitDice = cardAct.splitDice
+    if (!splitDice) return { state, events: [] }
+    const [d1, d2] = splitDice
+    const allowedSteps = new Set([d1, d2, d1 + d2])
+    const chosenSteps =
+      typeof action.targetRollTotal === 'number' && allowedSteps.has(action.targetRollTotal)
+        ? action.targetRollTotal
+        : d1 + d2
+    const clearedState: GameState = {
+      ...state,
+      pendingCardAction: null,
+      logs: appendLog(
+        state.logs,
+        `🎯 Packet Split: ${currentPlayer.name} memilih melangkah ${chosenSteps} petak!`,
+      ),
+    }
+    return resolveBoardMovement(
+      clearedState,
+      currentPlayer.id,
+      splitDice,
+      chosenSteps,
+      Boolean(cardAct.allowDoubleRollAgain),
+      [],
+    )
+  }
+
+  if (cardAct.kind === 'seize_investor') {
+    const group = action.targetGroup
+    if (!group) return { state, events: [] }
+    const inv = getComplexInvestment(state, group)
+    if (
+      !inv ||
+      inv.sharePercent <= 0 ||
+      inv.investorId === currentPlayer.id ||
+      isTeammate(state, currentPlayer.id, inv.investorId)
+    ) {
+      return { state, events: [] }
+    }
+    const prevInvestor = state.players.find((p) => p.id === inv.investorId)
+    if (prevInvestor) {
+      const blocked = tryConsumeDefenderShield(state, currentPlayer, prevInvestor, cardAct)
+      if (blocked) return blocked
+    }
+
+    const ownerId = getComplexSingleOwner(state.owners, group, state.config)
+    const isReclaimingOwnComplex =
+      Boolean(ownerId) &&
+      (ownerId === currentPlayer.id || isTeammate(state, currentPlayer.id, ownerId!))
+    const nextInvestors = { ...(state.complexInvestors ?? {}) }
+    if (isReclaimingOwnComplex) {
+      delete nextInvestors[group]
+    } else {
+      nextInvestors[group] = {
+        ...inv,
+        investorId: currentPlayer.id,
+        investedAtTurn: state.turnNumber,
+      }
+    }
+
+    const groupLabel = getColorGroupLabel(group, state.config)
+    const prevName = prevInvestor?.name ?? 'Lawan'
+    const firstTileId = getColorGroupTiles(group, state.config)[0]?.id ?? currentPlayer.position
+    const noticeMsg = isReclaimingOwnComplex
+      ? `💼 ${cardAct.cardTitle}: ${currentPlayer.name} mengusir investor ${prevName} (${inv.sharePercent}%) dari komplek ${groupLabel} miliknya sendiri!`
+      : `💼 ${cardAct.cardTitle}: ${currentPlayer.name} merebut paksa saham Investor ${inv.sharePercent}% di komplek ${groupLabel} dari ${prevName}!`
+
+    return {
+      state: {
+        ...state,
+        complexInvestors: nextInvestors,
+        pendingCardAction: null,
+        phase: cardAct.nextPhaseAfter,
+        logs: appendLog(state.logs, noticeMsg),
+      },
+      events: [
+        {
+          type: 'INFO_NOTICE',
+          playerId: currentPlayer.id,
+          tileId: firstTileId,
+          message: noticeMsg,
+        },
+      ],
+    }
+  }
+
   if (cardAct.kind === 'deport_opponent') {
     const targetPid = action.targetPlayerId
     if (!targetPid || targetPid === currentPlayer.id || isTeammate(state, currentPlayer.id, targetPid)) {
@@ -8457,6 +9018,63 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     : 'awaiting_end_turn'
   const events: GameEvent[] = []
   const effect = card.effect
+
+  if (effect.kind === 'coding_bounty') {
+    if (!baseState.config.codingEnabled) {
+      const fallbackBonus = 100
+      const players = baseState.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + fallbackBonus } : p,
+      )
+      events.push({
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: fallbackBonus,
+        reason: 'Bonus Proyek Sampingan',
+      })
+      pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, fallbackBonus, 'Bonus Proyek')
+      return {
+        state: {
+          ...baseState,
+          players,
+          phase: fallbackPhase,
+          logs: appendLog(
+            baseState.logs,
+            `💼 ${player.name} menerima bonus proyek sampingan +$${fallbackBonus}!`,
+          ),
+        },
+        events,
+      }
+    }
+    const usedPatterns = baseState.usedCodingPatterns ?? []
+    const challenge = generateDynamicCodingChallenge(usedPatterns)
+    const now = Date.now()
+    const nextUsed = usedPatterns.includes(challenge.patternId)
+      ? [challenge.patternId]
+      : [...usedPatterns, challenge.patternId]
+    const pendingCodingChallenge: PendingCodingChallenge = {
+      id: `bounty-${baseState.turnNumber}-${playerId}-${now.toString(36)}`,
+      kind: 'bounty_card',
+      playerId,
+      challenge,
+      startedAt: now,
+      deadlineAt: now + CODING_CHALLENGE_DURATION_MS,
+      nextPhaseAfter: fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn',
+      rewardCash: effect.rewardCash,
+      speedBonusCash: effect.speedBonusCash,
+    }
+    return {
+      state: {
+        ...baseState,
+        pendingCodingChallenge,
+        usedCodingPatterns: nextUsed,
+        logs: appendLog(
+          baseState.logs,
+          `💻 ${player.name} mendapat ${card.title} — selesaikan tantangan ngoding dalam 20 detik!`,
+        ),
+      },
+      events,
+    }
+  }
 
   if (effect.kind === 'cash') {
     if (effect.delta >= 0) {
@@ -9693,6 +10311,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
     effect.kind === 'charter_flight' ||
     effect.kind === 'demolish_house' ||
     effect.kind === 'embargo_group' ||
+    effect.kind === 'seize_investor' ||
     effect.kind === 'deport_opponent' ||
     effect.kind === 'yeet_opponent' ||
     effect.kind === 'risk_choice' ||
@@ -9767,6 +10386,13 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       const t = getTileById(Number(tidStr), baseState.config)
       if (t.group) oppEmbargoGroups.add(t.group)
     }
+    const seizableInvestorGroups: ColorGroup[] = []
+    for (const grp of Object.keys(baseState.complexInvestors ?? {}) as ColorGroup[]) {
+      const inv = getComplexInvestment(baseState, grp)
+      if (inv && inv.sharePercent > 0 && activeOpponentIds.has(inv.investorId)) {
+        seizableInvestorGroups.push(grp)
+      }
+    }
     const { jailTileId, goToJailTileId } = getCornerTileIds(baseState.config)
     const validTrapTiles = getBoardTiles(baseState.config).filter(
       (t) =>
@@ -9785,6 +10411,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
       (effect.kind === 'force_mortgage' && oppMortgageableTiles.length > 0) ||
       (effect.kind === 'demolish_house' && oppDemolishableTiles.length > 0) ||
       (effect.kind === 'embargo_group' && oppEmbargoGroups.size > 0) ||
+      (effect.kind === 'seize_investor' && seizableInvestorGroups.length > 0) ||
       (effect.kind === 'deport_opponent' && swappableOpponents.length > 0) ||
       (effect.kind === 'yeet_opponent' && swappableOpponents.length > 0) ||
       (effect.kind === 'place_trap' && validTrapTiles.length > 0) ||
@@ -9989,6 +10616,20 @@ function handleSkipCardAction(state: GameState, currentPlayer: Player): ReducerR
     return { state, events: [] }
   }
   const isCancellingSkill = Boolean(cardAct.sourceSkillId)
+  if (cardAct.kind === 'packet_sniffer' && cardAct.sniffCardIndices) {
+    return handleResolveCardTarget(state, currentPlayer, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: currentPlayer.id,
+      targetTileId: cardAct.sniffCardIndices[0],
+    })
+  }
+  if (cardAct.kind === 'packet_split' && cardAct.splitDice) {
+    return handleResolveCardTarget(state, currentPlayer, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: currentPlayer.id,
+      targetRollTotal: cardAct.splitDice[0] + cardAct.splitDice[1],
+    })
+  }
   const players = isCancellingSkill
     ? state.players.map((p) =>
         p.id === currentPlayer.id ? { ...p, activeSkillCooldown: 0 } : p,
@@ -10025,6 +10666,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
         doublesCount: 0,
         bonusRolls: nextBonusRolls,
         pendingPropertyTileId: null,
+        duelUsedThisTurn: false,
         logs: appendLog(
           state.logs,
           `⚡ Giliran Ekstra! ${currentPlayer.name} melempar dadu lagi.`,
@@ -10107,6 +10749,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
         activeSkillCooldown: Math.max(0, (p.activeSkillCooldown ?? 0) - 1),
         rentImmunity: false,
         scapegoatBillActive: false,
+        packetSplitActive: false,
         queuedRollTotal: null,
         queuedRollParity: null,
       }
@@ -10116,6 +10759,7 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
         ...p,
         rentImmunity: false,
         scapegoatBillActive: false,
+        packetSplitActive: false,
         queuedRollTotal: null,
         queuedRollParity: null,
       }
@@ -10132,6 +10776,8 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
       turnNumber: nextTurnNumber,
       doublesCount: 0,
       pendingPropertyTileId: null,
+      duelUsedThisTurn: false,
+      jailHackTriedThisTurn: false,
       rentBoostByPlayer: nextRentBoostByPlayer,
       skillRentBoostByPlayer: nextSkillRentBoostByPlayer,
       embargoedGroups: nextEmbargoedGroups,
@@ -10143,4 +10789,809 @@ function handleEndTurn(state: GameState, currentPlayer: Player): ReducerResult {
     },
     events,
   }
+}
+
+export const DUEL_CHOOSE_DURATION_MS = 10000
+export const CODING_CHALLENGE_DURATION_MS = 20000
+export const DUEL_MAX_FIXED_CASH = 200
+export const DUEL_MAX_PERCENT_CASH = 250
+
+export function getDuelEligibleOpponents(state: GameState, playerId: string): Player[] {
+  if (state.config.duelEnabled === false) return []
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.bankrupt || player.inJail) return []
+  const { jailTileId } = getCornerTileIds(state.config)
+  if (player.position === jailTileId) return []
+  if (state.config.firstRoundSafe && player.laps < 1) return []
+
+  return state.players.filter(
+    (other) =>
+      other.id !== player.id &&
+      !other.bankrupt &&
+      !other.inJail &&
+      other.position === player.position &&
+      !isTeammate(state, player.id, other.id) &&
+      !(state.config.firstRoundSafe && other.laps < 1),
+  )
+}
+
+function validateDuelStake(
+  state: GameState,
+  challenger: Player,
+  target: Player,
+  rawStake: DuelStake,
+): DuelStake | null {
+  if (!rawStake || typeof rawStake !== 'object') return null
+
+  if (rawStake.kind === 'cash') {
+    const amount = Math.round(Number(rawStake.amount) || 0)
+    if (amount < 25 || amount > DUEL_MAX_FIXED_CASH) return null
+    if (challenger.cash < amount || target.cash < amount) return null
+    return { kind: 'cash', amount }
+  }
+
+  if (rawStake.kind === 'cash_percent_10') {
+    if (challenger.cash < 10 || target.cash < 10) return null
+    return { kind: 'cash_percent_10' }
+  }
+
+  if (rawStake.kind === 'property') {
+    const cTid = Number(rawStake.challengerTileId)
+    const tTid = Number(rawStake.targetTileId)
+    if (
+      state.owners[cTid] !== challenger.id ||
+      state.owners[tTid] !== target.id ||
+      state.mortgaged[cTid] ||
+      state.mortgaged[tTid] ||
+      isTileProtectedByInvestor(state, cTid) ||
+      isTileProtectedByInvestor(state, tTid)
+    ) {
+      return null
+    }
+    return { kind: 'property', challengerTileId: cTid, targetTileId: tTid }
+  }
+
+  if (rawStake.kind === 'property_and_cash') {
+    const cTid = Number(rawStake.challengerTileId)
+    const tTid = Number(rawStake.targetTileId)
+    const cCash = Math.round(Number(rawStake.challengerCash) || 0)
+    const tCash = Math.round(Number(rawStake.targetCash) || 0)
+    if (
+      cCash < 0 ||
+      cCash > DUEL_MAX_FIXED_CASH ||
+      tCash < 0 ||
+      tCash > DUEL_MAX_FIXED_CASH ||
+      (cCash === 0 && tCash === 0) ||
+      challenger.cash < cCash ||
+      target.cash < tCash ||
+      state.owners[cTid] !== challenger.id ||
+      state.owners[tTid] !== target.id ||
+      state.mortgaged[cTid] ||
+      state.mortgaged[tTid] ||
+      isTileProtectedByInvestor(state, cTid) ||
+      isTileProtectedByInvestor(state, tTid)
+    ) {
+      return null
+    }
+    return {
+      kind: 'property_and_cash',
+      challengerTileId: cTid,
+      challengerCash: cCash,
+      targetTileId: tTid,
+      targetCash: tCash,
+    }
+  }
+
+  if (rawStake.kind === 'building') {
+    const cTid = Number(rawStake.challengerTileId)
+    const tTid = Number(rawStake.targetTileId)
+    if (
+      state.owners[cTid] !== challenger.id ||
+      state.owners[tTid] !== target.id ||
+      state.mortgaged[cTid] ||
+      state.mortgaged[tTid] ||
+      (state.houses[cTid] ?? 0) < 1 ||
+      (state.houses[tTid] ?? 0) < 1
+    ) {
+      return null
+    }
+    return { kind: 'building', challengerTileId: cTid, targetTileId: tTid }
+  }
+
+  return null
+}
+
+function formatDuelStakeLabel(state: GameState, stake: DuelStake): string {
+  if (stake.kind === 'cash') return `$${stake.amount}`
+  if (stake.kind === 'cash_percent_10') return `10% Kas (maks $${DUEL_MAX_PERCENT_CASH})`
+  if (stake.kind === 'property') {
+    const cTile = getTileById(stake.challengerTileId, state.config)
+    const tTile = getTileById(stake.targetTileId, state.config)
+    return `Properti (${cTile.shortName} vs ${tTile.shortName})`
+  }
+  if (stake.kind === 'property_and_cash') {
+    const cTile = getTileById(stake.challengerTileId, state.config)
+    const tTile = getTileById(stake.targetTileId, state.config)
+    const cPart = stake.challengerCash > 0 ? `${cTile.shortName} + $${stake.challengerCash}` : cTile.shortName
+    const tPart = stake.targetCash > 0 ? `${tTile.shortName} + $${stake.targetCash}` : tTile.shortName
+    return `Properti + Uang (${cPart} vs ${tPart})`
+  }
+  const cTile = getTileById(stake.challengerTileId, state.config)
+  const tTile = getTileById(stake.targetTileId, state.config)
+  const cLvl = (state.houses[stake.challengerTileId] ?? 1) >= 5 ? 'Hotel' : 'Rumah'
+  const tLvl = (state.houses[stake.targetTileId] ?? 1) >= 5 ? 'Hotel' : 'Rumah'
+  return `1 Bangunan (${cLvl} ${cTile.shortName} vs ${tLvl} ${tTile.shortName})`
+}
+
+function handleProposeDuel(
+  state: GameState,
+  challenger: Player,
+  targetId: string,
+  rawStake: DuelStake,
+  rawMode?: DuelMode,
+): ReducerResult {
+  if (
+    state.config.duelEnabled === false ||
+    state.phase !== 'awaiting_end_turn' ||
+    state.pendingDuel ||
+    state.duelUsedThisTurn
+  ) {
+    return { state, events: [] }
+  }
+
+  const eligible = getDuelEligibleOpponents(state, challenger.id)
+  const target = eligible.find((p) => p.id === targetId)
+  if (!target) return { state, events: [] }
+
+  const stake = validateDuelStake(state, challenger, target, rawStake)
+  if (!stake) return { state, events: [] }
+
+  const mode: DuelMode = rawMode === 'coding' && state.config.codingEnabled ? 'coding' : 'rps'
+  const duel: DuelState = {
+    id: `duel-${state.turnNumber}-${challenger.id}-${target.id}`,
+    tileId: challenger.position,
+    challengerId: challenger.id,
+    targetId: target.id,
+    mode,
+    stake,
+    status: 'proposed',
+    deadlineAt: null,
+    challengerChoice: null,
+    targetChoice: null,
+    codingChallenge: null,
+    challengerAnswerIndex: null,
+    targetAnswerIndex: null,
+    winnerId: null,
+    isDraw: false,
+  }
+
+  const stakeLabel = formatDuelStakeLabel(state, stake)
+  const modeLabel = mode === 'coding' ? 'Duel Ngoding' : 'Duel Suit'
+  return {
+    state: {
+      ...state,
+      pendingDuel: duel,
+      duelUsedThisTurn: true,
+      logs: appendLog(
+        state.logs,
+        `⚔️ ${challenger.name} menantang ${target.name} ${modeLabel} (${stakeLabel})! Menunggu persetujuan...`,
+      ),
+    },
+    events: [{ type: 'DUEL_PROPOSED', duel }],
+  }
+}
+
+function handleAcceptDuel(state: GameState, playerId: string): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'proposed' || duel.targetId !== playerId) {
+    return { state, events: [] }
+  }
+
+  const challenger = state.players.find((p) => p.id === duel.challengerId)
+  const target = state.players.find((p) => p.id === duel.targetId)
+  if (!challenger || !target || challenger.bankrupt || target.bankrupt) {
+    return { state: { ...state, pendingDuel: null }, events: [] }
+  }
+
+  const validStake = validateDuelStake(state, challenger, target, duel.stake)
+  if (!validStake) {
+    return { state: { ...state, pendingDuel: null }, events: [] }
+  }
+
+  if (duel.mode === 'coding') {
+    const usedPatterns = state.usedCodingPatterns ?? []
+    const challenge = generateDynamicCodingChallenge(usedPatterns)
+    const nextUsed = usedPatterns.includes(challenge.patternId)
+      ? [challenge.patternId]
+      : [...usedPatterns, challenge.patternId]
+    const acceptedDuel: DuelState = {
+      ...duel,
+      status: 'choosing',
+      deadlineAt: Date.now() + CODING_CHALLENGE_DURATION_MS,
+      codingChallenge: challenge,
+      challengerAnswerIndex: null,
+      targetAnswerIndex: null,
+    }
+    return {
+      state: {
+        ...state,
+        pendingDuel: acceptedDuel,
+        usedCodingPatterns: nextUsed,
+        logs: appendLog(
+          state.logs,
+          `💻 ${target.name} menerima Duel Ngoding vs ${challenger.name}! Siapa tercepat & benar dalam 20 detik, dia menang!`,
+        ),
+      },
+      events: [{ type: 'DUEL_ACCEPTED', duel: acceptedDuel }],
+    }
+  }
+
+  const acceptedDuel: DuelState = {
+    ...duel,
+    status: 'choosing',
+    deadlineAt: Date.now() + DUEL_CHOOSE_DURATION_MS,
+  }
+
+  return {
+    state: {
+      ...state,
+      pendingDuel: acceptedDuel,
+      logs: appendLog(
+        state.logs,
+        `🤝 ${target.name} menerima tantangan Suit ${challenger.name}! Pilih Batu / Gunting / Kertas!`,
+      ),
+    },
+    events: [{ type: 'DUEL_ACCEPTED', duel: acceptedDuel }],
+  }
+}
+
+function handleRejectDuel(state: GameState, playerId: string): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'proposed') return { state, events: [] }
+  if (duel.targetId !== playerId && duel.challengerId !== playerId) {
+    return { state, events: [] }
+  }
+
+  const rejector = state.players.find((p) => p.id === playerId)
+  return {
+    state: {
+      ...state,
+      pendingDuel: null,
+      logs: appendLog(
+        state.logs,
+        `🛡️ ${rejector?.name ?? 'Pemain'} menolak tantangan Duel Suit. Permainan berlanjut aman.`,
+      ),
+    },
+    events: [{ type: 'DUEL_REJECTED', duel }],
+  }
+}
+
+function randomRpsChoice(): RpsChoice {
+  const opts: RpsChoice[] = ['rock', 'paper', 'scissors']
+  return opts[Math.floor(Math.random() * opts.length)]
+}
+
+function resolveRpsWinner(
+  challengerId: string,
+  targetId: string,
+  cChoice: RpsChoice,
+  tChoice: RpsChoice,
+): string | null {
+  if (cChoice === tChoice) return null
+  const cWins =
+    (cChoice === 'rock' && tChoice === 'scissors') ||
+    (cChoice === 'paper' && tChoice === 'rock') ||
+    (cChoice === 'scissors' && tChoice === 'paper')
+  return cWins ? challengerId : targetId
+}
+
+function finalizeDuelResolution(
+  state: GameState,
+  duel: DuelState,
+  cChoice: RpsChoice,
+  tChoice: RpsChoice,
+): ReducerResult {
+  const challenger = state.players.find((p) => p.id === duel.challengerId)
+  const target = state.players.find((p) => p.id === duel.targetId)
+  if (!challenger || !target) {
+    return { state: { ...state, pendingDuel: null }, events: [] }
+  }
+
+  const winnerId = resolveRpsWinner(challenger.id, target.id, cChoice, tChoice)
+  if (!winnerId) {
+    const resolvedDuel: DuelState = {
+      ...duel,
+      status: 'resolved',
+      deadlineAt: null,
+      challengerChoice: cChoice,
+      targetChoice: tChoice,
+      winnerId: null,
+      isDraw: true,
+      summaryText: 'SERI! Duel dibatalkan aman, tidak ada taruhan yang berpindah.',
+    }
+    return {
+      state: {
+        ...state,
+        pendingDuel: resolvedDuel,
+        logs: appendLog(
+          state.logs,
+          `🤝 Duel Suit ${challenger.name} vs ${target.name} berakhir SERI! Duel dibatalkan aman.`,
+        ),
+      },
+      events: [{ type: 'DUEL_RESOLVED', duel: resolvedDuel }],
+    }
+  }
+
+  const winner = winnerId === challenger.id ? challenger : target
+  const loser = winnerId === challenger.id ? target : challenger
+  const events: GameEvent[] = []
+  let nextPlayers = state.players
+  let nextOwners = state.owners
+  let nextHouses = state.houses
+  let summaryText = ''
+
+  if (duel.stake.kind === 'cash' || duel.stake.kind === 'cash_percent_10') {
+    const rawAmount =
+      duel.stake.kind === 'cash'
+        ? duel.stake.amount
+        : Math.min(DUEL_MAX_PERCENT_CASH, Math.max(10, Math.floor(loser.cash * 0.1)))
+    const actual = Math.min(Math.max(0, loser.cash), rawAmount)
+    nextPlayers = state.players.map((p) => {
+      if (p.id === loser.id) return { ...p, cash: p.cash - actual }
+      if (p.id === winner.id) return { ...p, cash: p.cash + actual }
+      return p
+    })
+    if (actual > 0) {
+      events.push(
+        {
+          type: 'CASH_ADJUSTED',
+          playerId: loser.id,
+          delta: -actual,
+          reason: `Kalah Duel Suit vs ${winner.name}`,
+        },
+        {
+          type: 'CASH_ADJUSTED',
+          playerId: winner.id,
+          delta: actual,
+          reason: `Menang Duel Suit vs ${loser.name}`,
+        },
+      )
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: loser.id },
+        { kind: 'player', playerId: winner.id },
+        actual,
+        'Duel Suit',
+      )
+    }
+    summaryText = `${winner.name} menang Suit & merebut $${actual.toLocaleString()} dari ${loser.name}!`
+  } else if (duel.stake.kind === 'property') {
+    const loserTileId =
+      winner.id === challenger.id ? duel.stake.targetTileId : duel.stake.challengerTileId
+    const loserTile = getTileById(loserTileId, state.config)
+    if (state.owners[loserTileId] === loser.id && !state.mortgaged[loserTileId]) {
+      nextOwners = { ...state.owners, [loserTileId]: winner.id }
+      events.push({
+        type: 'PROPERTY_TAKEN_OVER',
+        fromPlayerId: loser.id,
+        toPlayerId: winner.id,
+        tileId: loserTileId,
+        cardTitle: 'Duel Suit Batu Gunting Kertas',
+      })
+      summaryText = `${winner.name} menang Suit & merebut properti ${loserTile.name} dari ${loser.name}!`
+    } else {
+      summaryText = `${winner.name} menang Suit! (Status properti taruhan berubah sehingga tidak berpindah)`
+    }
+  } else if (duel.stake.kind === 'property_and_cash') {
+    const loserTileId =
+      winner.id === challenger.id ? duel.stake.targetTileId : duel.stake.challengerTileId
+    const loserCashStake =
+      winner.id === challenger.id ? duel.stake.targetCash : duel.stake.challengerCash
+    const loserTile = getTileById(loserTileId, state.config)
+    const wonParts: string[] = []
+
+    if (state.owners[loserTileId] === loser.id && !state.mortgaged[loserTileId]) {
+      nextOwners = { ...state.owners, [loserTileId]: winner.id }
+      events.push({
+        type: 'PROPERTY_TAKEN_OVER',
+        fromPlayerId: loser.id,
+        toPlayerId: winner.id,
+        tileId: loserTileId,
+        cardTitle: 'Duel Suit Batu Gunting Kertas',
+      })
+      wonParts.push(`properti ${loserTile.name}`)
+    }
+
+    const actualCash = Math.min(Math.max(0, loser.cash), Math.max(0, loserCashStake))
+    if (actualCash > 0) {
+      nextPlayers = state.players.map((p) => {
+        if (p.id === loser.id) return { ...p, cash: p.cash - actualCash }
+        if (p.id === winner.id) return { ...p, cash: p.cash + actualCash }
+        return p
+      })
+      events.push(
+        {
+          type: 'CASH_ADJUSTED',
+          playerId: loser.id,
+          delta: -actualCash,
+          reason: `Kalah Duel Suit vs ${winner.name}`,
+        },
+        {
+          type: 'CASH_ADJUSTED',
+          playerId: winner.id,
+          delta: actualCash,
+          reason: `Menang Duel Suit vs ${loser.name}`,
+        },
+      )
+      pushCashFlow(
+        events,
+        { kind: 'player', playerId: loser.id },
+        { kind: 'player', playerId: winner.id },
+        actualCash,
+        'Duel Suit',
+      )
+      wonParts.push(`$${actualCash.toLocaleString()}`)
+    }
+
+    summaryText =
+      wonParts.length > 0
+        ? `${winner.name} menang Suit & merebut ${wonParts.join(' + ')} dari ${loser.name}!`
+        : `${winner.name} menang Suit!`
+  } else if (duel.stake.kind === 'building') {
+    const loserTileId =
+      winner.id === challenger.id ? duel.stake.targetTileId : duel.stake.challengerTileId
+    const winnerTileId =
+      winner.id === challenger.id ? duel.stake.challengerTileId : duel.stake.targetTileId
+    const loserTile = getTileById(loserTileId, state.config)
+    const winnerTile = getTileById(winnerTileId, state.config)
+    const loserLevel = state.houses[loserTileId] ?? 0
+    const winnerLevel = state.houses[winnerTileId] ?? 0
+    if (loserLevel >= 1 && state.owners[loserTileId] === loser.id) {
+      const updatedHouses = { ...state.houses, [loserTileId]: loserLevel - 1 }
+      if (state.owners[winnerTileId] === winner.id && winnerLevel < 5) {
+        updatedHouses[winnerTileId] = winnerLevel + 1
+        nextHouses = updatedHouses
+        const gainedLabel = winnerLevel + 1 >= 5 ? 'Hotel' : '1 Rumah'
+        summaryText = `${winner.name} menang Suit! 1 bangunan ${loserTile.shortName} dipindahkan jadi ${gainedLabel} di ${winnerTile.shortName}!`
+      } else {
+        nextHouses = updatedHouses
+        const bonusCash = loserTile.houseCost ?? 100
+        nextPlayers = state.players.map((p) =>
+          p.id === winner.id ? { ...p, cash: p.cash + bonusCash } : p,
+        )
+        events.push({
+          type: 'CASH_ADJUSTED',
+          playerId: winner.id,
+          delta: bonusCash,
+          reason: `Kompensasi bangunan Duel Suit`,
+        })
+        pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId: winner.id }, bonusCash, 'Duel Suit')
+        summaryText = `${winner.name} menang Suit! Merobohkan 1 bangunan ${loserTile.shortName} & dapat +$${bonusCash}!`
+      }
+    } else {
+      summaryText = `${winner.name} menang Suit!`
+    }
+  }
+
+  const resolvedDuel: DuelState = {
+    ...duel,
+    status: 'resolved',
+    deadlineAt: null,
+    challengerChoice: cChoice,
+    targetChoice: tChoice,
+    winnerId: winner.id,
+    isDraw: false,
+    summaryText,
+  }
+  events.push({ type: 'DUEL_RESOLVED', duel: resolvedDuel })
+
+  return {
+    state: {
+      ...state,
+      players: nextPlayers,
+      owners: nextOwners,
+      houses: nextHouses,
+      pendingDuel: resolvedDuel,
+      logs: appendLog(state.logs, `⚔️ ${summaryText}`),
+    },
+    events,
+  }
+}
+
+function handleSubmitDuelChoice(
+  state: GameState,
+  playerId: string,
+  choice: RpsChoice,
+): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'choosing') return { state, events: [] }
+  if (choice !== 'rock' && choice !== 'paper' && choice !== 'scissors') {
+    return { state, events: [] }
+  }
+
+  let nextChallengerChoice = duel.challengerChoice
+  let nextTargetChoice = duel.targetChoice
+
+  if (playerId === duel.challengerId && !nextChallengerChoice) {
+    nextChallengerChoice = choice
+  } else if (playerId === duel.targetId && !nextTargetChoice) {
+    nextTargetChoice = choice
+  } else {
+    return { state, events: [] }
+  }
+
+  if (nextChallengerChoice && nextTargetChoice) {
+    return finalizeDuelResolution(state, duel, nextChallengerChoice, nextTargetChoice)
+  }
+
+  return {
+    state: {
+      ...state,
+      pendingDuel: {
+        ...duel,
+        challengerChoice: nextChallengerChoice,
+        targetChoice: nextTargetChoice,
+      },
+    },
+    events: [],
+  }
+}
+
+function handleSubmitDuelCodingAnswer(
+  state: GameState,
+  playerId: string,
+  optionIndex: number,
+): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'choosing' || duel.mode !== 'coding' || !duel.codingChallenge) {
+    return { state, events: [] }
+  }
+  if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) {
+    return { state, events: [] }
+  }
+
+  let nextCAns = duel.challengerAnswerIndex ?? null
+  let nextTAns = duel.targetAnswerIndex ?? null
+
+  if (playerId === duel.challengerId && nextCAns === null) {
+    nextCAns = optionIndex
+  } else if (playerId === duel.targetId && nextTAns === null) {
+    nextTAns = optionIndex
+  } else {
+    return { state, events: [] }
+  }
+
+  const isCorrect = optionIndex === duel.codingChallenge.correctIndex
+  const updatedDuel: DuelState = {
+    ...duel,
+    challengerAnswerIndex: nextCAns,
+    targetAnswerIndex: nextTAns,
+  }
+
+  if (isCorrect) {
+    // First correct answer wins immediately! Reuse finalizeDuelResolution stake transfer by mapping winner via dummy RPS
+    const cChoice: RpsChoice = playerId === duel.challengerId ? 'rock' : 'scissors'
+    const tChoice: RpsChoice = playerId === duel.challengerId ? 'scissors' : 'rock'
+    const res = finalizeDuelResolution(state, updatedDuel, cChoice, tChoice)
+    if (res.state.pendingDuel) {
+      res.state.pendingDuel = {
+        ...res.state.pendingDuel,
+        challengerChoice: null,
+        targetChoice: null,
+        summaryText: res.state.pendingDuel.summaryText?.replace(/menang Suit/g, 'menang Duel Ngoding'),
+      }
+    }
+    return res
+  }
+
+  // Wrong answer: if BOTH have answered wrong -> Draw (Batal Aman)
+  if (nextCAns !== null && nextTAns !== null) {
+    const drawDuel: DuelState = {
+      ...updatedDuel,
+      status: 'resolved',
+      deadlineAt: null,
+      winnerId: null,
+      isDraw: true,
+      summaryText: 'Keduanya salah menjawab! Duel Ngoding dibatalkan aman, tidak ada taruhan yang berpindah.',
+    }
+    return {
+      state: {
+        ...state,
+        pendingDuel: drawDuel,
+        logs: appendLog(state.logs, `💻 Duel Ngoding berakhir SERI (keduanya salah) — dibatalkan aman.`),
+      },
+      events: [{ type: 'DUEL_RESOLVED', duel: drawDuel }],
+    }
+  }
+
+  return {
+    state: {
+      ...state,
+      pendingDuel: updatedDuel,
+    },
+    events: [],
+  }
+}
+
+function handleTimeoutDuel(state: GameState): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'choosing') return { state, events: [] }
+  if (duel.mode === 'coding') {
+    const drawDuel: DuelState = {
+      ...duel,
+      status: 'resolved',
+      deadlineAt: null,
+      winnerId: null,
+      isDraw: true,
+      summaryText: 'Waktu habis tanpa jawaban benar! Duel Ngoding dibatalkan aman.',
+    }
+    return {
+      state: {
+        ...state,
+        pendingDuel: drawDuel,
+        logs: appendLog(state.logs, `⏱️ Waktu Duel Ngoding habis — dibatalkan aman.`),
+      },
+      events: [{ type: 'DUEL_RESOLVED', duel: drawDuel }],
+    }
+  }
+  const cChoice = duel.challengerChoice ?? randomRpsChoice()
+  const tChoice = duel.targetChoice ?? randomRpsChoice()
+  return finalizeDuelResolution(state, duel, cChoice, tChoice)
+}
+
+function handleCloseDuelResult(state: GameState, playerId: string): ReducerResult {
+  const duel = state.pendingDuel
+  if (!duel || duel.status !== 'resolved') return { state, events: [] }
+  if (duel.challengerId !== playerId && duel.targetId !== playerId) {
+    return { state, events: [] }
+  }
+  return {
+    state: {
+      ...state,
+      pendingDuel: null,
+    },
+    events: [],
+  }
+}
+
+function handleStartJailHack(state: GameState, currentPlayer: Player): ReducerResult {
+  if (
+    !state.config.codingEnabled ||
+    state.phase !== 'awaiting_roll' ||
+    !currentPlayer.inJail ||
+    state.jailHackTriedThisTurn ||
+    state.pendingCodingChallenge
+  ) {
+    return { state, events: [] }
+  }
+
+  const usedPatterns = state.usedCodingPatterns ?? []
+  const challenge = generateDynamicCodingChallenge(usedPatterns)
+  const now = Date.now()
+  const nextUsed = usedPatterns.includes(challenge.patternId)
+    ? [challenge.patternId]
+    : [...usedPatterns, challenge.patternId]
+
+  const pendingCodingChallenge: PendingCodingChallenge = {
+    id: `jailhack-${state.turnNumber}-${currentPlayer.id}-${now.toString(36)}`,
+    kind: 'jail_hack',
+    playerId: currentPlayer.id,
+    challenge,
+    startedAt: now,
+    deadlineAt: now + CODING_CHALLENGE_DURATION_MS,
+    nextPhaseAfter: 'awaiting_roll',
+    rewardCash: 0,
+    speedBonusCash: 0,
+  }
+
+  return {
+    state: {
+      ...state,
+      jailHackTriedThisTurn: true,
+      pendingCodingChallenge,
+      usedCodingPatterns: nextUsed,
+      logs: appendLog(
+        state.logs,
+        `💻 ${currentPlayer.name} mencoba meretas sistem pintu Penjara (20 detik)!`,
+      ),
+    },
+    events: [],
+  }
+}
+
+function handleSubmitCodingAnswer(
+  state: GameState,
+  playerId: string,
+  optionIndex: number,
+): ReducerResult {
+  const pending = state.pendingCodingChallenge
+  if (!pending || pending.playerId !== playerId) return { state, events: [] }
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player) return { state: { ...state, pendingCodingChallenge: null }, events: [] }
+
+  const isCorrect = optionIndex === pending.challenge.correctIndex
+  const elapsedMs = Math.max(0, Date.now() - pending.startedAt)
+
+  if (pending.kind === 'jail_hack') {
+    if (isCorrect) {
+      const players = state.players.map((p) =>
+        p.id === playerId ? { ...p, inJail: false, jailTurns: 0 } : p,
+      )
+      return {
+        state: {
+          ...state,
+          players,
+          pendingCodingChallenge: null,
+          phase: 'awaiting_roll',
+          logs: appendLog(
+            state.logs,
+            `🔓 Hack Berhasil! ${player.name} membobol pintu Penjara gratis & langsung bisa melempar dadu!`,
+          ),
+        },
+        events: [{ type: 'FREED_FROM_JAIL', playerId, method: 'card' }],
+      }
+    }
+    return {
+      state: {
+        ...state,
+        pendingCodingChallenge: null,
+        phase: 'awaiting_roll',
+        logs: appendLog(
+          state.logs,
+          `❌ Hack Penjara gagal! ${player.name} tetap di dalam sel (masih bisa bayar denda atau lempar dadu).`,
+        ),
+      },
+      events: [],
+    }
+  }
+
+  // bounty_card
+  if (isCorrect) {
+    const gotSpeedBonus = elapsedMs <= 8000 && pending.speedBonusCash > 0
+    const totalReward = pending.rewardCash + (gotSpeedBonus ? pending.speedBonusCash : 0)
+    const players = state.players.map((p) =>
+      p.id === playerId ? { ...p, cash: p.cash + totalReward } : p,
+    )
+    const events: GameEvent[] = [
+      {
+        type: 'CASH_ADJUSTED',
+        playerId,
+        delta: totalReward,
+        reason: gotSpeedBonus ? 'Bug Bounty + Bonus Kilat!' : 'Honor Bug Bounty',
+      },
+    ]
+    pushCashFlow(events, { kind: 'bank' }, { kind: 'player', playerId }, totalReward, 'Bug Bounty')
+    return {
+      state: {
+        ...state,
+        players,
+        pendingCodingChallenge: null,
+        phase: pending.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `💻 Bug Bounty Selesai! ${player.name} menjawab benar${gotSpeedBonus ? ' (Bonus Kilat!)' : ''} dan menerima +$${totalReward}!`,
+        ),
+      },
+      events,
+    }
+  }
+
+  return {
+    state: {
+      ...state,
+      pendingCodingChallenge: null,
+      phase: pending.nextPhaseAfter,
+      logs: appendLog(
+        state.logs,
+        `❌ Proyek Bug Bounty gagal — ${player.name} tidak mendapat honor ($0).`,
+      ),
+    },
+    events: [],
+  }
+}
+
+function handleTimeoutCodingChallenge(state: GameState): ReducerResult {
+  const pending = state.pendingCodingChallenge
+  if (!pending) return { state, events: [] }
+  return handleSubmitCodingAnswer(state, pending.playerId, -1)
 }

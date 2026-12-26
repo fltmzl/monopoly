@@ -13,6 +13,8 @@ import {
   Plane,
   Repeat,
   Sparkles,
+  Swords,
+  Terminal,
   Trophy,
   Wallet,
   X,
@@ -88,6 +90,8 @@ export function DevPanel() {
   const devSetDiceSkin = useGameStore((s) => s.devSetDiceSkin)
   const devGrantAirports = useGameStore((s) => s.devGrantAirports)
   const devTestAirportFlight = useGameStore((s) => s.devTestAirportFlight)
+  const devSetupTestDuel = useGameStore((s) => s.devSetupTestDuel)
+  const devTriggerJailHack = useGameStore((s) => s.devTriggerJailHack)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
 
   const rentPhasePace = game.config?.rentPhasePace ?? 'medium'
@@ -163,6 +167,40 @@ export function DevPanel() {
 
               {playMode === 'local' && (
                 <>
+              {/* Quick Test: Duel & Coding Challenge */}
+              <div className="space-y-1.5 rounded-xl border border-emerald-400/35 bg-emerald-950/30 p-2.5">
+                <div className="flex items-center gap-1 font-extrabold text-emerald-300 uppercase">
+                  <Swords className="h-3.5 w-3.5" />
+                  Tes Cepat Duel &amp; Ngoding
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    disabled={isAnimating}
+                    onClick={() => {
+                      setOpen(false)
+                      devSetupTestDuel()
+                    }}
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    Tes Duel
+                  </GameButton>
+                  <GameButton
+                    variant="green"
+                    size="sm"
+                    disabled={isAnimating}
+                    onClick={() => {
+                      setOpen(false)
+                      devTriggerJailHack()
+                    }}
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    Hack Penjara
+                  </GameButton>
+                </div>
+              </div>
+
               {/* 0. Turn & Rent Phase Simulator */}
               <div className="space-y-2 rounded-xl border border-amber-300/25 bg-slate-950/65 p-2.5">
                 <div className="flex items-center justify-between gap-2">

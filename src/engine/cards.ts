@@ -441,6 +441,22 @@ export const CHANCE_CARDS: GameCard[] = [
     description: 'Pilih petak dan jenis ranjau tersembunyi — meledak saat lawan melewati atau mendarat!',
     effect: { kind: 'place_trap' },
   },
+  {
+    id: 'chance-seize-investor',
+    deck: 'chance',
+    title: '💼 RUPS Kudeta Investor!',
+    description:
+      'Rebut paksa hak saham Investor milik lawan di 1 komplek (atau usir investor dari komplekmu sendiri)! Jika belum ada investor lawan, terima kompensasi $100.',
+    effect: { kind: 'seize_investor' },
+  },
+  {
+    id: 'chance-coding-bounty',
+    deck: 'chance',
+    title: '💻 Proyek Kilat Bug Bounty!',
+    description:
+      'Selesaikan 1 tantangan ngoding / perbaikan bug dalam 20 detik! Benar: +$150 (+$50 bonus kilat jika < 8 detik). Salah: $0.',
+    effect: { kind: 'coding_bounty', rewardCash: 150, speedBonusCash: 50 },
+  },
 ]
 
 export const COMMUNITY_CHEST_CARDS: GameCard[] = [
@@ -889,6 +905,22 @@ export const COMMUNITY_CHEST_CARDS: GameCard[] = [
     title: '🛃 Refund Tax-Free Bandara',
     description: 'Pungut $50 dari setiap lawan yang jumlah propertinya lebih banyak darimu (atau bonus $120 jika kamu terbanyak)!',
     effect: { kind: 'tax_free_refund', amountPerRicherOpponent: 50, fallbackCash: 120 },
+  },
+  {
+    id: 'chest-seize-investor',
+    deck: 'community_chest',
+    title: '📈 Akuisisi Paksa Saham Investor',
+    description:
+      'Ambil alih slot saham Investor milik lawan di 1 komplek secara cuma-cuma (atau tendang investor asing dari komplekmu)! Kompensasi $100 jika belum ada target.',
+    effect: { kind: 'seize_investor' },
+  },
+  {
+    id: 'chest-coding-bounty',
+    deck: 'community_chest',
+    title: '👨‍💻 Freelance Ngoding Dadakan!',
+    description:
+      'Klien butuh perbaikan bug cepat dalam 20 detik! Selesaikan untuk honor +$150 (+$50 bonus kilat jika < 8 detik).',
+    effect: { kind: 'coding_bounty', rewardCash: 150, speedBonusCash: 50 },
   },
 ]
 

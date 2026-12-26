@@ -98,6 +98,7 @@ type SfxKey =
   | 'buyProperty'
   | 'double'
   | 'win'
+  | 'duelWin'
   | 'cardDraw'
   | 'buildHouse'
   | 'buildHotel'
@@ -392,6 +393,17 @@ class SoundManager {
         ],
         0.64,
       ),
+      duelWin: makeHowl(
+        0.95,
+        [
+          { freq: 146.83, start: 0, duration: 0.88, wave: 'sine', volume: 0.26 },
+          ...buildGamelanNote(523.25, 0.0, 0.16, 0.26),
+          ...buildGamelanNote(659.25, 0.1, 0.16, 0.26),
+          ...buildGamelanNote(783.99, 0.2, 0.22, 0.28),
+          ...buildGamelanNote(1046.5, 0.32, 0.56, 0.32),
+        ],
+        0.82,
+      ),
     }
 
     this.keratonHopSfx = Array.from({ length: 11 }, (_, idx) => {
@@ -516,6 +528,10 @@ class SoundManager {
 
   playWin() {
     this.playKey('win')
+  }
+
+  playDuelWin() {
+    this.playKey('duelWin')
   }
 
   playCardDraw() {

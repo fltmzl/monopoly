@@ -45,7 +45,9 @@ import {
   RENT_PHASE_PACE_LABELS,
   TEAM_IDS,
   TEAM_LABELS,
+  computeMatchTitles,
   getDiceSkinMeta,
+  getPlayerTitleMeta,
   getPresetEconomyDefaults,
   normalizeGameConfig,
   normalizeTeamId,
@@ -1466,8 +1468,24 @@ export function LobbyModal() {
                               <TokenIcon shape={seat.token} className="h-4 w-4" />
                             </button>
                             <div className="min-w-0">
-                              <div className="truncate font-display text-sm font-extrabold text-white">
-                                {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1} Kosong`}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate font-display text-sm font-extrabold text-white">
+                                  {seat.filled ? seat.name : `Kursi ${seat.seatIndex + 1} Kosong`}
+                                </span>
+                                {seat.filled &&
+                                  seat.careerTitle &&
+                                  (() => {
+                                    const tMeta = getPlayerTitleMeta(seat.careerTitle)
+                                    return tMeta ? (
+                                      <span
+                                        title={`Gelar Tetap: ${tMeta.tagline}`}
+                                        className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] font-black ${tMeta.badgeClass}`}
+                                      >
+                                        <span>{tMeta.emoji}</span>
+                                        <span>{tMeta.label}</span>
+                                      </span>
+                                    ) : null
+                                  })()}
                               </div>
                               <div className="text-[10px] font-bold text-slate-400">
                                 {isMe
@@ -2246,6 +2264,16 @@ export function VictoryModal() {
   }, [onlineVictoryGacha?.matchId])
 
   const open = game.phase === 'game_over' && Boolean(game.winnerId)
+  const [peekingPodium, setPeekingPodium] = useState(false)
+
+  useEffect(() => {
+    if (!open) setPeekingPodium(false)
+  }, [open])
+
+  const matchTitleAwards = useMemo(
+    () => (open ? computeMatchTitles(game) : {}),
+    [open, game],
+  )
   const winner = game.players.find((p) => p.id === game.winnerId)
   const isTeamWin = Boolean(game.config.teamMode && game.winnerTeamId)
   const winningTeamMembers = isTeamWin
@@ -2328,6 +2356,17 @@ export function VictoryModal() {
     : effectiveUnlockedId
   const displayGachaMeta = displayGachaSkinId ? getDiceSkinMeta(displayGachaSkinId) : null
 
+  if (open && peekingPodium) {
+    return (
+      <div className="pointer-events-auto fixed bottom-6 left-1/2 z-50 -translate-x-1/2">
+        <GameButton variant="gold" size="md" onClick={() => setPeekingPodium(false)}>
+          <Trophy className="h-4 w-4" />
+          TAMPILKAN HASIL &amp; MAIN LAGI
+        </GameButton>
+      </div>
+    )
+  }
+
   return (
     <GameModal open={open} maxWidthClass="max-w-md" zIndexClass="z-50">
       <GamePanel glow="gold" className="max-h-[90dvh] overflow-y-auto p-5 text-center sm:p-6">
@@ -2345,6 +2384,17 @@ export function VictoryModal() {
             ? `Selamat untuk ${winningTeamMembers.map((m) => m.name).join(' & ')}!`
             : 'Taipan Tak Terkalahkan di PolyVille!'}
         </p>
+
+        <div className="mt-2.5 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setPeekingPodium(true)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-500/15 px-3 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-500/25 active:scale-95"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Lihat Podium Juara 3D
+          </button>
+        </div>
 
         {/* Live End-of-Match Multiplayer Victory Gacha Showcase (Spectated by all!) */}
         {playMode === 'online' && onlineVictoryGacha && (
@@ -2474,29 +2524,62 @@ export function VictoryModal() {
           </p>
         )}
 
-        <div className="mt-4 space-y-1.5 text-left">
-          {sorted.map((p, i) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-bold"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="shrink-0 text-amber-300">#{i + 1}</span>
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
-                {isTeamWin && p.teamId && (
-                  <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-black text-amber-200">
-                    {TEAM_LABELS[p.teamId]}
+        <div className="mt-4 space-y-2 text-left">
+          {sorted.map((p, i) => {
+            const award = matchTitleAwards[p.id]
+            const matchTitleMeta = getPlayerTitleMeta(award?.titleId)
+            const careerTitleMeta = getPlayerTitleMeta(p.careerTitle)
+            return (
+              <div
+                key={p.id}
+                className="rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-xs font-bold"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="shrink-0 text-amber-300">#{i + 1}</span>
+                    <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
+                    {isTeamWin && p.teamId && (
+                      <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-black text-amber-200">
+                        {TEAM_LABELS[p.teamId]}
+                      </span>
+                    )}
+                    <span className={`truncate ${p.bankrupt ? 'text-slate-400 line-through' : 'text-white'}`}>
+                      {p.name}
+                    </span>
+                  </div>
+                  <span className={`shrink-0 ${p.bankrupt ? 'text-rose-400' : 'text-emerald-300'}`}>
+                    {p.bankrupt ? 'BANGKRUT' : `$${p.cash.toLocaleString()}`}
                   </span>
+                </div>
+                {(matchTitleMeta || careerTitleMeta) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
+                    {matchTitleMeta && (
+                      <span
+                        title={matchTitleMeta.tagline}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black ${matchTitleMeta.badgeClass}`}
+                      >
+                        <span>{matchTitleMeta.emoji}</span>
+                        <span>{matchTitleMeta.label}</span>
+                      </span>
+                    )}
+                    {award?.reason && (
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {award.reason}
+                      </span>
+                    )}
+                    {careerTitleMeta && careerTitleMeta.id !== matchTitleMeta?.id && (
+                      <span
+                        title={`Gelar tetap dari rekap rata-rata main: ${careerTitleMeta.label}`}
+                        className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-slate-950/70 px-1.5 py-0.5 text-[9px] font-extrabold text-slate-300"
+                      >
+                        Rekap: {careerTitleMeta.emoji} {careerTitleMeta.label}
+                      </span>
+                    )}
+                  </div>
                 )}
-                <span className={`truncate ${p.bankrupt ? 'text-slate-400 line-through' : 'text-white'}`}>
-                  {p.name}
-                </span>
               </div>
-              <span className={`shrink-0 ${p.bankrupt ? 'text-rose-400' : 'text-emerald-300'}`}>
-                {p.bankrupt ? 'BANGKRUT' : `$${p.cash.toLocaleString()}`}
-              </span>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         {playMode === 'online' ? (

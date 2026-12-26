@@ -17,8 +17,12 @@ import {
   Zap,
 } from 'lucide-react'
 import {
+  CHANCE_CARDS,
   COLOR_GROUP_HEX,
+  COMMUNITY_CHEST_CARDS,
+  getActiveSkill,
   getColorGroupLabel,
+  localizeCardForBoard,
   MAX_COMPLEX_INVESTOR_SHARE,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
@@ -62,6 +66,7 @@ export function CardTargetModal() {
   const [selectedChoiceOption, setSelectedChoiceOption] = useState<'safe' | 'risk'>('risk')
   const [selectedTrapKind, setSelectedTrapKind] = useState<HiddenTrapKind>('cash_bomb')
   const [selectedRollParity, setSelectedRollParity] = useState<'odd' | 'even'>('odd')
+  const [selectedSplitSteps, setSelectedSplitSteps] = useState<number | null>(null)
   const [minimized, setMinimized] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -239,6 +244,42 @@ export function CardTargetModal() {
     return Array.from(groups.values()).sort((a, b) => b.totalHouses - a.totalHouses)
   }, [boardTiles, cardPlayer, game.owners, game.players, game.houses])
 
+  const seizableInvestorGroups = useMemo(() => {
+    if (!cardPlayer) return []
+    const items: {
+      group: ColorGroup
+      sharePercent: number
+      investorName: string
+      ownerName: string
+      isOwnComplex: boolean
+    }[] = []
+    for (const [grpStr, inv] of Object.entries(game.complexInvestors ?? {})) {
+      if (!inv || inv.sharePercent <= 0) continue
+      if (
+        inv.investorId === cardPlayer.id ||
+        isTeammate(game, cardPlayer.id, inv.investorId)
+      ) {
+        continue
+      }
+      const grp = grpStr as ColorGroup
+      const groupTiles = boardTiles.filter((t) => t.group === grp)
+      const ownerId = groupTiles[0] ? game.owners[groupTiles[0].id] : null
+      if (!ownerId || ownerId === inv.investorId) continue
+      const allOwnedBySame = groupTiles.every((t) => game.owners[t.id] === ownerId)
+      if (!allOwnedBySame) continue
+      const investor = game.players.find((p) => p.id === inv.investorId)
+      const owner = game.players.find((p) => p.id === ownerId)
+      items.push({
+        group: grp,
+        sharePercent: inv.sharePercent,
+        investorName: investor?.name ?? 'Lawan',
+        ownerName: owner?.name ?? 'Pemilik',
+        isOwnComplex: ownerId === cardPlayer.id || isTeammate(game, cardPlayer.id, ownerId),
+      })
+    }
+    return items.sort((a, b) => b.sharePercent - a.sharePercent)
+  }, [boardTiles, cardPlayer, game])
+
   const charterFlightTiles = useMemo(() => {
     if (!cardPlayer) return []
     return boardTiles.filter((t) => t.id !== goToJailTileId && t.id !== cardPlayer.position)
@@ -293,6 +334,22 @@ export function CardTargetModal() {
       setSelectedTargetTileId(oppDemolishableTiles[0]?.id ?? null)
     } else if (pendingCard.kind === 'embargo_group') {
       setSelectedTargetGroup(oppEmbargoGroups[0]?.group ?? null)
+    } else if (pendingCard.kind === 'seize_investor') {
+      setSelectedTargetGroup(seizableInvestorGroups[0]?.group ?? null)
+    } else if (pendingCard.kind === 'packet_sniffer') {
+      setSelectedTargetTileId(pendingCard.sniffCardIndices?.[0] ?? null)
+    } else if (pendingCard.kind === 'skill_spoof') {
+      const firstSpoofable = game.players.find(
+        (p) =>
+          !p.bankrupt &&
+          p.id !== cardPlayer?.id &&
+          Boolean(p.activeSkill) &&
+          p.activeSkill !== 'skill_spoof',
+      )
+      setSelectedTargetPlayerId(firstSpoofable?.id ?? null)
+    } else if (pendingCard.kind === 'packet_split') {
+      const sd = pendingCard.splitDice
+      setSelectedSplitSteps(sd ? sd[0] + sd[1] : null)
     } else if (pendingCard.kind === 'charter_flight') {
       const firstUnowned = charterFlightTiles.find((t) => isOwnableTile(t) && !game.owners[t.id])
       setSelectedTargetTileId(firstUnowned?.id ?? charterFlightTiles[0]?.id ?? null)
@@ -525,6 +582,8 @@ export function CardTargetModal() {
       <Hammer className="h-5 w-5" />
     ) : pendingCard.kind === 'embargo_group' ? (
       <Ban className="h-5 w-5" />
+    ) : pendingCard.kind === 'seize_investor' ? (
+      <Landmark className="h-5 w-5" />
     ) : pendingCard.kind === 'deport_opponent' ? (
       <ShieldAlert className="h-5 w-5" />
     ) : pendingCard.kind === 'yeet_opponent' ? (
@@ -548,6 +607,10 @@ export function CardTargetModal() {
     (pendingCard.kind === 'force_mortgage' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'demolish_house' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'embargo_group' && selectedTargetGroup !== null) ||
+    (pendingCard.kind === 'seize_investor' && selectedTargetGroup !== null) ||
+    (pendingCard.kind === 'packet_sniffer' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'skill_spoof' && selectedTargetPlayerId !== null) ||
+    (pendingCard.kind === 'packet_split' && selectedSplitSteps !== null) ||
     (pendingCard.kind === 'charter_flight' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'place_trap' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'hijack_property' && selectedTargetTileId !== null) ||
@@ -620,18 +683,18 @@ export function CardTargetModal() {
     <GameModal open maxWidthClass="max-w-xl" zIndexClass="z-40">
       <GamePanel
         glow="gold"
-        className="max-h-[85vh] overflow-y-auto border-2 border-amber-300/75 p-5 text-white shadow-2xl"
+        className="max-h-[88dvh] overflow-x-hidden overflow-y-auto border-2 border-amber-300/75 p-3.5 text-white shadow-2xl sm:p-5"
       >
         <div className="mb-3 flex items-start justify-between gap-2 border-b border-white/10 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow sm:h-10 sm:w-10">
               {iconByKind}
             </div>
-            <div>
-              <h2 className="font-display text-lg font-extrabold text-amber-300">
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words font-display text-base leading-snug font-extrabold text-amber-300 sm:text-lg">
                 {pendingCard.cardTitle}
               </h2>
-              <p className="text-xs font-semibold text-slate-300">
+              <p className="mt-0.5 break-words text-[11px] leading-snug font-semibold text-slate-300 sm:text-xs">
                 {pendingCard.kind === 'forced_takeover'
                   ? 'Pilih 1 properti non-hotel milik lawan untuk langsung kamu ambil alih gratis:'
                   : pendingCard.kind === 'swap_property'
@@ -646,7 +709,15 @@ export function CardTargetModal() {
                           ? 'Pilih 1 properti berumah/berhotel milik lawan untuk dibongkar -1 level:'
                           : pendingCard.kind === 'embargo_group'
                             ? 'Pilih 1 grup negara milik lawan — seluruh sewanya jadi $0 selama 1 putaran:'
-                            : pendingCard.kind === 'deport_opponent'
+                            : pendingCard.kind === 'seize_investor'
+                              ? 'Pilih 1 komplek untuk merebut paksa saham Investor milik lawan (atau mengusir investor dari komplekmu):'
+                              : pendingCard.kind === 'packet_sniffer'
+                                ? 'Kamu mengintip 2 kartu teratas — pilih 1 kartu yang ingin kamu pakai sekarang:'
+                                : pendingCard.kind === 'skill_spoof'
+                                  ? 'Pilih 1 lawan untuk dikloning dan langsung menjalankan Skill Aktif miliknya:'
+                                  : pendingCard.kind === 'packet_split'
+                                    ? 'Pilih jumlah langkah yang ingin kamu jalani dari hasil kedua dadu:'
+                                    : pendingCard.kind === 'deport_opponent'
                               ? 'Pilih 1 lawan untuk langsung dideportasi masuk Penjara:'
                               : pendingCard.kind === 'yeet_opponent'
                                 ? 'Pilih 1 lawan untuk langsung dilempar ke petak acak di papan (Overbooked Flight!):'
@@ -689,14 +760,15 @@ export function CardTargetModal() {
           pendingCard.kind === 'force_mortgage' ||
           pendingCard.kind === 'demolish_house' ||
           pendingCard.kind === 'embargo_group' ||
+          pendingCard.kind === 'seize_investor' ||
           pendingCard.kind === 'charter_flight' ||
           pendingCard.kind === 'place_trap') && (
           <ModalSearchInput
             value={searchQuery}
             onChange={setSearchQuery}
             placeholder={
-              pendingCard.kind === 'embargo_group'
-                ? 'Cari negara, komplek warna, atau pemilik...'
+              pendingCard.kind === 'embargo_group' || pendingCard.kind === 'seize_investor'
+                ? 'Cari negara, komplek warna, atau pemilik/investor...'
                 : 'Cari nama properti, komplek/negara, atau pemilik...'
             }
             className="mb-3"
@@ -1054,6 +1126,202 @@ export function CardTargetModal() {
               )
             })
             })()}
+          </div>
+        )}
+
+        {pendingCard.kind === 'seize_investor' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {(() => {
+              const q = searchQuery.trim().toLowerCase()
+              const filtered = seizableInvestorGroups.filter((item) => {
+                if (!q) return true
+                const haystack =
+                  `${item.group} ${getColorGroupLabel(item.group, game.config)} ${item.investorName} ${item.ownerName}`.toLowerCase()
+                return haystack.includes(q)
+              })
+              if (filtered.length === 0) {
+                return (
+                  <div className="py-4 text-center text-xs font-semibold text-slate-400">
+                    Tidak ada saham investor yang cocok dengan &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                )
+              }
+              return filtered.map((item) => {
+                const selected = selectedTargetGroup === item.group
+                return (
+                  <button
+                    key={item.group}
+                    type="button"
+                    onClick={() => setSelectedTargetGroup(item.group)}
+                    className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                      selected
+                        ? 'border-amber-300 bg-amber-500/20 text-white'
+                        : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span
+                        className="h-4 w-4 shrink-0 rounded border border-white/60"
+                        style={{ backgroundColor: COLOR_GROUP_HEX[item.group] }}
+                      />
+                      <span className="break-words">
+                        {getColorGroupLabel(item.group, game.config)}
+                      </span>
+                      <span className="shrink-0 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-black text-emerald-200">
+                        {item.sharePercent}% Saham
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right text-[10px] text-slate-300">
+                      {item.isOwnComplex
+                        ? `Usir ${item.investorName}`
+                        : `Rebut dari ${item.investorName}`}
+                    </span>
+                  </button>
+                )
+              })
+            })()}
+          </div>
+        )}
+
+        {pendingCard.kind === 'packet_sniffer' &&
+          pendingCard.sniffDeck &&
+          pendingCard.sniffCardIndices && (
+            <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {pendingCard.sniffCardIndices.map((cardIdx, slotIdx) => {
+                const deckCards =
+                  pendingCard.sniffDeck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
+                const rawCard = deckCards[cardIdx]
+                if (!rawCard) return null
+                const card = localizeCardForBoard(rawCard, game.config)
+                const selected = selectedTargetTileId === cardIdx
+                return (
+                  <button
+                    key={`sniff-${cardIdx}`}
+                    type="button"
+                    onClick={() => setSelectedTargetTileId(cardIdx)}
+                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border-2 p-3 text-left transition ${
+                      selected
+                        ? 'border-amber-300 bg-amber-500/20 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                        : 'border-white/15 bg-slate-950/70 text-slate-200 hover:bg-slate-900'
+                    }`}
+                  >
+                    <div>
+                      <div className="mb-1 flex items-center justify-between gap-1">
+                        <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-200 uppercase">
+                          Kartu #{slotIdx + 1}
+                        </span>
+                        {selected && (
+                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                            DIPILIH
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-display text-sm font-extrabold text-amber-200">
+                        {card.title}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug font-semibold text-slate-300">
+                        {card.description}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+        {pendingCard.kind === 'skill_spoof' && (
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {game.players
+              .filter(
+                (p) =>
+                  !p.bankrupt &&
+                  p.id !== cardPlayer.id &&
+                  Boolean(p.activeSkill) &&
+                  p.activeSkill !== 'skill_spoof',
+              )
+              .map((opp) => {
+                const sk = getActiveSkill(opp.activeSkill)
+                if (!sk) return null
+                const selected = selectedTargetPlayerId === opp.id
+                return (
+                  <button
+                    key={`spoof-${opp.id}`}
+                    type="button"
+                    onClick={() => setSelectedTargetPlayerId(opp.id)}
+                    className={`flex w-full cursor-pointer flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition ${
+                      selected
+                        ? 'border-amber-300 bg-amber-500/20 text-white'
+                        : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 text-xs font-extrabold">
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full border border-white/60"
+                          style={{ backgroundColor: opp.color }}
+                        />
+                        <span>{opp.name}</span>
+                      </span>
+                      <span className="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-black text-fuchsia-200">
+                        {sk.emoji} {sk.name}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-slate-300">{sk.description}</p>
+                  </button>
+                )
+              })}
+          </div>
+        )}
+
+        {pendingCard.kind === 'packet_split' && pendingCard.splitDice && (
+          <div className="mb-4 space-y-2">
+            {Array.from(
+              new Set([
+                pendingCard.splitDice[0],
+                pendingCard.splitDice[1],
+                pendingCard.splitDice[0] + pendingCard.splitDice[1],
+              ]),
+            ).map((steps) => {
+              const destId = (cardPlayer.position + steps) % boardSize
+              const destTile = getTileById(destId, game.config)
+              const destOwnerId = game.owners[destId]
+              const destOwner = destOwnerId
+                ? game.players.find((p) => p.id === destOwnerId)
+                : null
+              const selected = selectedSplitSteps === steps
+              return (
+                <button
+                  key={`split-${steps}`}
+                  type="button"
+                  onClick={() => setSelectedSplitSteps(steps)}
+                  className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                    selected
+                      ? 'border-amber-300 bg-amber-500/20 text-white'
+                      : 'border-white/10 bg-slate-950/60 text-slate-200 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="rounded-lg bg-amber-400/20 px-2 py-1 font-display text-xs font-black text-amber-300">
+                      🎲 +{steps}
+                    </span>
+                    <span
+                      className="h-3.5 w-3.5 shrink-0 rounded border border-white/60"
+                      style={{ backgroundColor: getTileColor(destTile) }}
+                    />
+                    <span className="font-extrabold text-white">{destTile.name}</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    {destOwner
+                      ? destOwner.id === cardPlayer.id
+                        ? 'Milikmu'
+                        : `Milik ${destOwner.name}`
+                      : isOwnableTile(destTile)
+                        ? `Kosong ($${destTile.price ?? 0})`
+                        : 'Petak Khusus'}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
 
@@ -1523,21 +1791,23 @@ export function CardTargetModal() {
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <GameButton
-            variant="slate"
-            size="md"
-            disabled={isAnimating}
-            title={
-              pendingCard.sourceSkillId
-                ? 'Batalkan skill tanpa terkena cooldown'
-                : 'Lewati aksi kartu'
-            }
-            onClick={() =>
-              void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
-            }
-          >
-            {pendingCard.sourceSkillId ? 'BATALKAN SKILL' : 'LEWATI'}
-          </GameButton>
+          {pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split' && (
+            <GameButton
+              variant="slate"
+              size="md"
+              disabled={isAnimating}
+              title={
+                pendingCard.sourceSkillId
+                  ? 'Batalkan skill tanpa terkena cooldown'
+                  : 'Lewati aksi kartu'
+              }
+              onClick={() =>
+                void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
+              }
+            >
+              {pendingCard.sourceSkillId ? 'BATALKAN SKILL' : 'LEWATI'}
+            </GameButton>
+          )}
           <GameButton
             variant="gold"
             size="md"
@@ -1553,6 +1823,10 @@ export function CardTargetModal() {
                 choiceOption:
                   pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
                 trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
+                targetRollTotal:
+                  pendingCard.kind === 'packet_split'
+                    ? (selectedSplitSteps ?? undefined)
+                    : undefined,
                 targetRollParity:
                   pendingCard.kind === 'precision_roll' ? selectedRollParity : undefined,
               })

@@ -26,6 +26,8 @@ import {
   Save,
   ScrollText,
   Settings,
+  Swords,
+  Terminal,
   User,
   Video,
   Volume2,
@@ -40,6 +42,7 @@ import {
   formatRentMultiplier,
   getActiveSkill,
   getBoardRoundFromPlayers,
+  getDuelEligibleOpponents,
   getEffectiveJailBailCost,
   getPendingHumanActorId,
   getPickpocketTargets,
@@ -825,6 +828,7 @@ export function ActionDeck() {
   const afkTurnPlayerId = useGameStore((s) => s.afkTurnPlayerId)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen)
+  const setDuelComposerOpen = useGameStore((s) => s.setDuelComposerOpen)
   const reportOnlineActivity = useGameStore((s) => s.reportOnlineActivity)
 
   // Reset AFK inactivity timer whenever the pending online human interacts (mouse/touch/keyboard/scroll)
@@ -1006,7 +1010,17 @@ export function ActionDeck() {
         ? !currentPlayer.inJail &&
           currentPlayer.queuedRollParity == null &&
           currentPlayer.queuedRollTotal == null
-        : activeSkillDef.id === 'pickpocket'
+        : activeSkillDef.id === 'packet_split'
+          ? !currentPlayer.inJail && !currentPlayer.packetSplitActive
+          : activeSkillDef.id === 'skill_spoof'
+            ? game.players.some(
+                (p) =>
+                  !p.bankrupt &&
+                  p.id !== currentPlayer.id &&
+                  Boolean(p.activeSkill) &&
+                  p.activeSkill !== 'skill_spoof',
+              )
+            : activeSkillDef.id === 'pickpocket'
           ? hasPickpocketTarget
           : activeSkillDef.id === 'freeze_rent'
             ? Object.entries(game.owners).some(([tid, o]) => {
@@ -1118,6 +1132,19 @@ export function ActionDeck() {
             DENDA ${bailCost}
           </GameButton>
         )}
+        {currentPlayer.inJail && Boolean(game.config.codingEnabled) && !game.jailHackTriedThisTurn && (
+          <GameButton
+            size="md"
+            variant="gold"
+            disabled={isBusy}
+            title="Selesaikan 1 tantangan ngoding dalam 20 detik untuk bebas gratis dari Penjara!"
+            onClick={() => dispatchAction({ type: 'START_JAIL_HACK', playerId: currentPlayer.id })}
+            className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
+          >
+            <Terminal className="h-4 w-4 sm:h-5 sm:w-5" />
+            HACK PENJARA
+          </GameButton>
+        )}
         {activeSkillDef && (
           <GameButton
             size="md"
@@ -1195,6 +1222,20 @@ export function ActionDeck() {
       </div>
     ) : game.phase === 'awaiting_end_turn' ? (
       <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto sm:gap-2">
+        {!game.duelUsedThisTurn &&
+          currentPlayer &&
+          getDuelEligibleOpponents(game, currentPlayer.id).length > 0 && (
+            <GameButton
+              size="md"
+              variant="gold"
+              disabled={isBusy}
+              onClick={() => setDuelComposerOpen(true)}
+              className="min-h-11 short:min-h-8 short:px-3 short:py-1.5 short:text-xs sm:px-5 sm:py-3 sm:text-base"
+            >
+              <Swords className="h-4 w-4 sm:h-5 sm:w-5" />
+              SUIT!
+            </GameButton>
+          )}
         <GameButton
           size="md"
           variant="slate"

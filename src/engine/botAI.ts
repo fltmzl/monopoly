@@ -6,6 +6,7 @@ import {
   isOwnableTile,
   isTileLockedByCountryBuyFirst,
 } from './boardData'
+import { CHANCE_CARDS, COMMUNITY_CHEST_CARDS } from './cards'
 import { ACTIVE_SKILLS, PASSIVE_SKILLS } from './skills'
 import {
   AUCTION_MIN_STEP,
@@ -372,6 +373,97 @@ export function decideBotAction(
       : { type: 'REJECT_AMNESTY', playerId: responder.id }
   }
 
+  // 1b-2. Resolve pending Coding Challenge for a Bot (Bug Bounty / Jail Hack)
+  if (state.pendingCodingChallenge) {
+    const pc = state.pendingCodingChallenge
+    const actor = state.players.find((p) => p.id === pc.playerId)
+    if (!actor || !actor.isBot || actor.bankrupt) return null
+    const correctIdx = pc.challenge.correctIndex
+    const botRight = Math.random() < 0.6
+    const optionIndex = botRight ? correctIdx : (correctIdx + 1) % 4
+    return {
+      type: 'SUBMIT_CODING_ANSWER',
+      playerId: actor.id,
+      optionIndex,
+    }
+  }
+
+  // 1c. Evaluate or play active Duel RPS / Speed Coding
+  if (state.pendingDuel) {
+    const duel = state.pendingDuel
+    const challenger = state.players.find((p) => p.id === duel.challengerId)
+    const target = state.players.find((p) => p.id === duel.targetId)
+
+    if (duel.status === 'proposed' && target && target.isBot && !target.bankrupt) {
+      let accept = false
+      if (duel.stake.kind === 'cash') {
+        accept = target.cash >= duel.stake.amount * 1.5
+      } else if (duel.stake.kind === 'cash_percent_10') {
+        accept = target.cash >= 120
+      } else if (duel.stake.kind === 'property') {
+        const cTile = getTileById(duel.stake.challengerTileId, state.config)
+        const tTile = getTileById(duel.stake.targetTileId, state.config)
+        const cVal = (cTile.price ?? 100) + (state.houses[cTile.id] ?? 0) * (cTile.houseCost ?? 50)
+        const tVal = (tTile.price ?? 100) + (state.houses[tTile.id] ?? 0) * (tTile.houseCost ?? 50)
+        accept = cVal >= tVal * 0.75
+      } else if (duel.stake.kind === 'property_and_cash') {
+        const cTile = getTileById(duel.stake.challengerTileId, state.config)
+        const tTile = getTileById(duel.stake.targetTileId, state.config)
+        const cVal =
+          (cTile.price ?? 100) +
+          (state.houses[cTile.id] ?? 0) * (cTile.houseCost ?? 50) +
+          duel.stake.challengerCash
+        const tVal =
+          (tTile.price ?? 100) +
+          (state.houses[tTile.id] ?? 0) * (tTile.houseCost ?? 50) +
+          duel.stake.targetCash
+        accept = target.cash >= duel.stake.targetCash && cVal >= tVal * 0.75
+      } else if (duel.stake.kind === 'building') {
+        accept = true
+      }
+      return accept
+        ? { type: 'ACCEPT_DUEL', playerId: target.id }
+        : { type: 'REJECT_DUEL', playerId: target.id }
+    }
+
+    if (duel.status === 'choosing') {
+      if (duel.mode === 'coding' && duel.codingChallenge) {
+        const elapsedMs = duel.deadlineAt ? 20000 - (duel.deadlineAt - Date.now()) : 20000
+        const botReady = elapsedMs >= 6500
+        const humanAlreadyWrong =
+          (challenger && !challenger.isBot && duel.challengerAnswerIndex !== null) ||
+          (target && !target.isBot && duel.targetAnswerIndex !== null)
+        if (!botReady && !humanAlreadyWrong) return null
+        const correctIdx = duel.codingChallenge.correctIndex
+        const pickIdx = Math.random() < 0.65 ? correctIdx : (correctIdx + 1) % 4
+        if (challenger?.isBot && (duel.challengerAnswerIndex ?? null) === null) {
+          return { type: 'SUBMIT_DUEL_CODING_ANSWER', playerId: challenger.id, optionIndex: pickIdx }
+        }
+        if (target?.isBot && (duel.targetAnswerIndex ?? null) === null) {
+          return { type: 'SUBMIT_DUEL_CODING_ANSWER', playerId: target.id, optionIndex: pickIdx }
+        }
+        return null
+      }
+      const rpsChoices: ('rock' | 'paper' | 'scissors')[] = ['rock', 'paper', 'scissors']
+      const pick = rpsChoices[Math.floor(Math.random() * rpsChoices.length)]
+      if (challenger?.isBot && !duel.challengerChoice) {
+        return { type: 'SUBMIT_DUEL_CHOICE', playerId: challenger.id, choice: pick }
+      }
+      if (target?.isBot && !duel.targetChoice) {
+        return { type: 'SUBMIT_DUEL_CHOICE', playerId: target.id, choice: pick }
+      }
+      return null
+    }
+
+    if (duel.status === 'resolved') {
+      if (challenger?.isBot && target?.isBot) {
+        return { type: 'CLOSE_DUEL_RESULT', playerId: challenger.id }
+      }
+      return null
+    }
+    return null
+  }
+
   const tiles = getBoardTiles(state.config)
   const boardSize = tiles.length
   const { jailTileId, freeParkingTileId, goToJailTileId } = getCornerTileIds(state.config)
@@ -491,6 +583,13 @@ export function decideBotAction(
       const hasCurseOpp = state.players.some(
         (p) => activeOppIds.has(p.id) && !p.cursedLowRoll,
       )
+      const hasSpoofOpp = state.players.some(
+        (p) =>
+          !p.bankrupt &&
+          p.id !== currentPlayer.id &&
+          Boolean(p.activeSkill) &&
+          p.activeSkill !== 'skill_spoof',
+      )
       const shouldUse =
         (sk === 'instant_cash' && currentPlayer.cash <= 650) ||
         (sk === 'rent_immunity' && oppHasHouseAhead) ||
@@ -503,6 +602,8 @@ export function decideBotAction(
         (sk === 'rent_hijack' && hasOppHijackable) ||
         (sk === 'body_swap' && hasSwapOpp && oppHasHouseAhead) ||
         (sk === 'curse_roll' && hasCurseOpp) ||
+        (sk === 'skill_spoof' && hasSpoofOpp) ||
+        (sk === 'packet_split' && !currentPlayer.inJail && !currentPlayer.packetSplitActive) ||
         (sk === 'quick_upgrade' && canUpgradeAny) ||
         (sk === 'precision_roll' &&
           !currentPlayer.inJail &&
@@ -868,6 +969,135 @@ export function decideBotAction(
       let bestGroup: ColorGroup | null = null
       let bestScore = -1
       for (const [grp, score] of groupScores.entries()) {
+        if (score > bestScore) {
+          bestScore = score
+          bestGroup = grp
+        }
+      }
+      if (bestGroup) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetGroup: bestGroup,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'packet_sniffer') {
+      const indices = state.pendingCardAction?.sniffCardIndices
+      const deck = state.pendingCardAction?.sniffDeck
+      if (indices && deck) {
+        const cards = deck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
+        const scoreCard = (idx: number): number => {
+          const eff = cards[idx]?.effect
+          if (!eff) return 0
+          if (eff.kind === 'cash') return eff.delta
+          if (eff.kind === 'go_to_jail') return -200
+          if (eff.kind === 'pay_per_building' || eff.kind === 'pay_all_players') return -120
+          if (
+            eff.kind === 'forced_takeover' ||
+            eff.kind === 'free_upgrade' ||
+            eff.kind === 'angel_card' ||
+            eff.kind === 'get_out_of_jail_card' ||
+            eff.kind === 'extra_turn' ||
+            eff.kind === 'collect_from_all'
+          ) {
+            return 180
+          }
+          return 40
+        }
+        const bestIdx = scoreCard(indices[0]) >= scoreCard(indices[1]) ? indices[0] : indices[1]
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetTileId: bestIdx,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'skill_spoof') {
+      const spoofOpps = state.players.filter(
+        (p) =>
+          !p.bankrupt &&
+          p.id !== currentPlayer.id &&
+          Boolean(p.activeSkill) &&
+          p.activeSkill !== 'skill_spoof',
+      )
+      if (spoofOpps.length > 0) {
+        const preferred =
+          spoofOpps.find((p) => p.activeSkill === 'instant_cash' || p.activeSkill === 'turbo_boost') ??
+          spoofOpps[0]
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetPlayerId: preferred.id,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'packet_split') {
+      const splitDice = state.pendingCardAction?.splitDice
+      if (splitDice) {
+        const [d1, d2] = splitDice
+        const stepOpts = Array.from(new Set([d1, d2, d1 + d2]))
+        let bestSteps = d1 + d2
+        let bestScore = -Infinity
+        for (const steps of stepOpts) {
+          const destId = (currentPlayer.position + steps) % boardSize
+          const destTile = getTileById(destId, state.config)
+          const ownerId = state.owners[destId]
+          let score = 0
+          if (destId === goToJailTileId) score -= 250
+          else if (destTile.type === 'tax') score -= destTile.taxAmount ?? 100
+          else if (destTile.type === 'free_parking' || destTile.type === 'go') score += 90
+          else if (ownerId && ownerId !== currentPlayer.id && !isTeammate(state, currentPlayer.id, ownerId)) {
+            score -= calculateTileRent(
+              destTile,
+              state.owners,
+              steps,
+              state.houses,
+              state.mortgaged,
+              state.rentBoostByPlayer,
+              state.embargoedGroups,
+            )
+          } else if (!ownerId && isOwnableTile(destTile) && currentPlayer.cash >= (destTile.price ?? 0)) {
+            score += 75
+          }
+          if (score > bestScore) {
+            bestScore = score
+            bestSteps = steps
+          }
+        }
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          targetRollTotal: bestSteps,
+        }
+      }
+      return { type: 'SKIP_CARD_ACTION', playerId: currentPlayer.id }
+    }
+
+    if (kind === 'seize_investor') {
+      let bestGroup: ColorGroup | null = null
+      let bestScore = -1
+      for (const [grpStr, inv] of Object.entries(state.complexInvestors ?? {})) {
+        if (!inv || inv.sharePercent <= 0) continue
+        if (
+          inv.investorId === currentPlayer.id ||
+          isTeammate(state, currentPlayer.id, inv.investorId)
+        ) {
+          continue
+        }
+        const grp = grpStr as ColorGroup
+        const groupTiles = tiles.filter((t) => t.group === grp)
+        const ownerId = groupTiles[0] ? state.owners[groupTiles[0].id] : null
+        if (!ownerId || ownerId === inv.investorId) continue
+        const totalHouses = groupTiles.reduce((sum, t) => sum + (state.houses[t.id] ?? 0), 0)
+        const ownBonus = ownerId === currentPlayer.id ? 1.35 : 1
+        const score = inv.sharePercent * (1 + totalHouses * 0.4) * ownBonus
         if (score > bestScore) {
           bestScore = score
           bestGroup = grp
@@ -1433,6 +1663,39 @@ export function getPendingHumanActorId(state: GameState): string | null {
   if (state.pendingAmnesty) {
     const responder = state.players.find((p) => p.id === state.pendingAmnesty!.responderId)
     return responder && !responder.isBot && !responder.bankrupt ? responder.id : null
+  }
+
+  if (state.pendingCodingChallenge) {
+    const actor = state.players.find((p) => p.id === state.pendingCodingChallenge!.playerId)
+    return actor && !actor.isBot && !actor.bankrupt ? actor.id : null
+  }
+
+  if (state.pendingDuel) {
+    const duel = state.pendingDuel
+    const challenger = state.players.find((p) => p.id === duel.challengerId)
+    const target = state.players.find((p) => p.id === duel.targetId)
+    if (duel.status === 'proposed') {
+      return target && !target.isBot && !target.bankrupt ? target.id : null
+    }
+    if (duel.status === 'choosing') {
+      if (duel.mode === 'coding') {
+        if (challenger && !challenger.isBot && (duel.challengerAnswerIndex ?? null) === null) {
+          return challenger.id
+        }
+        if (target && !target.isBot && (duel.targetAnswerIndex ?? null) === null) {
+          return target.id
+        }
+        return null
+      }
+      if (challenger && !challenger.isBot && !duel.challengerChoice) return challenger.id
+      if (target && !target.isBot && !duel.targetChoice) return target.id
+      return null
+    }
+    if (duel.status === 'resolved') {
+      if (challenger && !challenger.isBot) return challenger.id
+      if (target && !target.isBot) return target.id
+      return null
+    }
   }
 
   if (state.phase === 'awaiting_auction' && state.auction) {

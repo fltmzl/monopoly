@@ -105,6 +105,24 @@ export function CameraRig() {
       controls.update()
     }
 
+    // Cinematic focus on the 3D Victory Podium during game_over
+    const livePhase = useGameStore.getState().game.phase
+    if (livePhase === 'game_over') {
+      const k = Math.min(1, delta * 3.2)
+      const swing = Math.sin(state.clock.elapsedTime * 0.38) * 0.52
+      const dist = 7.6 * portraitDistScale
+      desiredTargetRef.current.set(0, 1.55, 0)
+      desiredCamRef.current.set(
+        Math.sin(swing) * dist,
+        4.4 * portraitDistScale,
+        Math.cos(swing) * dist,
+      )
+      camera.position.lerp(desiredCamRef.current, k)
+      controls.target.lerp(desiredTargetRef.current, k)
+      controls.update()
+      return
+    }
+
     if (cameraMode === 'iso') {
       const k = Math.min(1, delta * 5.5)
       desiredCamRef.current.copy(ISO_POSITION).multiplyScalar(isoDistScale)

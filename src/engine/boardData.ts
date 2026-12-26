@@ -152,6 +152,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   investorCardsEnabled: true,
   rentPhasePace: 'medium',
   teamMode: false,
+  duelEnabled: true,
+  codingEnabled: false,
 }
 
 export function getPresetEconomyDefaults(preset: BoardPreset): {
@@ -226,6 +228,14 @@ export function normalizeGameConfig(partial?: Partial<GameConfig>): GameConfig {
       typeof partial?.teamMode === 'boolean'
         ? partial.teamMode
         : DEFAULT_GAME_CONFIG.teamMode,
+    duelEnabled:
+      typeof partial?.duelEnabled === 'boolean'
+        ? partial.duelEnabled
+        : DEFAULT_GAME_CONFIG.duelEnabled,
+    codingEnabled:
+      typeof partial?.codingEnabled === 'boolean'
+        ? partial.codingEnabled
+        : DEFAULT_GAME_CONFIG.codingEnabled,
   }
 }
 

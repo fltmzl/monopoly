@@ -5,6 +5,7 @@ import {
   type GameEvent,
   type GameState,
   type PlayerSetupConfig,
+  type PlayerTitleId,
   type TeamId,
   type TokenShape,
 } from '../engine'
@@ -19,6 +20,8 @@ export interface PlayerAccountProfile {
   availableGachaTickets: number
   lastColor: string | null
   lastToken: TokenShape | null
+  dominantTitle?: PlayerTitleId | null
+  titleCounts?: Partial<Record<PlayerTitleId, number>>
   createdAt: number
   updatedAt: number
 }
@@ -30,6 +33,7 @@ export interface LeaderboardEntry {
   totalMatches: number
   equippedDice: DiceSkinId
   unlockedCount: number
+  dominantTitle?: PlayerTitleId | null
   lastWinAt: number | null
 }
 
@@ -65,6 +69,7 @@ export interface RoomSeat {
   name: string
   accountUsername?: string | null
   diceSkin?: DiceSkinId
+  careerTitle?: PlayerTitleId | null
   isBot: boolean
   color: string
   teamId?: TeamId
@@ -237,6 +242,7 @@ export function seatsToPlayerSetups(
         teamId: teamMode ? resolvedTeamId : null,
         token: s.token,
         diceSkin: s.diceSkin,
+        careerTitle: s.careerTitle ?? null,
       }
     })
 }

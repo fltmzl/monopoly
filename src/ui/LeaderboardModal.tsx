@@ -1,5 +1,5 @@
 import { Dices, Loader2, RefreshCw, Trophy, X } from 'lucide-react'
-import { DICE_SKINS, getDiceSkinMeta } from '../engine'
+import { DICE_SKINS, getDiceSkinMeta, getPlayerTitleMeta } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import {
   AuthAccountCard,
@@ -79,6 +79,7 @@ export function LeaderboardModal() {
             entries.map((entry) => {
               const isMe = activeUsernameLower === entry.username.toLowerCase()
               const skinMeta = getDiceSkinMeta(entry.equippedDice)
+              const titleMeta = getPlayerTitleMeta(entry.dominantTitle)
               const rankDisplay =
                 entry.rank === 1
                   ? '🥇'
@@ -107,11 +108,20 @@ export function LeaderboardModal() {
                     <DiceMiniSwatch skinId={entry.equippedDice} className="h-8 w-8" />
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate font-display text-sm font-extrabold text-white">
                           @{entry.username}
                         </span>
                         {isMe && <GameBadge tone="emerald">KAMU</GameBadge>}
+                        {titleMeta && (
+                          <span
+                            title={titleMeta.tagline}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black ${titleMeta.badgeClass}`}
+                          >
+                            <span>{titleMeta.emoji}</span>
+                            <span>{titleMeta.label}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
                         <span>{entry.totalMatches} Main</span>

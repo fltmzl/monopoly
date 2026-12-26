@@ -1310,10 +1310,10 @@ describe('Monopoly Fase 1 Engine', () => {
   })
 
   it('has unique Undian cards and Paspor Traveling cards including classic + new cards, and resolves comeback mechanics', () => {
-    expect(CHANCE_CARDS).toHaveLength(62)
-    expect(COMMUNITY_CHEST_CARDS).toHaveLength(63)
+    expect(CHANCE_CARDS).toHaveLength(64)
+    expect(COMMUNITY_CHEST_CARDS).toHaveLength(65)
     const allIds = [...CHANCE_CARDS, ...COMMUNITY_CHEST_CARDS].map((c) => c.id)
-    expect(new Set(allIds).size).toBe(125)
+    expect(new Set(allIds).size).toBe(129)
 
     const sabotageIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-sabotage-mortgage')
     const stealPotIdx = CHANCE_CARDS.findIndex((c) => c.id === 'chance-steal-pot')
@@ -1851,9 +1851,9 @@ describe('Monopoly Fase 1 Engine', () => {
     }
   })
 
-  it('drafts 12 passive + 13 active skills simultaneously before turn-order roll and supports Bot AI', () => {
-    expect(PASSIVE_SKILLS).toHaveLength(12)
-    expect(ACTIVE_SKILLS).toHaveLength(13)
+  it('drafts 14 passive + 15 active skills simultaneously before turn-order roll and supports Bot AI', () => {
+    expect(PASSIVE_SKILLS).toHaveLength(14)
+    expect(ACTIVE_SKILLS).toHaveLength(15)
 
     const initial = createInitialGameState(PLAYERS, {
       config: { rollForOrder: true, skillsEnabled: true, firstRoundSafe: true },
@@ -4019,5 +4019,281 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
       botChoice?.type === 'SKIP_SPECIAL_ACTION' ||
         (botChoice?.type === 'RESOLVE_SPECIAL_ACTION' && botChoice.targetTileId === j2.id),
     ).toBe(true)
+  })
+
+  it('supports Duel Suit Batu-Gunting-Kertas with mutual agreement, draw cancellation, cash/property/building stakes, and config toggle', () => {
+    const base = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, duelEnabled: true },
+    })
+    const readyState: GameState = {
+      ...base,
+      phase: 'awaiting_end_turn',
+      owners: { 1: 'p1', 3: 'p2' },
+      houses: { 1: 2, 3: 1 },
+      players: base.players.map((p) => ({ ...p, position: 2, laps: 1 })),
+    }
+
+    // 1) Propose & Reject -> cancels cleanly without moving cash
+    const proposed = gameReducer(readyState, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: { kind: 'cash', amount: 150 },
+    })
+    expect(proposed.state.pendingDuel?.status).toBe('proposed')
+    const rejected = gameReducer(proposed.state, { type: 'REJECT_DUEL', playerId: 'p2' })
+    expect(rejected.state.pendingDuel).toBeNull()
+    expect(rejected.state.players[0].cash).toBe(STARTING_CASH)
+
+    // 2) Draw -> cancels safely with zero cash change
+    const drawState: GameState = { ...readyState, duelUsedThisTurn: false }
+    const p2 = gameReducer(drawState, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: { kind: 'cash', amount: 100 },
+    }).state
+    const accDraw = gameReducer(p2, { type: 'ACCEPT_DUEL', playerId: 'p2' }).state
+    expect(accDraw.pendingDuel?.status).toBe('choosing')
+    const c1Draw = gameReducer(accDraw, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p1', choice: 'rock' }).state
+    const resDraw = gameReducer(c1Draw, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p2', choice: 'rock' }).state
+    expect(resDraw.pendingDuel?.status).toBe('resolved')
+    expect(resDraw.pendingDuel?.isDraw).toBe(true)
+    expect(resDraw.players[0].cash).toBe(STARTING_CASH)
+    expect(resDraw.players[1].cash).toBe(STARTING_CASH)
+
+    // 3) Win building stake -> steals 1 house level
+    const bState = gameReducer(resDraw, { type: 'CLOSE_DUEL_RESULT', playerId: 'p1' }).state
+    const bReset: GameState = { ...bState, duelUsedThisTurn: false }
+    const bProp = gameReducer(bReset, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: { kind: 'building', challengerTileId: 1, targetTileId: 3 },
+    }).state
+    const bAcc = gameReducer(bProp, { type: 'ACCEPT_DUEL', playerId: 'p2' }).state
+    const bC1 = gameReducer(bAcc, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p1', choice: 'scissors' }).state
+    const bRes = gameReducer(bC1, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p2', choice: 'paper' }).state
+    expect(bRes.pendingDuel?.winnerId).toBe('p1')
+    expect(bRes.houses[1]).toBe(3)
+    expect(bRes.houses[3]).toBe(0)
+
+    // 4) Disabled when duelEnabled: false
+    const disabledState: GameState = {
+      ...readyState,
+      config: { ...readyState.config, duelEnabled: false },
+    }
+    const blocked = gameReducer(disabledState, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: { kind: 'cash', amount: 100 },
+    })
+    expect(blocked.state.pendingDuel).toBeNull()
+  })
+
+  it('executes Hacker/Cybersecurity skills (overclock, packet_sniffer, skill_spoof, packet_split)', () => {
+    const base = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, skillsEnabled: true },
+    })
+
+    // 1) Overclock: double roll reduces activeSkillCooldown by extra 1
+    const overclockState: GameState = {
+      ...base,
+      phase: 'awaiting_roll',
+      players: base.players.map((p, i) =>
+        i === 0 ? { ...p, passiveSkill: 'overclock', activeSkill: 'instant_cash', activeSkillCooldown: 3, laps: 1 } : p,
+      ),
+    }
+    const ocRes = gameReducer(overclockState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 2],
+    })
+    expect(ocRes.state.players[0].activeSkillCooldown).toBe(2)
+
+    // 2) Packet Split: activate, roll [2, 5], choose 2 steps instead of 7
+    const splitState: GameState = {
+      ...base,
+      phase: 'awaiting_roll',
+      players: base.players.map((p, i) =>
+        i === 0 ? { ...p, activeSkill: 'packet_split', activeSkillCooldown: 0, laps: 1, position: 0 } : p,
+      ),
+    }
+    const splitAct = gameReducer(splitState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(splitAct.state.players[0].packetSplitActive).toBe(true)
+    const splitRoll = gameReducer(splitAct.state, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 5],
+    })
+    expect(splitRoll.state.phase).toBe('awaiting_card_target')
+    expect(splitRoll.state.pendingCardAction?.kind).toBe('packet_split')
+    const splitMove = gameReducer(splitRoll.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetRollTotal: 2,
+    })
+    expect(splitMove.state.players[0].position).toBe(2)
+
+    // 3) Spoofing Skill: clone p2's instant_cash
+    const spoofState: GameState = {
+      ...base,
+      phase: 'awaiting_roll',
+      players: base.players.map((p, i) =>
+        i === 0
+          ? { ...p, activeSkill: 'skill_spoof', activeSkillCooldown: 0, laps: 1 }
+          : { ...p, activeSkill: 'instant_cash', laps: 1 },
+      ),
+    }
+    const spoofAct = gameReducer(spoofState, { type: 'ACTIVATE_ACTIVE_SKILL', playerId: 'p1' })
+    expect(spoofAct.state.pendingCardAction?.kind).toBe('skill_spoof')
+    const spoofDone = gameReducer(spoofAct.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      targetPlayerId: 'p2',
+    })
+    expect(spoofDone.state.players[0].cash).toBeGreaterThan(STARTING_CASH)
+    expect(spoofDone.state.players[0].activeSkillCooldown).toBe(5)
+
+    // 4) Packet Sniffer: landing on Community Chest (#2) peeks 2 cards and lets player pick 1
+    const sniffState: GameState = {
+      ...base,
+      phase: 'awaiting_roll',
+      players: base.players.map((p, i) =>
+        i === 0 ? { ...p, passiveSkill: 'packet_sniffer', laps: 1, position: 0 } : p,
+      ),
+    }
+    const sniffRoll = gameReducer(sniffState, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 1],
+    })
+    expect(sniffRoll.state.phase).toBe('awaiting_card_target')
+    expect(sniffRoll.state.pendingCardAction?.kind).toBe('packet_sniffer')
+    expect(sniffRoll.state.pendingCardAction?.sniffCardIndices).toHaveLength(2)
+  })
+
+  it('supports symmetrical property_and_cash combo duel stakes when either challenger or target wins', () => {
+    const base = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, duelEnabled: true },
+    })
+    const ready: GameState = {
+      ...base,
+      phase: 'awaiting_end_turn',
+      owners: { 1: 'p1', 3: 'p2' },
+      players: base.players.map((p) => ({ ...p, position: 2, laps: 1 })),
+    }
+
+    // Case A: Target (p2) wins -> Challenger (p1) loses tile 1 AND $150 to p2!
+    const propA = gameReducer(ready, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: {
+        kind: 'property_and_cash',
+        challengerTileId: 1,
+        challengerCash: 150,
+        targetTileId: 3,
+        targetCash: 100,
+      },
+    }).state
+    const accA = gameReducer(propA, { type: 'ACCEPT_DUEL', playerId: 'p2' }).state
+    const c1A = gameReducer(accA, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p1', choice: 'rock' }).state
+    const resA = gameReducer(c1A, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p2', choice: 'paper' }).state
+    expect(resA.pendingDuel?.winnerId).toBe('p2')
+    expect(resA.owners[1]).toBe('p2')
+    expect(resA.owners[3]).toBe('p2')
+    expect(resA.players[0].cash).toBe(STARTING_CASH - 150)
+    expect(resA.players[1].cash).toBe(STARTING_CASH + 150)
+
+    // Case B: Challenger (p1) wins -> Target (p2) loses tile 3 AND $100 to p1!
+    const propB = gameReducer(ready, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: {
+        kind: 'property_and_cash',
+        challengerTileId: 1,
+        challengerCash: 150,
+        targetTileId: 3,
+        targetCash: 100,
+      },
+    }).state
+    const accB = gameReducer(propB, { type: 'ACCEPT_DUEL', playerId: 'p2' }).state
+    const c1B = gameReducer(accB, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p1', choice: 'scissors' }).state
+    const resB = gameReducer(c1B, { type: 'SUBMIT_DUEL_CHOICE', playerId: 'p2', choice: 'paper' }).state
+    expect(resB.pendingDuel?.winnerId).toBe('p1')
+    expect(resB.owners[3]).toBe('p1')
+    expect(resB.owners[1]).toBe('p1')
+    expect(resB.players[0].cash).toBe(STARTING_CASH + 100)
+    expect(resB.players[1].cash).toBe(STARTING_CASH - 100)
+  })
+
+  it('supports dynamic non-repeating coding challenges for Jail Hack, Bug Bounty card, and Speed Coding Duel', () => {
+    const baseOff = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, duelEnabled: true },
+    })
+    expect(baseOff.config.codingEnabled).toBe(false)
+    const blockedHack = gameReducer(
+      {
+        ...baseOff,
+        phase: 'awaiting_roll',
+        players: baseOff.players.map((p, i) => (i === 0 ? { ...p, inJail: true, jailTurns: 1 } : p)),
+      },
+      { type: 'START_JAIL_HACK', playerId: 'p1' },
+    ).state
+    expect(blockedHack.pendingCodingChallenge).toBeNull()
+
+    const base = createInitialGameState(PLAYERS, {
+      config: { ...CLASSIC_CONFIG, duelEnabled: true, codingEnabled: true },
+    })
+
+    // 1) Jail Hack: correct answer frees player immediately and records used pattern
+    const jailedState: GameState = {
+      ...base,
+      phase: 'awaiting_roll',
+      players: base.players.map((p, i) => (i === 0 ? { ...p, inJail: true, jailTurns: 1 } : p)),
+    }
+    const hackStart = gameReducer(jailedState, { type: 'START_JAIL_HACK', playerId: 'p1' }).state
+    expect(hackStart.pendingCodingChallenge?.kind).toBe('jail_hack')
+    const firstPattern = hackStart.pendingCodingChallenge!.challenge.patternId
+    expect(hackStart.usedCodingPatterns).toContain(firstPattern)
+
+    const hackWin = gameReducer(hackStart, {
+      type: 'SUBMIT_CODING_ANSWER',
+      playerId: 'p1',
+      optionIndex: hackStart.pendingCodingChallenge!.challenge.correctIndex,
+    }).state
+    expect(hackWin.pendingCodingChallenge).toBeNull()
+    expect(hackWin.players[0].inJail).toBe(false)
+
+    // 2) Speed Coding Duel: uses a DIFFERENT pattern (never repeats!), first correct answer wins cash stake
+    const duelReady: GameState = {
+      ...hackWin,
+      phase: 'awaiting_end_turn',
+      players: hackWin.players.map((p) => ({ ...p, position: 5, laps: 1, inJail: false })),
+    }
+    const prop = gameReducer(duelReady, {
+      type: 'PROPOSE_DUEL',
+      playerId: 'p1',
+      targetId: 'p2',
+      stake: { kind: 'cash', amount: 150 },
+      mode: 'coding',
+    }).state
+    const acc = gameReducer(prop, { type: 'ACCEPT_DUEL', playerId: 'p2' }).state
+    expect(acc.pendingDuel?.mode).toBe('coding')
+    expect(acc.pendingDuel?.codingChallenge).toBeTruthy()
+    expect(acc.pendingDuel?.codingChallenge?.patternId).not.toBe(firstPattern)
+
+    // p2 answers correctly first -> p2 wins $150 from p1!
+    const winCoding = gameReducer(acc, {
+      type: 'SUBMIT_DUEL_CODING_ANSWER',
+      playerId: 'p2',
+      optionIndex: acc.pendingDuel!.codingChallenge!.correctIndex,
+    }).state
+    expect(winCoding.pendingDuel?.winnerId).toBe('p2')
+    expect(winCoding.players[0].cash).toBe(STARTING_CASH - 150)
+    expect(winCoding.players[1].cash).toBe(STARTING_CASH + 150)
   })
 })

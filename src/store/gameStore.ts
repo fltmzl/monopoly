@@ -55,6 +55,7 @@ import {
   DEFAULT_GAME_CONFIG,
   DEFAULT_TEAM_COLORS,
   PLAYER_COLORS,
+  computeMatchTitles,
   createInitialGameState,
   decideBotAction,
   formatRentMultiplier,
@@ -69,6 +70,7 @@ import {
   normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
+  resolveDominantTitle,
 } from '../engine'
 import type {
   CashEndpoint,
@@ -81,9 +83,75 @@ import type {
   GameState,
   Player,
   PlayerSetupConfig,
+  PlayerTitleId,
   TeamId,
   TokenShape,
 } from '../engine'
+
+const LOCAL_TITLE_HISTORY_KEY = 'polyville_local_title_history_v1'
+
+interface LocalTitleRecord {
+  counts: Partial<Record<PlayerTitleId, number>>
+  lastTitleId?: PlayerTitleId | null
+}
+
+function readLocalTitleHistory(): Record<string, LocalTitleRecord> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(LOCAL_TITLE_HISTORY_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, LocalTitleRecord>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function getLocalTitleHistoryEntry(name: string): {
+  dominantTitle: PlayerTitleId | null
+  titleCounts: Partial<Record<PlayerTitleId, number>>
+} {
+  const key = name.trim().toLowerCase()
+  if (!key) return { dominantTitle: null, titleCounts: {} }
+  const history = readLocalTitleHistory()
+  const rec = history[key]
+  if (!rec || !rec.counts) return { dominantTitle: null, titleCounts: {} }
+  return {
+    dominantTitle: resolveDominantTitle(rec.counts, rec.lastTitleId ?? null),
+    titleCounts: rec.counts,
+  }
+}
+
+function recordLocalMatchTitles(state: GameState): Record<string, PlayerTitleId | null> {
+  const awards = computeMatchTitles(state)
+  const history = readLocalTitleHistory()
+  const updatedDominantByPlayerId: Record<string, PlayerTitleId | null> = {}
+
+  for (const p of state.players) {
+    const award = awards[p.id]
+    const key = p.name.trim().toLowerCase()
+    if (!award || !key) continue
+    const prev = history[key] ?? { counts: {}, lastTitleId: null }
+    const nextCounts: Partial<Record<PlayerTitleId, number>> = {
+      ...(prev.counts ?? {}),
+      [award.titleId]: (Number(prev.counts?.[award.titleId]) || 0) + 1,
+    }
+    history[key] = {
+      counts: nextCounts,
+      lastTitleId: award.titleId,
+    }
+    updatedDominantByPlayerId[p.id] = resolveDominantTitle(nextCounts, award.titleId)
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LOCAL_TITLE_HISTORY_KEY, JSON.stringify(history))
+    } catch {
+      // ignore storage quota error
+    }
+  }
+  return updatedDominantByPlayerId
+}
 
 export type ScreenMode = 'lobby' | 'playing'
 export type PlayMode = 'local' | 'online'
@@ -1030,6 +1098,7 @@ interface GameStoreState {
   walletPlayerId: string | null
   tradeModalOpen: boolean
   amnestyModalOpen: boolean
+  duelComposerOpen: boolean
   drawnCardPopup: { card: GameCard; playerId: string } | null
   randomSkillRevealOpen: boolean
   pathTrailTileIds: number[]
@@ -1101,6 +1170,7 @@ interface GameStoreState {
   setWalletPlayerId: (playerId: string | null) => void
   setTradeModalOpen: (open: boolean) => void
   setAmnestyModalOpen: (open: boolean) => void
+  setDuelComposerOpen: (open: boolean) => void
   dismissDrawnCard: () => void
   dismissRandomSkillReveal: () => void
   clearBanner: () => void
@@ -1173,6 +1243,8 @@ interface GameStoreState {
   devSetDiceSkin: (diceSkin: DiceSkinId, targetPlayerId?: string) => void
   devGrantAirports: (playerId: string) => void
   devTestAirportFlight: (fromTileId: number, toTileId: number) => Promise<void>
+  devSetupTestDuel: () => void
+  devTriggerJailHack: () => void
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
@@ -1425,6 +1497,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     )
     if (events.some((e) => e.type === 'GAME_WON')) {
       soundFX.playWin()
+      if (get().playMode === 'local') {
+        const updatedDominants = recordLocalMatchTitles(nextGame)
+        for (const p of nextGame.players) {
+          if (p.id in updatedDominants) {
+            p.careerTitle = updatedDominants[p.id]
+          }
+        }
+      }
+    } else if (
+      events.some(
+        (e) => e.type === 'DUEL_RESOLVED' && !e.duel.isDraw && Boolean(e.duel.winnerId),
+      )
+    ) {
+      soundFX.playDuelWin()
+    } else if (events.some((e) => e.type === 'DUEL_PROPOSED' || e.type === 'DUEL_ACCEPTED')) {
+      soundFX.playChatPop()
     } else if (events.some((e) => e.type === 'TRAP_TRIGGERED')) {
       soundFX.playHeavyRentLoss()
     } else if (
@@ -1647,6 +1735,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       onlineTradeComposingPlayerId: null,
       tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
       amnestyModalOpen: canKeepAmnestyModalOpen ? curr.amnestyModalOpen : false,
+      duelComposerOpen:
+        canKeepTradeModalOpen && !nextGame.pendingDuel && nextGame.phase === 'awaiting_end_turn'
+          ? curr.duelComposerOpen
+          : false,
       drawnCardPopup: humanCardDrawn
         ? { card: humanCardDrawn.card, playerId: humanCardDrawn.playerId }
         : nextGame.phase === 'awaiting_card_reveal'
@@ -2070,8 +2162,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set({ onlineVictoryGacha: payload })
       if (payload.status === 'revealed' && payload.unlockedDiceId) {
         soundFX.playDouble()
-        void get().restoreAccountSession()
       }
+      // Refresh account profile so updated career title & win stats show immediately
+      void get().restoreAccountSession()
     })
 
     room.onMessage<{ playerId: string | null }>('trade_composing', (payload) => {
@@ -2228,6 +2321,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     walletPlayerId: null,
     tradeModalOpen: false,
     amnestyModalOpen: false,
+    duelComposerOpen: false,
     drawnCardPopup: null,
     randomSkillRevealOpen: false,
     pathTrailTileIds: [],
@@ -2288,7 +2382,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       localDispatchInFlight = false
       lastSyncedActionSeq = 0
       stateSyncRevision += 1
-      const nextGame = createInitialGameState(setups, { config })
+      const accountProfile = get().accountProfile
+      const enrichedSetups = setups.map((s) => {
+        if (s.careerTitle) return s
+        if (
+          !s.isBot &&
+          accountProfile &&
+          s.name.trim().toLowerCase() === accountProfile.username.toLowerCase() &&
+          accountProfile.dominantTitle
+        ) {
+          return { ...s, careerTitle: accountProfile.dominantTitle }
+        }
+        const localRec = getLocalTitleHistoryEntry(s.name)
+        return localRec.dominantTitle ? { ...s, careerTitle: localRec.dominantTitle } : s
+      })
+      const nextGame = createInitialGameState(enrichedSetups, { config })
       if (!get().bgmMuted) {
         soundFX.startBgm()
       }
@@ -3024,6 +3132,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     set({ amnestyModalOpen: open && canCompose })
   },
+  setDuelComposerOpen: (open) => {
+    const state = get()
+    const currentPlayer = state.game.players[state.game.currentPlayerIndex]
+    const canCompose =
+      !state.game.pendingTrade &&
+      !state.game.pendingAmnesty &&
+      !state.game.pendingDuel &&
+      !state.game.duelUsedThisTurn &&
+      state.game.config.duelEnabled !== false &&
+      state.game.phase === 'awaiting_end_turn' &&
+      isPlayerControlledLocally(state.playMode, state.localPlayerId, currentPlayer)
+    set({ duelComposerOpen: open && canCompose })
+  },
   dismissDrawnCard: () => set({ drawnCardPopup: null }),
   dismissRandomSkillReveal: () => set({ randomSkillRevealOpen: false }),
   clearBanner: () => set({ activeBanner: null }),
@@ -3037,6 +3158,96 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ),
       },
     })),
+
+  devSetupTestDuel: () =>
+    set((s) => {
+      if (s.playMode !== 'local') return s
+      const cur = s.game.players[s.game.currentPlayerIndex]
+      if (!cur || cur.bankrupt) return s
+      const opp = s.game.players.find((p) => p.id !== cur.id && !p.bankrupt)
+      if (!opp) return s
+      const { jailTileId } = getCornerTileIds(s.game.config)
+      const duelTileId = cur.position === jailTileId ? 1 : cur.position
+      const boardTiles = getBoardTiles(s.game.config)
+      const propTiles = boardTiles.filter((t) => t.type === 'property')
+      const curProp = propTiles.find((t) => s.game.owners[t.id] === cur.id) ?? propTiles[0]
+      const oppProp =
+        propTiles.find((t) => s.game.owners[t.id] === opp.id) ??
+        propTiles.find((t) => t.id !== curProp?.id) ??
+        propTiles[1]
+
+      const nextOwners = { ...s.game.owners }
+      const nextHouses = { ...s.game.houses }
+      if (curProp) {
+        nextOwners[curProp.id] = cur.id
+        if ((nextHouses[curProp.id] ?? 0) < 1) nextHouses[curProp.id] = 1
+      }
+      if (oppProp) {
+        nextOwners[oppProp.id] = opp.id
+        if ((nextHouses[oppProp.id] ?? 0) < 1) nextHouses[oppProp.id] = 1
+      }
+
+      const nextPlayers = s.game.players.map((p) => {
+        if (p.id === cur.id || p.id === opp.id) {
+          return {
+            ...p,
+            position: duelTileId,
+            inJail: false,
+            laps: Math.max(1, p.laps),
+            cash: Math.max(500, p.cash),
+          }
+        }
+        return p
+      })
+
+      return {
+        game: {
+          ...s.game,
+          config: { ...s.game.config, duelEnabled: true },
+          phase: 'awaiting_end_turn',
+          players: nextPlayers,
+          owners: nextOwners,
+          houses: nextHouses,
+          pendingTrade: null,
+          pendingAmnesty: null,
+          pendingDuel: null,
+          pendingCodingChallenge: null,
+          duelUsedThisTurn: false,
+        },
+        visualPositions: {
+          ...s.visualPositions,
+          [cur.id]: duelTileId,
+          [opp.id]: duelTileId,
+        },
+        duelComposerOpen: true,
+      }
+    }),
+
+  devTriggerJailHack: () => {
+    const s = get()
+    if (s.playMode !== 'local') return
+    const cur = s.game.players[s.game.currentPlayerIndex]
+    if (!cur || cur.bankrupt) return
+    const { jailTileId } = getCornerTileIds(s.game.config)
+    set((prev) => ({
+      game: {
+        ...prev.game,
+        config: { ...prev.game.config, codingEnabled: true },
+        phase: 'awaiting_roll',
+        jailHackTriedThisTurn: false,
+        pendingCodingChallenge: null,
+        pendingDuel: null,
+        players: prev.game.players.map((p) =>
+          p.id === cur.id ? { ...p, position: jailTileId, inJail: true, jailTurns: 1 } : p,
+        ),
+      },
+      visualPositions: {
+        ...prev.visualPositions,
+        [cur.id]: jailTileId,
+      },
+    }))
+    void get().dispatchAction({ type: 'START_JAIL_HACK', playerId: cur.id })
+  },
 
   devTeleportToTile: (playerId, tileId, inJail) =>
     set((s) => {

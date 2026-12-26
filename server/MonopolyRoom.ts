@@ -7,6 +7,7 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   TEAM_IDS,
+  computeMatchTitles,
   createInitialGameState,
   decideAfkTurnAction,
   decideBotAction,
@@ -21,6 +22,7 @@ import {
   type GameAction,
   type GameConfig,
   type GameState,
+  type PlayerTitleId,
   type TeamId,
   type TokenShape,
 } from '../src/engine'
@@ -98,6 +100,8 @@ export class MonopolyRoom extends Room {
   private chatSeq = 0
   private botTimer: ReturnType<typeof setTimeout> | null = null
   private afkTimer: ReturnType<typeof setTimeout> | null = null
+  private duelTimer: ReturnType<typeof setTimeout> | null = null
+  private codingTimer: ReturnType<typeof setTimeout> | null = null
   private turnDeadlineAt: number | null = null
   private afkTurnPlayerId: string | null = null
   private afkTurnNumber = -1
@@ -271,6 +275,7 @@ export class MonopolyRoom extends Room {
           name: linkedProfile?.username ?? binding.name,
           accountUsername: linkedProfile?.username ?? null,
           diceSkin: linkedProfile?.equippedDice ?? DEFAULT_DICE_SKIN,
+          careerTitle: linkedProfile?.dominantTitle ?? null,
           isBot: binding.wasBot,
           color: binding.color,
           teamId: normalizeTeamId(binding.teamId, idx),
@@ -286,6 +291,7 @@ export class MonopolyRoom extends Room {
         name: `Pemain ${idx + 1}`,
         accountUsername: null,
         diceSkin: DEFAULT_DICE_SKIN,
+        careerTitle: null,
         isBot: false,
         color: DEFAULT_SEAT_COLORS[idx] ?? DEFAULT_SEAT_COLORS[0],
         teamId: TEAM_IDS[idx % 2],
@@ -392,6 +398,14 @@ export class MonopolyRoom extends Room {
     if (this.afkTimer) {
       clearTimeout(this.afkTimer)
       this.afkTimer = null
+    }
+    if (this.duelTimer) {
+      clearTimeout(this.duelTimer)
+      this.duelTimer = null
+    }
+    if (this.codingTimer) {
+      clearTimeout(this.codingTimer)
+      this.codingTimer = null
     }
     this.turnDeadlineAt = null
     for (const timer of this.botTakeoverTimers.values()) {
@@ -1375,9 +1389,11 @@ export class MonopolyRoom extends Room {
       seat.accountUsername = authProfile.username
       seat.name = authProfile.username
       seat.diceSkin = authProfile.equippedDice
+      seat.careerTitle = authProfile.dominantTitle ?? null
     } else {
       seat.accountUsername = null
       seat.diceSkin = normalizeDiceSkinId(options.diceSkin)
+      seat.careerTitle = null
     }
     if (this.gameConfig.teamMode) {
       const tid = normalizeTeamId(seat.teamId, seat.seatIndex)
@@ -1660,6 +1676,56 @@ export class MonopolyRoom extends Room {
     if (result.state.phase === 'game_over') {
       this.recordAndBroadcastVictory(false)
     }
+
+    this.syncDuelTimeoutTimer()
+    this.syncCodingTimeoutTimer()
+  }
+
+  private syncCodingTimeoutTimer() {
+    if (this.codingTimer) {
+      clearTimeout(this.codingTimer)
+      this.codingTimer = null
+    }
+    const pending = this.gameState?.pendingCodingChallenge
+    if (
+      this.status !== 'playing' ||
+      this.pausedByHost ||
+      !pending ||
+      !pending.deadlineAt
+    ) {
+      return
+    }
+    const delayMs = Math.max(250, pending.deadlineAt - Date.now() + 250)
+    this.codingTimer = setTimeout(() => {
+      this.codingTimer = null
+      if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+      if (!this.gameState.pendingCodingChallenge) return
+      this.applyAuthoritativeAction({ type: 'TIMEOUT_CODING_CHALLENGE' })
+    }, delayMs)
+  }
+
+  private syncDuelTimeoutTimer() {
+    if (this.duelTimer) {
+      clearTimeout(this.duelTimer)
+      this.duelTimer = null
+    }
+    const duel = this.gameState?.pendingDuel
+    if (
+      this.status !== 'playing' ||
+      this.pausedByHost ||
+      !duel ||
+      duel.status !== 'choosing' ||
+      !duel.deadlineAt
+    ) {
+      return
+    }
+    const delayMs = Math.max(250, duel.deadlineAt - Date.now() + 200)
+    this.duelTimer = setTimeout(() => {
+      this.duelTimer = null
+      if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+      if (this.gameState.pendingDuel?.status !== 'choosing') return
+      this.applyAuthoritativeAction({ type: 'TIMEOUT_DUEL' })
+    }, delayMs)
   }
 
   private recordAndBroadcastVictory(allowSoloDevTest: boolean) {
@@ -1685,6 +1751,17 @@ export class MonopolyRoom extends Room {
       .filter((u): u is string => Boolean(u))
     const winnerAccount = winnerUsernames[0] ?? null
 
+    const matchAwards = computeMatchTitles(this.gameState)
+    const playerTitles: Record<string, PlayerTitleId> = {}
+    for (const s of activeSeats) {
+      if (!s.isBot && s.accountUsername) {
+        const award = matchAwards[s.playerId]
+        if (award) {
+          playerTitles[s.accountUsername] = award.titleId
+        }
+      }
+    }
+
     const matchId =
       this.matchId ?? `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
     const outcome = defaultLeaderboardStore.recordMultiplayerMatchResult({
@@ -1695,8 +1772,24 @@ export class MonopolyRoom extends Room {
       winnerUsernames,
       playerCount: this.gameState.players.length,
       turnNumber: this.gameState.turnNumber,
+      playerTitles,
       allowSoloDevTest: allowSoloDevTest && process.env.NODE_ENV !== 'production',
     })
+
+    if (outcome.recorded) {
+      for (const s of activeSeats) {
+        if (!s.isBot && s.accountUsername) {
+          const refreshed = defaultLeaderboardStore.getProfileByUsername(s.accountUsername)
+          if (refreshed) {
+            s.careerTitle = refreshed.dominantTitle ?? null
+            const gp = this.gameState.players.find((p) => p.id === s.playerId)
+            if (gp) {
+              gp.careerTitle = refreshed.dominantTitle ?? null
+            }
+          }
+        }
+      }
+    }
 
     if (outcome.recorded && outcome.winnerUsername && winnerAccount) {
       const entries: VictoryGachaEntry[] = winningTeamSeats.map((s) => {
@@ -1751,6 +1844,14 @@ export class MonopolyRoom extends Room {
     if (this.afkTimer) {
       clearTimeout(this.afkTimer)
       this.afkTimer = null
+    }
+    if (this.duelTimer) {
+      clearTimeout(this.duelTimer)
+      this.duelTimer = null
+    }
+    if (this.codingTimer) {
+      clearTimeout(this.codingTimer)
+      this.codingTimer = null
     }
     this.turnDeadlineAt = null
 
@@ -1826,6 +1927,14 @@ export class MonopolyRoom extends Room {
     if (this.afkTimer) {
       clearTimeout(this.afkTimer)
       this.afkTimer = null
+    }
+    if (this.duelTimer) {
+      clearTimeout(this.duelTimer)
+      this.duelTimer = null
+    }
+    if (this.codingTimer) {
+      clearTimeout(this.codingTimer)
+      this.codingTimer = null
     }
     this.turnDeadlineAt = null
 

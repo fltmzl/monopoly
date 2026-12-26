@@ -7,6 +7,7 @@ import {
   getActiveSkill,
   getBoardTiles,
   getPassiveSkill,
+  getPlayerTitleMeta,
   teamOwnsFullColorGroup,
 } from '../engine'
 import type { TeamId } from '../engine'
@@ -103,6 +104,17 @@ export function PlayerHUD() {
                           🔒
                         </span>
                       )}
+                      {(() => {
+                        const tMeta = getPlayerTitleMeta(player.careerTitle)
+                        return tMeta ? (
+                          <span
+                            className="text-[0.625rem]"
+                            title={`Gelar Tetap: ${tMeta.label} — ${tMeta.tagline}`}
+                          >
+                            {tMeta.emoji}
+                          </span>
+                        ) : null
+                      })()}
                     </div>
                     <div className="mt-0.5 flex items-center gap-1">
                       <span
@@ -326,6 +338,20 @@ export function PlayerHUD() {
                       </GameBadge>
                     )}
                   </div>
+                  {(() => {
+                    const tMeta = getPlayerTitleMeta(player.careerTitle)
+                    return tMeta ? (
+                      <div className="mt-0.5 flex items-center">
+                        <span
+                          title={`Gelar Tetap: ${tMeta.tagline}`}
+                          className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] leading-none font-black ${tMeta.badgeClass}`}
+                        >
+                          <span>{tMeta.emoji}</span>
+                          <span className="max-w-[115px] truncate">{tMeta.label}</span>
+                        </span>
+                      </div>
+                    ) : null
+                  })()}
 
                   <div className={compact ? 'mt-0.5 flex flex-wrap items-center gap-1' : 'mt-1 flex flex-wrap items-center gap-1.5'}>
                     <motion.div

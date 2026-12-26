@@ -1,4 +1,4 @@
-import { useMemo, useRef, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -8315,6 +8315,38 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
   const currentPosRef = useRef(new THREE.Vector3(targetX, 0.25, targetZ))
   const hopProgressRef = useRef(1)
   const lastTargetRef = useRef(`${targetX.toFixed(2)},${targetZ.toFixed(2)}`)
+  const wasBankruptRef = useRef(player.bankrupt)
+  const bankruptElapsedRef = useRef<number | null>(null)
+  const bankruptOriginRef = useRef(new THREE.Vector3(targetX, 0.25, targetZ))
+  const bankruptDirRef = useRef(new THREE.Vector2(1, 0))
+  const [showBankruptBubble, setShowBankruptBubble] = useState(false)
+
+  useEffect(() => {
+    let bubbleTimer: ReturnType<typeof setTimeout> | null = null
+    if (!wasBankruptRef.current && player.bankrupt) {
+      bankruptElapsedRef.current = 0
+      bankruptOriginRef.current.copy(currentPosRef.current)
+      const ox = currentPosRef.current.x
+      const oz = currentPosRef.current.z
+      const len = Math.hypot(ox, oz)
+      if (len > 0.1) {
+        bankruptDirRef.current.set(ox / len, oz / len)
+      } else {
+        const ang = slotIndex * 1.15
+        bankruptDirRef.current.set(Math.cos(ang), Math.sin(ang))
+      }
+      setShowBankruptBubble(true)
+      bubbleTimer = setTimeout(() => setShowBankruptBubble(false), 1650)
+    } else if (wasBankruptRef.current && !player.bankrupt) {
+      bankruptElapsedRef.current = null
+      setShowBankruptBubble(false)
+    }
+    wasBankruptRef.current = player.bankrupt
+    return () => {
+      if (bubbleTimer) clearTimeout(bubbleTimer)
+    }
+  }, [player.bankrupt, slotIndex])
+
   const motionRef = useRef<TokenMotionState>({
     dx: 0,
     dz: 0,
@@ -8333,8 +8365,48 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
     if (!group) return
 
     const dt = Math.min(delta, 0.1)
-    const { activeTokenMove: activeMove, activeAirportFlight: activeFlight } =
-      useGameStore.getState()
+    const {
+      activeTokenMove: activeMove,
+      activeAirportFlight: activeFlight,
+      game: liveGame,
+    } = useGameStore.getState()
+
+    // Dramatic bankruptcy launch animation (tremble -> skyward spin yeet off the board!)
+    if (player.bankrupt) {
+      const elapsed = bankruptElapsedRef.current
+      if (elapsed === null || elapsed >= 2.2) {
+        group.visible = false
+        return
+      }
+      const nextT = elapsed + dt
+      bankruptElapsedRef.current = nextT
+      group.visible = true
+      if (haloRef.current) haloRef.current.visible = false
+
+      const orig = bankruptOriginRef.current
+      if (nextT < 0.45) {
+        const shake = Math.sin(nextT * 58) * 0.14
+        const swell = 1 + Math.sin(nextT * 24) * 0.14
+        group.position.set(orig.x + shake, 0.25 + Math.abs(shake) * 0.4, orig.z - shake * 0.8)
+        group.rotation.set(shake * 1.4, 0, -shake * 2.2)
+        group.scale.setScalar(swell)
+      } else {
+        const u = Math.min(1, (nextT - 0.45) / 1.7)
+        const dir = bankruptDirRef.current
+        const flyDist = u * 16.5
+        const flyY = 0.25 + 11.8 * u - 5.4 * u * u
+        group.position.set(orig.x + dir.x * flyDist, flyY, orig.z + dir.y * flyDist)
+        group.rotation.set(u * Math.PI * 5.2, u * Math.PI * 6.8, u * Math.PI * 5.8)
+        group.scale.setScalar(Math.max(0.04, 1 - Math.pow(u, 2.1)))
+      }
+      return
+    }
+
+    // Hide standard board tokens during Game Over since champions stand on the 3D Victory Podium
+    if (liveGame.phase === 'game_over') {
+      group.visible = false
+      return
+    }
 
     if (activeFlight && activeFlight.playerId === player.id) {
       const f = sampleAirportFlightFrame(activeFlight, performance.now(), boardSize)
@@ -8493,7 +8565,7 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
       group.rotation.z = 0.65
     } else {
       group.scale.setScalar(1)
-      group.rotation.z = 0
+      group.rotation.set(0, 0, 0)
     }
 
     if (haloRef.current && isCurrentTurn && !player.bankrupt) {
@@ -8521,7 +8593,19 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
         <HopParticles triggerKey={`${visualTileId}`} color={player.color} />
       )}
       <TokenModel shape={player.token} color={player.color} motionRef={motionRef} />
-      {emote && (
+      {showBankruptBubble && (
+        <Html
+          position={[0, 1.38, 0]}
+          center
+          zIndexRange={[30, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <div className="whitespace-nowrap rounded-2xl border-2 border-rose-200 bg-gradient-to-r from-rose-600 to-red-600 px-3 py-1 font-display text-xs font-black text-white shadow-[0_6px_20px_rgba(244,63,94,0.75)]">
+            💀 BANGKRUT!!
+          </div>
+        </Html>
+      )}
+      {emote && !player.bankrupt && (
         <Html
           position={[0, 1.32, 0]}
           center

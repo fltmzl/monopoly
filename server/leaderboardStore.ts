@@ -7,9 +7,12 @@ import {
   DICE_SKINS,
   GACHA_DICE_SKINS,
   isValidDiceSkinId,
+  isValidPlayerTitleId,
   normalizeDiceSkinId,
+  resolveDominantTitle,
   type DiceSkinDefinition,
   type DiceSkinId,
+  type PlayerTitleId,
   type TokenShape,
 } from '../src/engine'
 import type {
@@ -90,6 +93,7 @@ export interface RecordMatchInput {
   winnerUsernames?: string[]
   playerCount: number
   turnNumber: number
+  playerTitles?: Record<string, PlayerTitleId>
   allowSoloDevTest?: boolean
 }
 
@@ -169,6 +173,14 @@ export function createLeaderboardStore(customDbPath?: string) {
       PRIMARY KEY (match_id, username_lower)
     );
 
+    CREATE TABLE IF NOT EXISTS player_title_counts (
+      username_lower TEXT NOT NULL REFERENCES player_profiles(username_lower) ON DELETE CASCADE,
+      title_id TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      last_earned_at INTEGER NOT NULL,
+      PRIMARY KEY (username_lower, title_id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_profiles_wins
       ON player_profiles(total_wins DESC, last_win_at ASC, created_at ASC);
   `)
@@ -189,6 +201,43 @@ export function createLeaderboardStore(customDbPath?: string) {
     return DICE_SKINS.map((s) => s.id).filter((id) => set.has(id))
   }
 
+  function getTitleSummaryForUser(usernameLower: string): {
+    dominantTitle: PlayerTitleId | null
+    titleCounts: Partial<Record<PlayerTitleId, number>>
+  } {
+    const rows = db
+      .prepare(
+        `SELECT title_id, count, last_earned_at
+         FROM player_title_counts
+         WHERE username_lower = ?
+         ORDER BY count DESC, last_earned_at DESC`,
+      )
+      .all(usernameLower) as {
+      title_id: string
+      count: number
+      last_earned_at: number
+    }[]
+
+    const titleCounts: Partial<Record<PlayerTitleId, number>> = {}
+    let mostRecentTitle: PlayerTitleId | null = null
+    let mostRecentAt = -1
+
+    for (const r of rows) {
+      if (!isValidPlayerTitleId(r.title_id)) continue
+      const c = Math.max(0, Number(r.count) || 0)
+      if (c <= 0) continue
+      titleCounts[r.title_id] = c
+      const earnedAt = Number(r.last_earned_at) || 0
+      if (earnedAt > mostRecentAt) {
+        mostRecentAt = earnedAt
+        mostRecentTitle = r.title_id
+      }
+    }
+
+    const dominantTitle = resolveDominantTitle(titleCounts, mostRecentTitle)
+    return { dominantTitle, titleCounts }
+  }
+
   function hydrateProfile(row: RawProfileRow): PlayerAccountProfile {
     const unlockedDice = getUnlockedDice(row.username_lower)
     const equippedRaw = normalizeDiceSkinId(row.equipped_dice)
@@ -198,6 +247,7 @@ export function createLeaderboardStore(customDbPath?: string) {
     const gachaDrawsUsed = Math.max(0, Number(row.gacha_draws_used) || 0)
     // 1x multiplayer win = 1x gacha ticket
     const availableGachaTickets = Math.max(0, totalWins - gachaDrawsUsed)
+    const { dominantTitle, titleCounts } = getTitleSummaryForUser(row.username_lower)
 
     return {
       username: row.username,
@@ -209,6 +259,8 @@ export function createLeaderboardStore(customDbPath?: string) {
       availableGachaTickets,
       lastColor: row.last_color,
       lastToken: (row.last_token as TokenShape | null) ?? null,
+      dominantTitle,
+      titleCounts,
       createdAt: Number(row.created_at) || Date.now(),
       updatedAt: Number(row.updated_at) || Date.now(),
     }
@@ -561,8 +613,28 @@ export function createLeaderboardStore(customDbPath?: string) {
       const updateParticipant = db.prepare(
         'UPDATE player_profiles SET total_matches = total_matches + 1, updated_at = ? WHERE username_lower = ?',
       )
+      const upsertTitle = db.prepare(
+        `INSERT INTO player_title_counts (username_lower, title_id, count, last_earned_at)
+         VALUES (?, ?, 1, ?)
+         ON CONFLICT(username_lower, title_id) DO UPDATE SET
+           count = count + 1,
+           last_earned_at = excluded.last_earned_at`,
+      )
+      const normalizedTitles = new Map<string, PlayerTitleId>()
+      if (input.playerTitles) {
+        for (const [rawUser, rawTitle] of Object.entries(input.playerTitles)) {
+          const uLower = rawUser.trim().toLowerCase()
+          if (uLower && isValidPlayerTitleId(rawTitle)) {
+            normalizedTitles.set(uLower, rawTitle)
+          }
+        }
+      }
       for (const lower of uniqueHumanLowers) {
         updateParticipant.run(now, lower)
+        const earnedTitle = normalizedTitles.get(lower)
+        if (earnedTitle) {
+          upsertTitle.run(lower, earnedTitle, now)
+        }
       }
 
       const winnerEntries: RecordMatchWinnerOutcome[] = []
@@ -619,15 +691,19 @@ export function createLeaderboardStore(customDbPath?: string) {
       unlock_count: number
     }[]
 
-    return rows.map((row, idx) => ({
-      rank: idx + 1,
-      username: row.username,
-      totalWins: Math.max(0, Number(row.total_wins) || 0),
-      totalMatches: Math.max(0, Number(row.total_matches) || 0),
-      equippedDice: normalizeDiceSkinId(row.equipped_dice),
-      unlockedCount: Math.max(1, Math.min(DICE_SKINS.length, Number(row.unlock_count) || 1)),
-      lastWinAt: row.last_win_at ?? null,
-    }))
+    return rows.map((row, idx) => {
+      const { dominantTitle } = getTitleSummaryForUser(row.username_lower)
+      return {
+        rank: idx + 1,
+        username: row.username,
+        totalWins: Math.max(0, Number(row.total_wins) || 0),
+        totalMatches: Math.max(0, Number(row.total_matches) || 0),
+        equippedDice: normalizeDiceSkinId(row.equipped_dice),
+        unlockedCount: Math.max(1, Math.min(DICE_SKINS.length, Number(row.unlock_count) || 1)),
+        dominantTitle,
+        lastWinAt: row.last_win_at ?? null,
+      }
+    })
   }
 
   function close() {

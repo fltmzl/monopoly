@@ -15,10 +15,12 @@ import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
 import { CardDrawModal } from './ui/CardDrawModal'
 import { CardTargetModal } from './ui/CardTargetModal'
+import { CodingChallengeModal } from './ui/CodingChallengeModal'
 import { ChatEmoteDock } from './ui/ChatEmoteDock'
 import { DebtModal } from './ui/DebtModal'
 import { DevPanel } from './ui/DevPanel'
 import { DiceCollectionModal } from './ui/DiceCollectionModal'
+import { DuelRPSModal } from './ui/DuelRPSModal'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
 import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
@@ -54,6 +56,8 @@ export function App() {
   const auction = useGameStore((s) => s.game.auction)
   const pendingTrade = useGameStore((s) => s.game.pendingTrade)
   const pendingAmnesty = useGameStore((s) => s.game.pendingAmnesty)
+  const pendingDuel = useGameStore((s) => s.game.pendingDuel)
+  const pendingCodingChallenge = useGameStore((s) => s.game.pendingCodingChallenge)
   const drawnCardPopup = useGameStore((s) => s.drawnCardPopup)
   const randomSkillRevealOpen = useGameStore((s) => s.randomSkillRevealOpen)
   const isAnimating = useGameStore((s) => s.isAnimating)
@@ -70,6 +74,35 @@ export function App() {
   const amnestyResponder = pendingAmnesty
     ? players.find((p) => p.id === pendingAmnesty.responderId)
     : null
+  const duelChallenger = pendingDuel
+    ? players.find((p) => p.id === pendingDuel.challengerId)
+    : null
+  const duelTarget = pendingDuel
+    ? players.find((p) => p.id === pendingDuel.targetId)
+    : null
+  const codingBotNeedsAction = Boolean(
+    pendingCodingChallenge &&
+      players.some(
+        (p) => p.id === pendingCodingChallenge.playerId && p.isBot && !p.bankrupt,
+      ),
+  )
+  const duelBotNeedsAction = Boolean(
+    pendingDuel &&
+      ((pendingDuel.status === 'proposed' && duelTarget?.isBot && !duelTarget.bankrupt) ||
+        (pendingDuel.status === 'choosing' &&
+          pendingDuel.mode !== 'coding' &&
+          ((duelChallenger?.isBot && !pendingDuel.challengerChoice) ||
+            (duelTarget?.isBot && !pendingDuel.targetChoice))) ||
+        (pendingDuel.status === 'choosing' &&
+          pendingDuel.mode === 'coding' &&
+          ((duelChallenger?.isBot &&
+            (pendingDuel.challengerAnswerIndex ?? null) === null &&
+            (pendingDuel.targetAnswerIndex ?? null) !== null) ||
+            (duelTarget?.isBot &&
+              (pendingDuel.targetAnswerIndex ?? null) === null &&
+              (pendingDuel.challengerAnswerIndex ?? null) !== null))) ||
+        (pendingDuel.status === 'resolved' && duelChallenger?.isBot && duelTarget?.isBot)),
+  )
 
   // Map-specific BGM (Keraton Gamelan on Jawa Tengah) only plays while actively inside a match;
   // leaving/exiting back to the lobby always resets cleanly to the main default soundtrack.
@@ -142,9 +175,13 @@ export function App() {
         players.some((p) => !p.bankrupt && p.isBot && (!p.passiveSkill || !p.activeSkill))) ||
         (tradeRecipient && tradeRecipient.isBot && !tradeRecipient.bankrupt) ||
         (amnestyResponder && amnestyResponder.isBot && !amnestyResponder.bankrupt) ||
+        codingBotNeedsAction ||
+        duelBotNeedsAction ||
         (phase === 'awaiting_auction' && auctionBidder?.isBot && !auctionBidder.bankrupt) ||
         (!pendingTrade &&
           !pendingAmnesty &&
+          !pendingCodingChallenge &&
+          !pendingDuel &&
           phase !== 'choosing_skills' &&
           phase !== 'awaiting_auction' &&
           currentPlayer?.isBot &&
@@ -185,6 +222,13 @@ export function App() {
     auction?.highestBid,
     pendingTrade?.id,
     pendingAmnesty?.id,
+    pendingDuel?.id,
+    pendingDuel?.status,
+    pendingDuel?.challengerChoice,
+    pendingDuel?.targetChoice,
+    pendingDuel?.challengerAnswerIndex,
+    pendingDuel?.targetAnswerIndex,
+    pendingCodingChallenge?.id,
     animationSpeed,
   ])
 
@@ -290,6 +334,8 @@ export function App() {
           <TradeModal />
           <DebtModal />
           <AmnestyModal />
+          <DuelRPSModal />
+          <CodingChallengeModal />
           <CardDrawModal />
           <CardTargetModal />
           <InvestorOfferModal />
