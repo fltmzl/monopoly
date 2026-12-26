@@ -18,6 +18,9 @@ export interface TokenMotionState {
   inJail: boolean
   bankrupt: boolean
   slotSeed: number
+  hasNearbyPlayer?: boolean
+  hasSameTilePlayer?: boolean
+  nearbyTargetYaw?: number
 }
 
 function shortestAngleDiff(current: number, target: number): number {
@@ -49,6 +52,7 @@ const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
   'lion',
   'monkey',
   'supra',
+  'shinchan',
 ])
 
 function PlaneTokenModel({
@@ -7036,6 +7040,1059 @@ function launchWheelRefValid(v: number): boolean {
   return v > 0
 }
 
+
+let cachedShinchanHeadGeo: THREE.BufferGeometry | null = null
+function getShinchanHeadGeometry(): THREE.BufferGeometry {
+  if (cachedShinchanHeadGeo) return cachedShinchanHeadGeo
+  // Smooth balanced Nendoroid chibi head: clean rounded dome, soft plump cheeks, smooth chin!
+  const geo = new THREE.SphereGeometry(0.124, 40, 32)
+  const pos = geo.attributes.position
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const yn = y / 0.124
+    const cheekBulge = Math.exp(-Math.pow((yn + 0.18) / 0.7, 2))
+    pos.setXYZ(
+      i,
+      x * (0.98 + cheekBulge * 0.05),
+      y * 0.94,
+      z * (0.96 + cheekBulge * 0.04),
+    )
+  }
+  geo.computeVertexNormals()
+  cachedShinchanHeadGeo = geo
+  return geo
+}
+
+let cachedShinchanFaceTex: THREE.CanvasTexture | null = null
+function getShinchanFaceTexture(): THREE.CanvasTexture {
+  if (cachedShinchanFaceTex) return cachedShinchanFaceTex
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 512
+  const ctx = c.getContext('2d')!
+
+  // Three.js SphereGeometry with rotation=[0,0,0]:
+  // u = 0.25 (cx = 256) is DEAD CENTER FRONT (+Z)!
+  // u = 0.75 (x = 768) is BACK (-Z)!
+  const cx = 256
+
+  // Smooth warm Nendoroid peach skin base
+  ctx.fillStyle = '#fcd5b5'
+  ctx.fillRect(0, 0, 1024, 512)
+
+  // Soft warm Nendoroid cheek blush gradient
+  for (const bx of [cx - 88, cx + 88]) {
+    const blush = ctx.createRadialGradient(bx, 315, 8, bx, 315, 62)
+    blush.addColorStop(0, 'rgba(244, 150, 120, 0.3)')
+    blush.addColorStop(1, 'rgba(244, 150, 120, 0)')
+    ctx.fillStyle = blush
+    ctx.fillRect(bx - 70, 245, 140, 140)
+  }
+
+  // Smooth jet-black buzz-cut hair with 100% continuous curved hairline (ZERO jagged corners at temples!)
+  ctx.fillStyle = '#18181b'
+  ctx.fillRect(0, 0, 1024, 322)
+
+  // Single smooth continuous face opening so hairline arches naturally from forehead around temples to ears!
+  ctx.fillStyle = '#fcd5b5'
+  ctx.beginPath()
+  ctx.ellipse(cx, 286, 202, 188, 0, 0, Math.PI * 2)
+  ctx.fill()
+  // Keep lower chin & neck area fully peach skin all around
+  ctx.fillRect(0, 320, 1024, 192)
+
+  // Crisp tall arched eyelid crease lines right above each eye (exact Nendoroid!)
+  ctx.strokeStyle = '#18181b'
+  ctx.lineWidth = 5.5
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.arc(cx - 56, 232, 34, Math.PI * 1.12, Math.PI * 1.88)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(cx + 56, 232, 34, Math.PI * 1.12, Math.PI * 1.88)
+  ctx.stroke()
+
+  // BIG BOLD SHINCHAN NENDOROID EYES: large solid black ovals with bright white circular centers!
+  for (const ex of [cx - 54, cx + 54]) {
+    ctx.fillStyle = '#111827'
+    ctx.beginPath()
+    ctx.ellipse(ex, 248, 28, 25, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(ex, 248, 10.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Expressive open "O" mouth (exact Nendoroid: vertical coral-maroon oval with warm tongue inside!)
+  ctx.fillStyle = '#881337'
+  ctx.beginPath()
+  ctx.ellipse(cx, 336, 22, 28, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#e11d48'
+  ctx.beginPath()
+  ctx.ellipse(cx, 343, 16, 17, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  cachedShinchanFaceTex = tex
+  return tex
+}
+
+let cachedShinchanBrowGeo: THREE.BufferGeometry | null = null
+function getShinchanBrowGeometry(): THREE.BufferGeometry {
+  if (cachedShinchanBrowGeo) return cachedShinchanBrowGeo
+  // Sculpted 3D raised glossy curved caterpillar eyebrow (exact Nendoroid relief!)
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.026, -0.011, -0.006),
+    new THREE.Vector3(-0.008, 0.008, 0.004),
+    new THREE.Vector3(0.014, 0.006, 0.004),
+    new THREE.Vector3(0.026, -0.006, -0.004),
+  ])
+  cachedShinchanBrowGeo = new THREE.TubeGeometry(curve, 14, 0.0125, 12, false)
+  return cachedShinchanBrowGeo
+}
+
+let cachedShinchanShirtGeo: THREE.BufferGeometry | null = null
+function getShinchanShirtGeometry(): THREE.BufferGeometry {
+  if (cachedShinchanShirtGeo) return cachedShinchanShirtGeo
+  // Smooth clean flat-hem Nendoroid shirt (no wavy bottom edge)
+  const pts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.088, 0.0),
+    new THREE.Vector2(0.089, 0.014),
+    new THREE.Vector2(0.083, 0.068),
+    new THREE.Vector2(0.074, 0.115),
+    new THREE.Vector2(0.062, 0.142),
+    new THREE.Vector2(0.038, 0.15),
+    new THREE.Vector2(0.0, 0.15),
+  ]
+  const geo = new THREE.LatheGeometry(pts, 32)
+  const pos = geo.attributes.position
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    pos.setXYZ(i, x * 1.05, y, z * 0.88)
+  }
+  geo.computeVertexNormals()
+  cachedShinchanShirtGeo = geo
+  return geo
+}
+
+let cachedActionKamenUnderwearTex: THREE.CanvasTexture | null = null
+function getActionKamenUnderwearTexture(): THREE.CanvasTexture {
+  if (cachedActionKamenUnderwearTex) return cachedActionKamenUnderwearTex
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const ctx = c.getContext('2d')!
+
+  // Soft sky-tinted cotton base + dense full-coverage Action Kamen print (NO big blank white patch!)
+  ctx.fillStyle = '#e0f2fe'
+  ctx.fillRect(0, 0, 512, 256)
+
+  // Fun Action Kamen polka-star backdrop pattern
+  for (let gx = 16; gx < 512; gx += 42) {
+    for (let gy = 20; gy < 240; gy += 38) {
+      ctx.fillStyle = (gx + gy) % 2 === 0 ? 'rgba(59, 130, 246, 0.25)' : 'rgba(250, 204, 21, 0.35)'
+      ctx.beginPath()
+      ctx.arc(gx, gy, 7, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Bold elastic waistband stripe at top
+  ctx.fillStyle = '#2563eb'
+  ctx.fillRect(0, 0, 512, 24)
+  ctx.fillStyle = '#facc15'
+  ctx.fillRect(0, 24, 512, 6)
+
+  // Draw iconic Action Kamen helmet print repeated around the briefs (especially centered at back u=0.75 -> x=384!)
+  const drawActionKamen = (cx: number, cy: number, s = 1) => {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(s, s)
+
+    // Red top crest fin
+    ctx.fillStyle = '#dc2626'
+    ctx.beginPath()
+    ctx.moveTo(-6, -24)
+    ctx.quadraticCurveTo(2, -46, 12, -22)
+    ctx.closePath()
+    ctx.fill()
+
+    // Peach chin & smile below helmet
+    ctx.fillStyle = '#f8c89c'
+    ctx.beginPath()
+    ctx.ellipse(0, 18, 17, 15, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#991b1b'
+    ctx.beginPath()
+    ctx.ellipse(0, 22, 7.5, 3.8, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Iconic blue Action Kamen helmet with pointed side ears!
+    ctx.fillStyle = '#3b82f6'
+    ctx.beginPath()
+    ctx.arc(0, 0, 22, Math.PI, 0)
+    ctx.lineTo(22, 12)
+    ctx.lineTo(12, 14)
+    ctx.lineTo(0, 8)
+    ctx.lineTo(-12, 14)
+    ctx.lineTo(-22, 12)
+    ctx.closePath()
+    ctx.fill()
+    // Pointed side helmet wings
+    ctx.beginPath()
+    ctx.moveTo(-18, -8)
+    ctx.lineTo(-34, -26)
+    ctx.lineTo(-10, -18)
+    ctx.closePath()
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(18, -8)
+    ctx.lineTo(36, -16)
+    ctx.lineTo(16, -2)
+    ctx.closePath()
+    ctx.fill()
+
+    // Two tilted bright yellow Action Kamen bug-eyes!
+    ctx.fillStyle = '#fde047'
+    ctx.strokeStyle = '#1e3a8a'
+    ctx.lineWidth = 2.2
+    ctx.save()
+    ctx.translate(-9, 1)
+    ctx.rotate(0.35)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 8.5, 5.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+
+    ctx.save()
+    ctx.translate(9, 1)
+    ctx.rotate(-0.35)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 8.5, 5.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+
+    ctx.restore()
+  }
+
+  // Dense large Action Kamen prints filling the upper & mid back so it DOMINATES when Shinchan nungging!
+  drawActionKamen(384, 88, 1.85)  // Giant hero Action Kamen right at upper-center back (-Z)!
+  drawActionKamen(290, 96, 1.35)
+  drawActionKamen(478, 96, 1.35)
+  drawActionKamen(336, 152, 1.25)
+  drawActionKamen(432, 152, 1.25)
+  drawActionKamen(128, 100, 1.5)  // Front (+Z)
+  drawActionKamen(212, 110, 1.2)
+  drawActionKamen(44, 110, 1.2)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  cachedActionKamenUnderwearTex = tex
+  return tex
+}
+
+let cachedRandoseruStrapGeo: THREE.BufferGeometry | null = null
+function getRandoseruStrapGeometry(): THREE.BufferGeometry {
+  if (cachedRandoseruStrapGeo) return cachedRandoseruStrapGeo
+  // Compact, short Japanese Randoseru strap hugging right around the shoulder/armpit (NOT hanging down to the belly!)
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.044, 0.022),     // Top back of backpack
+    new THREE.Vector3(0.014, 0.066, 0.068), // Over shoulder top
+    new THREE.Vector3(0.02, 0.046, 0.122),  // Upper chest
+    new THREE.Vector3(0.026, 0.018, 0.12),  // Curves promptly right under armpit!
+    new THREE.Vector3(0.022, -0.012, 0.074), // Under arm back to backpack
+    new THREE.Vector3(0.01, -0.032, 0.024), // Lower back attachment
+  ])
+  const geo = new THREE.TubeGeometry(curve, 24, 0.0056, 10, false)
+  geo.scale(1.12, 1.0, 0.96)
+  geo.computeVertexNormals()
+  cachedRandoseruStrapGeo = geo
+  return geo
+}
+
+let cachedChocobiTex: THREE.CanvasTexture | null = null
+function getChocobiBoxTexture(): THREE.CanvasTexture {
+  if (cachedChocobiTex) return cachedChocobiTex
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+
+  // Iconic bright green Chocobi hexagonal snack box!
+  ctx.fillStyle = '#22c55e'
+  ctx.fillRect(0, 0, 256, 256)
+  // Top & bottom yellow-pink stripes
+  ctx.fillStyle = '#facc15'
+  ctx.fillRect(0, 0, 256, 26)
+  ctx.fillRect(0, 230, 256, 26)
+
+  // Cute pink Waniyama-san crocodile medallion in center
+  ctx.fillStyle = '#f472b6'
+  ctx.beginPath()
+  ctx.arc(128, 122, 54, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 6
+  ctx.stroke()
+
+  // Crocodile eyes & cute smile
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.arc(112, 108, 10, 0, Math.PI * 2)
+  ctx.arc(144, 108, 10, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#0f172a'
+  ctx.beginPath()
+  ctx.arc(112, 108, 5, 0, Math.PI * 2)
+  ctx.arc(144, 108, 5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#831843'
+  ctx.lineWidth = 5
+  ctx.beginPath()
+  ctx.arc(128, 130, 18, 0.1 * Math.PI, 0.9 * Math.PI)
+  ctx.stroke()
+
+  // Iconic bold Chocobi text with dark outline so it's super crisp even at small size!
+  ctx.font = '900 38px "Lilita One", "Arial Rounded MT Bold", sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#14532d'
+  ctx.strokeText('CHOCOBI', 128, 204)
+  ctx.fillStyle = '#fde047'
+  ctx.fillText('CHOCOBI', 128, 204)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.repeat.set(2, 1)
+  tex.offset.set(0.5, 0)
+  tex.anisotropy = 4
+  cachedChocobiTex = tex
+  return tex
+}
+
+let cachedBuriBubbleTex: THREE.CanvasTexture | null = null
+function getBuriBubbleTexture(): THREE.CanvasTexture {
+  if (cachedBuriBubbleTex) return cachedBuriBubbleTex
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 224
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 512, 224)
+
+  // Cute anime comic speech bubble with soft drop shadow & tail pointing down to Shinchan
+  ctx.save()
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.35)'
+  ctx.shadowBlur = 14
+  ctx.shadowOffsetY = 6
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = '#18181b'
+  ctx.lineWidth = 10
+  ctx.lineJoin = 'round'
+
+  ctx.beginPath()
+  ctx.roundRect(24, 20, 464, 136, 56)
+  ctx.fill()
+  ctx.stroke()
+
+  // Speech bubble pointer tail at bottom center
+  ctx.shadowBlur = 0
+  ctx.beginPath()
+  ctx.moveTo(228, 152)
+  ctx.lineTo(256, 206)
+  ctx.lineTo(286, 152)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  // Seamless white cover over tail top seam
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(222, 144, 70, 14)
+  ctx.restore()
+
+  // Playful manga sparkles & musical notes
+  ctx.fillStyle = '#f43f5e'
+  ctx.font = '900 32px sans-serif'
+  ctx.fillText('♪', 48, 72)
+  ctx.fillStyle = '#f59e0b'
+  ctx.fillText('★', 432, 72)
+
+  // Bold cheeky comic text: "Buri~ Buri~ Buri..."
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = '900 50px "Lilita One", "Comic Sans MS", "Arial Rounded MT Bold", sans-serif'
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#18181b'
+  ctx.strokeText('Buri~ Buri~ Buri...', 256, 92)
+  ctx.fillStyle = '#fb7185'
+  ctx.fillText('Buri~ Buri~ Buri...', 256, 92)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  cachedBuriBubbleTex = tex
+  return tex
+}
+
+let cachedSnackBubbleTex: THREE.CanvasTexture | null = null
+function getSnackOfferBubbleTexture(): THREE.CanvasTexture {
+  if (cachedSnackBubbleTex) return cachedSnackBubbleTex
+  const c = document.createElement('canvas')
+  c.width = 560
+  c.height = 224
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 560, 224)
+
+  // Cheerful Chocobi-themed anime speech bubble with green-yellow accent & pointer tail
+  ctx.save()
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.35)'
+  ctx.shadowBlur = 14
+  ctx.shadowOffsetY = 6
+  ctx.fillStyle = '#fffbeb'
+  ctx.strokeStyle = '#15803d'
+  ctx.lineWidth = 10
+  ctx.lineJoin = 'round'
+
+  ctx.beginPath()
+  ctx.roundRect(22, 20, 516, 136, 56)
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.shadowBlur = 0
+  ctx.beginPath()
+  ctx.moveTo(250, 152)
+  ctx.lineTo(280, 206)
+  ctx.lineTo(310, 152)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.fillStyle = '#fffbeb'
+  ctx.fillRect(244, 144, 72, 14)
+  ctx.restore()
+
+  // Cute Chocobi stars on both sides
+  ctx.fillStyle = '#facc15'
+  ctx.font = '900 32px sans-serif'
+  ctx.fillText('★', 44, 72)
+  ctx.fillStyle = '#f472b6'
+  ctx.fillText('★', 484, 72)
+
+  // Bold friendly comic text: "Mau jajanan ku ga?"
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = '900 48px "Lilita One", "Comic Sans MS", "Arial Rounded MT Bold", sans-serif'
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#14532d'
+  ctx.strokeText('Mau jajanan ku ga?', 280, 92)
+  ctx.fillStyle = '#22c55e'
+  ctx.fillText('Mau jajanan ku ga?', 280, 92)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  cachedSnackBubbleTex = tex
+  return tex
+}
+
+let cachedShinchanSleeveGeo: THREE.BufferGeometry | null = null
+function getShinchanSleeveGeometry(): THREE.BufferGeometry {
+  if (cachedShinchanSleeveGeo) return cachedShinchanSleeveGeo
+  // Smooth Nendoroid long sleeve tapering neatly to the wrist
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.036, -0.022, 0.008),
+    new THREE.Vector3(0.072, -0.046, 0.016),
+  ])
+  cachedShinchanSleeveGeo = new THREE.TubeGeometry(curve, 14, 0.021, 14, false)
+  return cachedShinchanSleeveGeo
+}
+
+function ShinchanShiroTokenModel({
+  color,
+  motionRef,
+}: {
+  color: string
+  motionRef?: MutableRefObject<TokenMotionState>
+}) {
+  const rootRef = useRef<THREE.Group>(null)
+  const shinchanRef = useRef<THREE.Group>(null)
+  const upperBodyRef = useRef<THREE.Group>(null)
+  const shinHeadRef = useRef<THREE.Group>(null)
+  const hipRef = useRef<THREE.Group>(null)
+  const armLRef = useRef<THREE.Group>(null)
+  const armRRef = useRef<THREE.Group>(null)
+  const legLRef = useRef<THREE.Group>(null)
+  const legRRef = useRef<THREE.Group>(null)
+  const buriBubbleRef = useRef<THREE.Sprite>(null)
+  const snackBubbleRef = useRef<THREE.Sprite>(null)
+  const balloonRef = useRef<THREE.Group>(null)
+  const chocobiRef = useRef<THREE.Group>(null)
+  const bootyRef = useRef<THREE.Group>(null)
+  const dustGroupRef = useRef<THREE.Group>(null)
+  const yawRef = useRef(0.1)
+
+  const shinHeadGeo = useMemo(() => getShinchanHeadGeometry(), [])
+  const shinFaceTex = useMemo(() => getShinchanFaceTexture(), [])
+  const shinBrowGeo = useMemo(() => getShinchanBrowGeometry(), [])
+  const shinShirtGeo = useMemo(() => getShinchanShirtGeometry(), [])
+  const shinSleeveGeo = useMemo(() => getShinchanSleeveGeometry(), [])
+  const actionKamenTex = useMemo(() => getActionKamenUnderwearTexture(), [])
+  const randoseruStrapGeo = useMemo(() => getRandoseruStrapGeometry(), [])
+  const chocobiTex = useMemo(() => getChocobiBoxTexture(), [])
+  const buriBubbleTex = useMemo(() => getBuriBubbleTexture(), [])
+  const snackBubbleTex = useMemo(() => getSnackOfferBubbleTexture(), [])
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const t = state.clock.elapsedTime
+    const motion = motionRef?.current
+    const isMoving = Boolean(motion?.isMoving)
+
+    const isSameTileTaunt = !isMoving && Boolean(motion?.hasSameTilePlayer)
+    const isOfferingSnack = !isMoving && !isSameTileTaunt && Boolean(motion?.hasNearbyPlayer)
+
+    if (rootRef.current) {
+      const targetYaw =
+        isMoving && motion && motion.dist > 0.001
+          ? Math.atan2(motion.dx, motion.dz)
+          : isOfferingSnack && motion?.nearbyTargetYaw !== undefined
+            ? motion.nearbyTargetYaw
+            : 0.1 + Math.sin(t * 0.65) * 0.1
+      yawRef.current = lerpAngle(yawRef.current, targetYaw, Math.min(1, dt * 10))
+      rootRef.current.rotation.y = yawRef.current
+    }
+
+    if (isMoving) {
+      const runFreq = t * 17
+      if (shinchanRef.current) {
+        shinchanRef.current.position.y = 0.05 + Math.abs(Math.sin(runFreq)) * 0.042
+        shinchanRef.current.rotation.y = 0
+        shinchanRef.current.rotation.x = 0.14
+        shinchanRef.current.rotation.z = Math.sin(runFreq) * 0.08
+      }
+      if (upperBodyRef.current) {
+        upperBodyRef.current.rotation.x = 0
+        upperBodyRef.current.rotation.z = 0
+      }
+      if (hipRef.current) {
+        hipRef.current.rotation.x = 0
+        hipRef.current.rotation.y = Math.sin(runFreq) * 0.14
+        hipRef.current.rotation.z = 0
+        hipRef.current.position.x = 0
+        hipRef.current.position.y = 0.125
+        hipRef.current.position.z = 0
+      }
+      if (shinHeadRef.current) {
+        shinHeadRef.current.rotation.y = 0
+        shinHeadRef.current.rotation.x = 0
+        shinHeadRef.current.rotation.z = -Math.sin(runFreq) * 0.06
+      }
+      if (armLRef.current && armRRef.current) {
+        armLRef.current.rotation.x = Math.sin(runFreq) * 0.78
+        armLRef.current.rotation.z = 0.12
+        armRRef.current.rotation.x = -Math.sin(runFreq) * 0.78
+        armRRef.current.rotation.z = -0.12
+      }
+      if (legLRef.current && legRRef.current) {
+        legLRef.current.rotation.x = -Math.sin(runFreq) * 0.72
+        legRRef.current.rotation.x = Math.sin(runFreq) * 0.72
+      }
+      if (buriBubbleRef.current) {
+        buriBubbleRef.current.visible = false
+      }
+      if (snackBubbleRef.current) {
+        snackBubbleRef.current.visible = false
+      }
+      if (balloonRef.current) {
+        balloonRef.current.visible = false
+      }
+      if (chocobiRef.current) {
+        chocobiRef.current.visible = false
+      }
+      if (bootyRef.current) {
+        bootyRef.current.visible = false
+      }
+      // Classic anime cartoon dust puffs trailing behind Shinchan's running shoes!
+      if (dustGroupRef.current) {
+        dustGroupRef.current.visible = true
+        const children = dustGroupRef.current.children
+        for (let i = 0; i < children.length; i += 1) {
+          const puff = children[i] as THREE.Mesh
+          const life = (t * 3.2 + i / children.length) % 1
+          const side = i % 2 === 0 ? -1 : 1
+          puff.position.set(
+            side * (0.042 + life * 0.055),
+            0.055 + life * 0.13 + Math.sin(life * Math.PI) * 0.03,
+            -0.06 - life * 0.34,
+          )
+          const sc = Math.sin(life * Math.PI) * (0.65 + (i % 3) * 0.22)
+          puff.scale.setScalar(Math.max(0.001, sc))
+          puff.rotation.set(t * 2 + i, t * 1.5, i)
+          const mat = puff.material as THREE.MeshStandardMaterial
+          if (mat) {
+            mat.opacity = (1 - life) * 0.78
+          }
+        }
+      }
+    } else if (isOfferingSnack) {
+      // Special Proximity Interaction: Another player is within 1 tile (ahead, behind, or same tile)!
+      // Shinchan turns toward them, enthusiastically offers his Chocobi snack box, and pops "Mau jajanan ku ga?"!
+      if (dustGroupRef.current) dustGroupRef.current.visible = false
+      if (buriBubbleRef.current) buriBubbleRef.current.visible = false
+      if (bootyRef.current) bootyRef.current.visible = false
+      if (balloonRef.current) balloonRef.current.visible = false
+
+      const offerBob = Math.sin(t * 6.5)
+      if (snackBubbleRef.current) {
+        snackBubbleRef.current.visible = true
+        const pulse = 1 + Math.sin(t * 7.5) * 0.05
+        snackBubbleRef.current.scale.set(0.48 * pulse, 0.195 * pulse, 1)
+        snackBubbleRef.current.position.set(0, 0.64 + Math.abs(Math.sin(t * 4.5)) * 0.02, 0)
+      }
+      if (chocobiRef.current) {
+        chocobiRef.current.visible = true
+        chocobiRef.current.scale.setScalar(1.22)
+        chocobiRef.current.rotation.set(0.15, -0.15 + offerBob * 0.2, -0.1)
+      }
+      if (shinchanRef.current) {
+        shinchanRef.current.position.y = 0.05 + Math.abs(Math.sin(t * 5.0)) * 0.014
+        shinchanRef.current.rotation.set(0.06, 0, Math.sin(t * 3.5) * 0.04)
+      }
+      if (upperBodyRef.current) {
+        upperBodyRef.current.rotation.set(0.12, 0, 0)
+      }
+      if (hipRef.current) {
+        hipRef.current.position.set(0, 0.125, 0)
+        hipRef.current.rotation.set(0, 0, 0)
+      }
+      if (shinHeadRef.current) {
+        shinHeadRef.current.rotation.set(-0.06, 0, Math.sin(t * 4.2) * 0.12)
+      }
+      if (armRRef.current && armLRef.current) {
+        // Right arm extends forward enthusiastically offering the Chocobi box!
+        armRRef.current.rotation.x = -1.05 + offerBob * 0.18
+        armRRef.current.rotation.z = -0.18 + offerBob * 0.08
+        // Left arm waves happily!
+        armLRef.current.rotation.x = -0.25
+        armLRef.current.rotation.z = -0.52 + Math.sin(t * 8.0) * 0.18
+      }
+      if (legLRef.current && legRRef.current) {
+        legLRef.current.rotation.x = 0
+        legRRef.current.rotation.x = 0
+      }
+    } else {
+      if (dustGroupRef.current) {
+        dustGroupRef.current.visible = false
+      }
+      if (snackBubbleRef.current) {
+        snackBubbleRef.current.visible = false
+      }
+      if (chocobiRef.current) {
+        chocobiRef.current.scale.setScalar(1)
+        chocobiRef.current.rotation.set(0.25, -0.35, -0.18)
+      }
+      // Idle (7.4s cycle):
+      // 0..3.8s: DEEP NUNGGING BURI-BURI! Turns 180°, bends way down sticking booty up + "Buri~ Buri~ Buri..." bubble!
+      // 3.8..7.4s: Stands upright holding 1 floating balloon (left) + iconic Chocobi snack box (right)!
+      const cycle = t % 7.4
+      const isBuriNungging = isSameTileTaunt || cycle < 3.8
+
+      if (balloonRef.current) {
+        balloonRef.current.visible = !isBuriNungging
+        if (!isBuriNungging) {
+          balloonRef.current.rotation.z = 0.14 + Math.sin(t * 2.4) * 0.12
+          balloonRef.current.rotation.x = 0.68 + Math.cos(t * 1.9) * 0.08
+        }
+      }
+      if (chocobiRef.current) {
+        chocobiRef.current.visible = !isBuriNungging
+      }
+
+      if (isBuriNungging) {
+        const turnIn = Math.min(1, cycle / 0.55)
+        const turnOut = Math.min(1, (3.8 - cycle) / 0.55)
+        const b = isSameTileTaunt ? 1 : Math.min(turnIn, turnOut)
+        const wiggle = Math.sin(t * 17)
+
+        if (buriBubbleRef.current) {
+          const showBubble = b > 0.3
+          buriBubbleRef.current.visible = showBubble
+          if (showBubble) {
+            const pop = Math.min(1, (b - 0.3) / 0.35)
+            const pulse = 1 + Math.sin(t * 11) * 0.06
+            buriBubbleRef.current.scale.set(0.42 * pop * pulse, 0.185 * pop * pulse, 1)
+            buriBubbleRef.current.position.set(
+              wiggle * 0.025,
+              0.62 + Math.abs(Math.sin(t * 8)) * 0.025,
+              0,
+            )
+          }
+        }
+
+        if (shinchanRef.current) {
+          shinchanRef.current.position.y = 0.05 + Math.abs(wiggle) * 0.015 * b
+          shinchanRef.current.rotation.y = Math.PI * b
+          shinchanRef.current.rotation.x = 0
+          shinchanRef.current.rotation.z = 0
+        }
+        if (bootyRef.current) {
+          const showBooty = b > 0.25
+          bootyRef.current.visible = showBooty
+          if (showBooty) {
+            const s = Math.min(1, (b - 0.25) / 0.35)
+            bootyRef.current.scale.setScalar(s)
+          }
+        }
+        if (hipRef.current) {
+          hipRef.current.position.x = wiggle * 0.03 * b
+          // Lift hips UP & tilt pelvis back so his booty sticks UP high while nungging (never droopy!)
+          hipRef.current.position.y = 0.125 + 0.016 * b
+          hipRef.current.position.z = -0.028 * b
+          hipRef.current.rotation.x = 0.24 * b
+          hipRef.current.rotation.y = wiggle * 0.25 * b
+          hipRef.current.rotation.z = wiggle * 0.24 * b
+        }
+        if (upperBodyRef.current) {
+          // Deep nungging bend compensating for the upward pelvic tilt
+          upperBodyRef.current.rotation.x = 1.08 * b
+          upperBodyRef.current.rotation.z = -wiggle * 0.14 * b
+        }
+        if (shinHeadRef.current) {
+          // Looks back cheekily over/under shoulder while deeply bent over
+          shinHeadRef.current.rotation.x = -0.78 * b
+          shinHeadRef.current.rotation.y = -0.52 * b
+          shinHeadRef.current.rotation.z = wiggle * 0.08 * b
+        }
+        if (armLRef.current && armRRef.current) {
+          armLRef.current.rotation.x = -0.78 * b
+          armLRef.current.rotation.z = 0.22 * b + wiggle * 0.12 * b
+          armRRef.current.rotation.x = -0.78 * b
+          armRRef.current.rotation.z = -0.22 * b + wiggle * 0.12 * b
+        }
+        if (legLRef.current && legRRef.current) {
+          legLRef.current.rotation.x = -0.22 * b
+          legRRef.current.rotation.x = -0.22 * b
+        }
+      } else {
+        if (shinchanRef.current) {
+          shinchanRef.current.position.y = 0.05 + Math.sin(t * 3.2) * 0.006
+          shinchanRef.current.rotation.y = Math.sin(t * 1.2) * 0.08
+          shinchanRef.current.rotation.x = 0
+          shinchanRef.current.rotation.z = Math.sin(t * 2.0) * 0.03
+        }
+        if (upperBodyRef.current) {
+          upperBodyRef.current.rotation.x = 0
+          upperBodyRef.current.rotation.z = 0
+        }
+        if (hipRef.current) {
+          hipRef.current.position.x = 0
+          hipRef.current.position.y = 0.125
+          hipRef.current.position.z = 0
+          hipRef.current.rotation.x = 0
+          hipRef.current.rotation.y = 0
+          hipRef.current.rotation.z = 0
+        }
+        if (shinHeadRef.current) {
+          shinHeadRef.current.rotation.x = 0
+          shinHeadRef.current.rotation.y = Math.sin(t * 1.8) * 0.1
+          shinHeadRef.current.rotation.z = Math.sin(t * 2.2) * 0.04
+        }
+        if (armLRef.current && armRRef.current) {
+          // Left hand holds balloon forward; right hand holds iconic Chocobi snack box cheerfully!
+          armLRef.current.rotation.z = -0.18 + Math.sin(t * 2.6) * 0.06
+          armLRef.current.rotation.x = -0.52
+          armRRef.current.rotation.z = 0.16 + Math.sin(t * 3.2) * 0.08
+          armRRef.current.rotation.x = -0.35
+        }
+        if (legLRef.current && legRRef.current) {
+          legLRef.current.rotation.x = 0
+          legRRef.current.rotation.x = 0
+        }
+        if (buriBubbleRef.current) {
+          buriBubbleRef.current.visible = false
+        }
+        if (bootyRef.current) {
+          bootyRef.current.visible = false
+        }
+      }
+    }
+  })
+
+  return (
+    <group ref={rootRef} scale={1.26}>
+      {/* Comic Speech Bubble "Buri~ Buri~ Buri..." floating above head during nungging dance! */}
+      <sprite ref={buriBubbleRef} position={[0, 0.68, 0]} visible={false}>
+        <spriteMaterial map={buriBubbleTex} transparent depthWrite={false} />
+      </sprite>
+      {/* Comic Speech Bubble "Mau jajanan ku ga?" when another player is within 1 tile! */}
+      <sprite ref={snackBubbleRef} position={[0, 0.64, 0]} visible={false}>
+        <spriteMaterial map={snackBubbleTex} transparent depthWrite={false} />
+      </sprite>
+      {/* Compact Kasukabe park base disc matched to standard Monopoly board token size */}
+      <mesh position={[0, 0.024, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.145, 0.162, 0.048, 24]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.45} />
+      </mesh>
+      <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <circleGeometry args={[0.132, 24]} />
+        <meshStandardMaterial color="#4d7c0f" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.048, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.142, 0.013, 10, 28]} />
+        <meshStandardMaterial color={color} roughness={0.3} metalness={0.2} />
+      </mesh>
+
+      {/* Cartoon anime dust puffs kicking up behind Shinchan while running on the board! */}
+      <group ref={dustGroupRef} visible={false}>
+        {[0, 1, 2, 3, 4, 5].map((idx) => (
+          <mesh key={idx}>
+            <dodecahedronGeometry args={[0.055, 1]} />
+            <meshStandardMaterial
+              color={idx % 2 === 0 ? '#f8fafc' : '#fef3c7'}
+              roughness={0.92}
+              transparent
+              opacity={0.7}
+              depthWrite={false}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      {/* ==================== SHINCHAN SOLO (CENTERED & BIGGER!) ==================== */}
+      <group ref={shinchanRef} position={[0, 0.05, 0]}>
+        {/* Hip & Yellow Shorts + Plump Cheeky Booty + Legs + Connected Upper Body (ZERO seam gap!) */}
+        <group ref={hipRef} position={[0, 0.125, 0]}>
+          <mesh position={[-0.036, -0.012, 0]} castShadow>
+            <cylinderGeometry args={[0.043, 0.046, 0.062, 18]} />
+            <meshStandardMaterial color="#fef08a" roughness={0.42} />
+          </mesh>
+          <mesh position={[0.036, -0.012, 0]} castShadow>
+            <cylinderGeometry args={[0.043, 0.046, 0.062, 18]} />
+            <meshStandardMaterial color="#fef08a" roughness={0.42} />
+          </mesh>
+          <mesh position={[0, 0.004, 0]} scale={[1.1, 0.85, 0.92]} castShadow>
+            <cylinderGeometry args={[0.072, 0.078, 0.048, 20]} />
+            <meshStandardMaterial color="#fef08a" roughness={0.42} />
+          </mesh>
+          {/* Iconic White Action Kamen Briefs (Sempak Shinchan!) — tucked cleanly above shorts crotch (ZERO leak!) */}
+          <mesh position={[0, 0.038, -0.006]} scale={[1.04, 0.56, 0.94]}>
+            <sphereGeometry args={[0.072, 22, 16]} />
+            <meshStandardMaterial map={actionKamenTex} roughness={0.52} />
+          </mesh>
+          {/* Cartoon Buri-Buri booty cheeks — ONLY visible during the nungging dance! */}
+          <group ref={bootyRef} visible={false}>
+            <mesh position={[-0.031, 0.022, -0.052]} scale={[1.1, 1.0, 1.04]} castShadow>
+              <sphereGeometry args={[0.035, 16, 14]} />
+              <meshStandardMaterial color="#fef08a" roughness={0.42} />
+            </mesh>
+            <mesh position={[0.031, 0.022, -0.052]} scale={[1.1, 1.0, 1.04]} castShadow>
+              <sphereGeometry args={[0.035, 16, 14]} />
+              <meshStandardMaterial color="#fef08a" roughness={0.42} />
+            </mesh>
+          </group>
+
+          <group ref={legLRef} position={[-0.038, -0.038, 0]}>
+            <mesh position={[0, -0.022, 0]} castShadow>
+              <cylinderGeometry args={[0.019, 0.016, 0.046, 14]} />
+              <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+            </mesh>
+            <mesh position={[0, -0.052, 0]} castShadow>
+              <cylinderGeometry args={[0.017, 0.017, 0.026, 14]} />
+              <meshStandardMaterial color="#ffffff" roughness={0.45} />
+            </mesh>
+            <mesh position={[0, -0.072, 0.014]} scale={[1.0, 0.62, 1.52]} castShadow>
+              <sphereGeometry args={[0.023, 14, 10]} />
+              <meshStandardMaterial color="#facc15" roughness={0.35} />
+            </mesh>
+          </group>
+
+          <group ref={legRRef} position={[0.038, -0.038, 0]}>
+            <mesh position={[0, -0.022, 0]} castShadow>
+              <cylinderGeometry args={[0.019, 0.016, 0.046, 14]} />
+              <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+            </mesh>
+            <mesh position={[0, -0.052, 0]} castShadow>
+              <cylinderGeometry args={[0.017, 0.017, 0.026, 14]} />
+              <meshStandardMaterial color="#ffffff" roughness={0.45} />
+            </mesh>
+            <mesh position={[0, -0.072, 0.014]} scale={[1.0, 0.62, 1.52]} castShadow>
+              <sphereGeometry args={[0.023, 14, 10]} />
+              <meshStandardMaterial color="#facc15" roughness={0.35} />
+            </mesh>
+          </group>
+
+          {/* Upper Body nested INSIDE hipRef at waist (y = 0.008) so torso & shorts stay 100% locked together! */}
+          <group ref={upperBodyRef} position={[0, 0.008, 0]}>
+            {/* Smooth Flared Nendoroid Shirt (player color!) */}
+            <mesh position={[0, 0, 0]} geometry={shinShirtGeo} castShadow>
+              <meshStandardMaterial color={color} roughness={0.4} />
+            </mesh>
+
+            {/* ==================== BLACK & NAVY JAPANESE RANDOSERU BACKPACK ==================== */}
+            <group position={[0, 0.078, -0.082]}>
+              {/* Main glossy black leather Randoseru box */}
+              <mesh castShadow>
+                <boxGeometry args={[0.104, 0.116, 0.052]} />
+                <meshStandardMaterial color="#141418" roughness={0.28} metalness={0.14} />
+              </mesh>
+              {/* Smooth curved top flap */}
+              <mesh position={[0, 0.054, -0.004]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <cylinderGeometry args={[0.026, 0.026, 0.106, 16]} />
+                <meshStandardMaterial color="#1f2026" roughness={0.26} metalness={0.15} />
+              </mesh>
+              <mesh position={[0, -0.004, -0.027]} castShadow>
+                <boxGeometry args={[0.106, 0.106, 0.01]} />
+                <meshStandardMaterial color="#1f2026" roughness={0.26} metalness={0.15} />
+              </mesh>
+              {/* Subtle blue-navy Randoseru trim piping on sides (matches reference!) */}
+              {[-0.053, 0.053].map((sx, idx) => (
+                <mesh key={`trim-${idx}`} position={[sx, 0.018, 0.002]}>
+                  <boxGeometry args={[0.004, 0.012, 0.046]} />
+                  <meshStandardMaterial color="#2563eb" roughness={0.4} />
+                </mesh>
+              ))}
+              {/* Top carrying handle loop */}
+              <mesh position={[0, 0.076, 0.012]} rotation={[0.2, 0, 0]}>
+                <torusGeometry args={[0.018, 0.0045, 8, 14, Math.PI]} />
+                <meshStandardMaterial color="#18181b" roughness={0.35} />
+              </mesh>
+              {/* Twin silver bottom rivets & silver side hook */}
+              {[-0.026, 0.026].map((rx, idx) => (
+                <mesh key={`riv-${idx}`} position={[rx, -0.044, -0.033]}>
+                  <cylinderGeometry args={[0.0055, 0.0055, 0.005, 10]} />
+                  <meshStandardMaterial color="#e2e8f0" metalness={0.85} roughness={0.2} />
+                </mesh>
+              ))}
+              <mesh position={[0.055, 0.006, 0.004]}>
+                <torusGeometry args={[0.007, 0.0022, 8, 12]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
+              </mesh>
+              {/* SLEEK BODY-HUGGING SHOULDER STRAPS wrapping neatly over shoulders & down front chest */}
+              <mesh position={[-0.042, 0, 0]} geometry={randoseruStrapGeo} scale={[-1, 1, 1]} castShadow>
+                <meshStandardMaterial color="#18181b" roughness={0.35} />
+              </mesh>
+              <mesh position={[0.042, 0, 0]} geometry={randoseruStrapGeo} castShadow>
+                <meshStandardMaterial color="#18181b" roughness={0.35} />
+              </mesh>
+            </group>
+
+            {/* Left Arm + Seamless Shoulder Cap + 1 Floating Balloon (idle only!) */}
+            <group ref={armLRef} position={[-0.068, 0.122, 0]}>
+              <mesh castShadow>
+                <sphereGeometry args={[0.022, 12, 10]} />
+                <meshStandardMaterial color={color} roughness={0.4} />
+              </mesh>
+              <mesh geometry={shinSleeveGeo} scale={[-1, 1, 1]} castShadow>
+                <meshStandardMaterial color={color} roughness={0.4} />
+              </mesh>
+              <mesh position={[-0.082, -0.052, 0.018]} scale={[1.15, 0.95, 0.72]} castShadow>
+                <sphereGeometry args={[0.021, 12, 10]} />
+                <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+              </mesh>
+              {/* 1 Cute Glossy Balloon held clearly in FRONT of Shinchan's head (only visible while standing idle!) */}
+              <group ref={balloonRef} position={[-0.084, -0.042, 0.032]} rotation={[-0.36, 0, 0.16]}>
+                {/* Thin balloon string */}
+                <mesh position={[0, 0.12, 0]}>
+                  <cylinderGeometry args={[0.0022, 0.0022, 0.24, 6]} />
+                  <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
+                </mesh>
+                {/* Balloon knot */}
+                <mesh position={[0, 0.242, 0]}>
+                  <coneGeometry args={[0.01, 0.014, 8]} />
+                  <meshStandardMaterial color="#38bdf8" roughness={0.22} />
+                </mesh>
+                {/* Glossy sky-blue & white-shine balloon body */}
+                <mesh position={[0, 0.305, 0]} scale={[0.92, 1.12, 0.92]} castShadow>
+                  <sphereGeometry args={[0.064, 18, 16]} />
+                  <meshStandardMaterial color="#38bdf8" roughness={0.14} metalness={0.08} />
+                </mesh>
+                <mesh position={[-0.022, 0.335, 0.042]} scale={[0.55, 1.0, 0.35]} rotation={[0, 0, 0.35]}>
+                  <sphereGeometry args={[0.016, 10, 8]} />
+                  <meshBasicMaterial color="#ffffff" transparent opacity={0.75} />
+                </mesh>
+              </group>
+            </group>
+
+            {/* Right Arm + Seamless Shoulder Cap + Iconic Chocobi Snack Box (idle only!) */}
+            <group ref={armRRef} position={[0.068, 0.122, 0]}>
+              <mesh castShadow>
+                <sphereGeometry args={[0.022, 12, 10]} />
+                <meshStandardMaterial color={color} roughness={0.4} />
+              </mesh>
+              <mesh geometry={shinSleeveGeo} castShadow>
+                <meshStandardMaterial color={color} roughness={0.4} />
+              </mesh>
+              <mesh position={[0.082, -0.052, 0.018]} scale={[1.15, 0.95, 0.72]} castShadow>
+                <sphereGeometry args={[0.021, 12, 10]} />
+                <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+              </mesh>
+              {/* Iconic green hexagonal Chocobi biscuit box held in Shinchan's right hand! */}
+              <group ref={chocobiRef} position={[0.098, -0.038, 0.036]} rotation={[0.25, -0.35, -0.18]}>
+                <mesh castShadow>
+                  <cylinderGeometry args={[0.032, 0.032, 0.072, 6]} />
+                  <meshStandardMaterial map={chocobiTex} roughness={0.38} />
+                </mesh>
+                <mesh position={[0, 0.037, 0]}>
+                  <cylinderGeometry args={[0.032, 0.032, 0.005, 6]} />
+                  <meshStandardMaterial color="#facc15" roughness={0.35} />
+                </mesh>
+              </group>
+            </group>
+
+            {/* Proportionally balanced Shinchan head (scaled neatly to match torso) */}
+            <group ref={shinHeadRef} position={[0, 0.242, 0.005]} scale={0.86}>
+              <mesh geometry={shinHeadGeo} castShadow>
+                <meshStandardMaterial map={shinFaceTex} roughness={0.42} />
+              </mesh>
+              {/* 3D Sculpted Glossy Raised Black Eyebrows */}
+              <mesh
+                geometry={shinBrowGeo}
+                position={[-0.044, 0.068, 0.102]}
+                rotation={[0.08, -0.26, 0.14]}
+                castShadow
+              >
+                <meshStandardMaterial color="#111827" roughness={0.22} metalness={0.1} />
+              </mesh>
+              <mesh
+                geometry={shinBrowGeo}
+                position={[0.044, 0.068, 0.102]}
+                rotation={[0.08, 0.26, -0.14]}
+                scale={[-1, 1, 1]}
+                castShadow
+              >
+                <meshStandardMaterial color="#111827" roughness={0.22} metalness={0.1} />
+              </mesh>
+              {/* Smooth cute ears tucked cleanly on slimmer head sides */}
+              <mesh position={[-0.126, -0.014, -0.006]} scale={[0.72, 1.05, 0.65]} castShadow>
+                <sphereGeometry args={[0.034, 14, 12]} />
+                <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+              </mesh>
+              <mesh position={[0.126, -0.014, -0.006]} scale={[0.72, 1.05, 0.65]} castShadow>
+                <sphereGeometry args={[0.034, 14, 12]} />
+                <meshStandardMaterial color="#fcd5b5" roughness={0.45} />
+              </mesh>
+            </group>
+          </group>
+        </group>
+      </group>
+    </group>
+  )
+}
+
 export function TokenModel({
   shape,
   color,
@@ -7107,6 +8164,10 @@ export function TokenModel({
 
   if (shape === 'supra') {
     return <SupraGeterTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'shinchan') {
+    return <ShinchanShiroTokenModel color={color} motionRef={motionRef} />
   }
 
   // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)
@@ -7381,6 +8442,43 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
     m.inJail = player.inJail
     m.bankrupt = player.bankrupt
     m.slotSeed = slotIndex * 1.37
+
+    // Proximity detection for Shinchan:
+    // - Same tile (dist === 0) -> taunt with Buri-Buri nungging!
+    // - 1 tile ahead or behind (dist === 1) -> turn & offer Chocobi ("Mau jajanan ku ga?")!
+    if (player.token === 'shinchan' && !player.bankrupt && !isMoving) {
+      const storeState = useGameStore.getState()
+      const myTile = storeState.visualPositions[player.id] ?? player.position
+      let foundSameTile = false
+      let foundAdjacent = false
+      let nearestYaw = 0
+      let bestWorldDistSq = Infinity
+      storeState.game.players.forEach((other, otherIdx) => {
+        if (other.id === player.id || other.bankrupt) return
+        const otherTile = storeState.visualPositions[other.id] ?? other.position
+        const rawDiff = Math.abs(myTile - otherTile)
+        const circularDist = Math.min(rawDiff, boardSize - rawDiff)
+        if (circularDist === 0) {
+          foundSameTile = true
+        } else if (circularDist === 1) {
+          const [ox, oz] = getTokenWorldTarget(otherTile, otherIdx, boardSize)
+          const ndx = ox - currentPosRef.current.x
+          const ndz = oz - currentPosRef.current.z
+          const d2 = ndx * ndx + ndz * ndz
+          if (d2 < bestWorldDistSq) {
+            bestWorldDistSq = d2
+            foundAdjacent = true
+            nearestYaw = d2 > 0.0001 ? Math.atan2(ndx, ndz) : 0
+          }
+        }
+      })
+      m.hasSameTilePlayer = foundSameTile
+      m.hasNearbyPlayer = !foundSameTile && foundAdjacent
+      m.nearbyTargetYaw = nearestYaw
+    } else {
+      m.hasSameTilePlayer = false
+      m.hasNearbyPlayer = false
+    }
 
     const hasCustomMotion = CUSTOM_MOTION_TOKENS.has(player.token)
     const idleBob =

@@ -1582,6 +1582,13 @@ function drawTokenIconVector(
         'M14.5 12l1.8-4.5H19',
       ])
       break
+    case 'shinchan':
+      drawCircle(ctx, 12, 12, 7.2)
+      strokeSvgPaths(ctx, [
+        'M7.8 9.2h3.1M13.1 9.2h3.1',
+        'M11 15.8a1 1 0 1 0 2 0',
+      ])
+      break
   }
 
   ctx.restore()
