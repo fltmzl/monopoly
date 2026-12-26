@@ -535,7 +535,15 @@ export function TopControls() {
   const setCameraMode = useGameStore((s) => s.setCameraMode)
   const triggerCameraReset = useGameStore((s) => s.triggerCameraReset)
   const soundMuted = useGameStore((s) => s.soundMuted)
+  const bgmMuted = useGameStore((s) => s.bgmMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
+  const toggleBgm = useGameStore((s) => s.toggleBgm)
+  const allAudioMuted = soundMuted && bgmMuted
+  const toggleAllAudio = () => {
+    const nextMuted = !allAudioMuted
+    if (soundMuted !== nextMuted) toggleSound()
+    if (bgmMuted !== nextMuted) toggleBgm()
+  }
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
@@ -713,17 +721,17 @@ export function TopControls() {
                   </GamePillButton>
 
                   <GamePillButton
-                    tone={soundMuted ? 'rose' : 'slate'}
-                    active={soundMuted}
-                    onClick={toggleSound}
+                    tone={allAudioMuted ? 'rose' : 'slate'}
+                    active={allAudioMuted}
+                    onClick={toggleAllAudio}
                     className="justify-center py-1.5"
                   >
-                    {soundMuted ? (
+                    {allAudioMuted ? (
                       <VolumeX className="h-3.5 w-3.5" />
                     ) : (
                       <Volume2 className="h-3.5 w-3.5" />
                     )}
-                    <span>{soundMuted ? 'Muted' : 'Suara'}</span>
+                    <span>{allAudioMuted ? 'Muted' : 'Suara'}</span>
                   </GamePillButton>
                 </div>
 

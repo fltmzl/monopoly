@@ -307,8 +307,12 @@ class SoundManager {
       onstop: () => {
         this.bgmPlayPending = false
       },
+      onloaderror: () => {
+        this.bgmPlayPending = false
+      },
       onplayerror: () => {
         this.bgmPlayPending = false
+        this.retryBgmOnNextGesture()
       },
     })
 
@@ -460,6 +464,7 @@ class SoundManager {
 
     this.keratonBgm = new Howl({
       src: ['/audio/keraton-gamelan.mp3'],
+      html5: true,
       preload: false,
       loop: true,
       volume: 0.44,
@@ -474,10 +479,42 @@ class SoundManager {
       onstop: () => {
         this.bgmPlayPending = false
       },
-      onplayerror: () => {
+      onloaderror: () => {
         this.bgmPlayPending = false
       },
+      onplayerror: () => {
+        this.bgmPlayPending = false
+        this.retryBgmOnNextGesture()
+      },
     })
+  }
+
+  private bgmGestureRetryBound = false
+
+  private resumeAudioContextIfNeeded() {
+    try {
+      const ctx = Howler.ctx
+      if (ctx && ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {})
+      }
+    } catch {
+      // Ignore AudioContext resume errors
+    }
+  }
+
+  private retryBgmOnNextGesture() {
+    if (this.bgmGestureRetryBound || typeof window === 'undefined') return
+    this.bgmGestureRetryBound = true
+    const onGesture = () => {
+      this.bgmGestureRetryBound = false
+      this.resumeAudioContextIfNeeded()
+      if (!this.bgmMuted && this.bgmStarted) {
+        this.playActiveBgmOnce()
+      }
+    }
+    window.addEventListener('pointerdown', onGesture, { once: true, capture: true })
+    window.addEventListener('touchstart', onGesture, { once: true, capture: true })
+    window.addEventListener('keydown', onGesture, { once: true, capture: true })
   }
 
   private getActiveBgm(): Howl | null {
@@ -496,6 +533,7 @@ class SoundManager {
 
   private playActiveBgmOnce() {
     if (this.bgmMuted) return
+    this.resumeAudioContextIfNeeded()
     const active = this.getActiveBgm()
     const inactive = this.theme === 'keraton' ? this.bgm : this.keratonBgm
     if (inactive) {
@@ -503,12 +541,12 @@ class SoundManager {
       inactive.stop()
     }
     if (!active) return
-    if (active.state() === 'unloaded') {
-      active.load()
-    }
     if (active.playing() || this.bgmPlayPending) return
     active.mute(false)
     this.bgmPlayPending = true
+    if (active.state() === 'unloaded') {
+      active.load()
+    }
     active.play()
   }
 
@@ -522,12 +560,16 @@ class SoundManager {
     this.stopAllBgm(this.bgmMuted)
     if ((this.bgmStarted || wasPlaying) && !this.bgmMuted) {
       this.playActiveBgmOnce()
+      // On iOS Safari, switching to a brand-new HTML5 <audio> track inside React useEffect
+      // may be deferred until the next user tap — arm a one-shot gesture fallback automatically.
+      this.retryBgmOnNextGesture()
     }
   }
 
   private playKey(key: SfxKey) {
     if (this.muted) return
     this.ensureInit()
+    this.resumeAudioContextIfNeeded()
     const bank = this.theme === 'keraton' ? this.keratonSfx : this.sfx
     ;(bank[key] ?? this.sfx[key])?.play()
   }
@@ -592,6 +634,7 @@ class SoundManager {
   playDiceImpact(intensity = 0.7) {
     if (this.muted) return
     this.ensureInit()
+    this.resumeAudioContextIfNeeded()
     const bank = this.theme === 'keraton' ? this.keratonSfx : this.sfx
     const h = bank.diceImpact ?? this.sfx.diceImpact
     if (!h) return
@@ -602,6 +645,7 @@ class SoundManager {
   playHop(stepIndex = 0) {
     if (this.muted) return
     this.ensureInit()
+    this.resumeAudioContextIfNeeded()
     const hops = this.theme === 'keraton' ? this.keratonHopSfx : this.hopSfx
     const idx = Math.max(0, Math.min(hops.length - 1, stepIndex))
     hops[idx]?.play()
