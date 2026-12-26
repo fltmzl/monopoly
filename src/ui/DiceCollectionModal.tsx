@@ -88,12 +88,12 @@ export function DiceCollectionModal() {
       zIndexClass="z-50"
       onBackdropClick={() => !rolling && setOpen(false)}
     >
-      <GamePanel className="max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
-          <div>
+      <GamePanel className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 bg-slate-950/85 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Dices className="h-5 w-5 text-amber-300" />
-              <h2 className="font-display text-xl font-extrabold text-white sm:text-2xl">
+              <Dices className="h-5 w-5 shrink-0 text-amber-300" />
+              <h2 className="truncate font-display text-lg font-extrabold text-white sm:text-2xl">
                 Koleksi &amp; Gacha Dadu 3D
               </h2>
             </div>
@@ -106,12 +106,13 @@ export function DiceCollectionModal() {
             type="button"
             disabled={rolling}
             onClick={() => setOpen(false)}
-            className="cursor-pointer rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 disabled:opacity-40"
+            className="shrink-0 cursor-pointer rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 sm:pb-6">
         <div className="mt-3">
           <AuthAccountCard />
         </div>
@@ -255,6 +256,7 @@ export function DiceCollectionModal() {
               )
             })}
           </div>
+        </div>
         </div>
       </GamePanel>
     </GameModal>

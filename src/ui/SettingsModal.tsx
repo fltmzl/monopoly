@@ -106,17 +106,17 @@ export function SettingsModal() {
           if (!deleteConfirmOpen) setOpen(false)
         }}
       >
-        <GamePanel className="max-h-[90dvh] space-y-4 overflow-y-auto p-5 text-white short:space-y-2.5 short:p-3.5">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3 short:pb-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow short:h-8 short:w-8">
+        <GamePanel className="flex min-h-0 flex-1 flex-col overflow-hidden p-0 text-white">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950/85 px-4 py-3 sm:px-5 sm:py-3.5 short:px-3.5 short:py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow short:h-8 short:w-8">
                 <Settings className="h-5 w-5 short:h-4 short:w-4" />
               </div>
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-white short:text-base">
+              <div className="min-w-0">
+                <h2 className="truncate font-display text-base font-extrabold text-white sm:text-lg short:text-base">
                   Pengaturan Game
                 </h2>
-                <p className="text-[0.6875rem] font-semibold text-slate-300">
+                <p className="truncate text-[0.6875rem] font-semibold text-slate-300">
                   Sesuaikan grafis, kecepatan animasi, dan audio.
                 </p>
               </div>
@@ -124,11 +124,13 @@ export function SettingsModal() {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+              className="shrink-0 cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-5 short:space-y-2.5 short:p-3.5">
 
           <div className="space-y-4 short:grid short:grid-cols-2 short:gap-2.5 short:space-y-0">
             {/* Graphics Quality */}
@@ -455,6 +457,7 @@ export function SettingsModal() {
                 </GameButton>
               </div>
             )}
+          </div>
           </div>
         </GamePanel>
       </GameModal>

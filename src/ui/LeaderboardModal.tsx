@@ -27,12 +27,12 @@ export function LeaderboardModal() {
       zIndexClass="z-50"
       onBackdropClick={() => setOpen(false)}
     >
-      <GamePanel className="max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
-          <div>
+      <GamePanel className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 bg-slate-950/85 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-amber-300" />
-              <h2 className="font-display text-xl font-extrabold text-white sm:text-2xl">
+              <Trophy className="h-5 w-5 shrink-0 text-amber-300" />
+              <h2 className="truncate font-display text-lg font-extrabold text-white sm:text-2xl">
                 Leaderboard Taipan Multiplayer
               </h2>
             </div>
@@ -41,7 +41,7 @@ export function LeaderboardModal() {
               manusia).
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <GamePillButton
               tone="sky"
               disabled={loading}
@@ -49,7 +49,7 @@ export function LeaderboardModal() {
               className="px-2.5 py-1 text-[11px]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Segarkan
+              <span className="hidden sm:inline">Segarkan</span>
             </GamePillButton>
             <button
               type="button"
@@ -61,6 +61,7 @@ export function LeaderboardModal() {
           </div>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 sm:pb-6">
         <div className="mt-3">
           <AuthAccountCard compact />
         </div>
@@ -156,6 +157,7 @@ export function LeaderboardModal() {
               )
             })
           )}
+        </div>
         </div>
       </GamePanel>
     </GameModal>

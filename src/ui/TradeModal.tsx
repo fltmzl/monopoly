@@ -528,8 +528,8 @@ export function TradeModal() {
 
       return (
         <GameModal open maxWidthClass="max-w-[38rem]" zIndexClass="z-50">
-          <GamePanel className="max-h-[86dvh] overflow-y-auto border-2 border-amber-300/70 p-3.5 text-white sm:p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <GamePanel className="flex min-h-0 flex-1 flex-col overflow-hidden border-2 border-amber-300/70 p-0 text-white">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950/85 px-3.5 py-2.5 sm:px-4 sm:py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
                   <RefreshCw className="h-4 w-4" />
@@ -538,7 +538,7 @@ export function TradeModal() {
                   <h2 className="truncate font-display text-base font-extrabold text-amber-300 sm:text-lg">
                     Tawar Balik ke {fromPlayer.name}
                   </h2>
-                  <p className="text-[10.5px] font-semibold text-slate-300">
+                  <p className="truncate text-[10.5px] font-semibold text-slate-300">
                     Sesuaikan aset yang kamu tawarkan &amp; minta lalu kirim kembali.
                   </p>
                 </div>
@@ -566,6 +566,7 @@ export function TradeModal() {
               </div>
             </div>
 
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3.5 sm:p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <TradeAssetColumn
                 title={`Penawaranmu (${toPlayer.name})`}
@@ -643,6 +644,7 @@ export function TradeModal() {
                 <RefreshCw className="h-4 w-4" />
                 KIRIM TAWARAN BALIK
               </GameButton>
+            </div>
             </div>
           </GamePanel>
         </GameModal>
@@ -744,7 +746,7 @@ export function TradeModal() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ArrowLeftRight className="h-5 w-5 text-amber-300" />
-                <h2 className="font-display text-lg font-extrabold text-amber-300">
+                <h2 className="font-display text-base font-extrabold text-amber-300 sm:text-lg">
                   Tawaran Trade Masuk
                 </h2>
               </div>
@@ -752,7 +754,7 @@ export function TradeModal() {
                 type="button"
                 onClick={() => setIncomingMinimized(true)}
                 title="Perkecil ke sisi kanan untuk mengecek bidak & properti di papan"
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
+                className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
                 <span>Cek Papan</span>
@@ -999,8 +1001,8 @@ export function TradeModal() {
         onBackdropClick={() => setTradeModalOpen(false)}
       >
         {currentPlayer && partner && (
-          <GamePanel className="max-h-[86dvh] overflow-y-auto p-3.5 text-white sm:p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <GamePanel className="flex min-h-0 flex-1 flex-col overflow-hidden p-0 text-white">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950/85 px-3.5 py-2.5 sm:px-4 sm:py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-300/60 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow">
                   <ArrowLeftRight className="h-4 w-4" />
@@ -1009,7 +1011,7 @@ export function TradeModal() {
                   <h2 className="truncate font-display text-base font-extrabold text-white sm:text-lg">
                     Negosiasi Trade Aset
                   </h2>
-                  <p className="text-[10.5px] leading-snug font-semibold text-slate-300">
+                  <p className="truncate text-[10.5px] leading-snug font-semibold text-slate-300">
                     Properti berbangunan harus dijual dulu; komplek ber-investor ditukar 1 set penuh.
                   </p>
                 </div>
@@ -1022,7 +1024,7 @@ export function TradeModal() {
                   className="flex cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
                 >
                   <Minimize2 className="h-3.5 w-3.5" />
-                  <span>Cek Papan</span>
+                  <span className="hidden sm:inline">Cek Papan</span>
                 </button>
                 <button
                   type="button"
@@ -1034,6 +1036,7 @@ export function TradeModal() {
               </div>
             </div>
 
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3.5 sm:p-4">
             {/* Partner selector tabs */}
             <div className="mb-3 flex flex-wrap gap-1.5">
             {partnerOptions.map((p) => {
@@ -1156,6 +1159,7 @@ export function TradeModal() {
               KIRIM TAWARAN TRADE
             </GameButton>
           </div>
+            </div>
         </GamePanel>
       )}
       </GameModal>
