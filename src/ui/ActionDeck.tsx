@@ -867,6 +867,33 @@ export function ActionDeck() {
   const isHumanTurn = isPlayerControlledLocally(playMode, localPlayerId, currentPlayer)
   const currentTile = currentPlayer ? getTileById(currentPlayer.position, game.config) : null
   const recentChronological = [...game.logs.slice(0, logExpanded ? 8 : 4)].reverse()
+  // Auto-end turn in local mode right after being sent to jail so gameplay flows smoothly
+  useEffect(() => {
+    if (
+      playMode !== 'local' ||
+      isBusy ||
+      !isHumanTurn ||
+      game.phase !== 'awaiting_end_turn' ||
+      !currentPlayer?.inJail ||
+      currentPlayer.bankrupt
+    ) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void dispatchAction({ type: 'END_TURN', playerId: currentPlayer.id })
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [
+    playMode,
+    isBusy,
+    isHumanTurn,
+    game.phase,
+    currentPlayer?.id,
+    currentPlayer?.inJail,
+    currentPlayer?.bankrupt,
+    dispatchAction,
+  ])
+
   const endTurnSpaceBlocked = useSpacebarBlocked(
     isBusy || !isHumanTurn || game.phase !== 'awaiting_end_turn' || !currentPlayer,
   )

@@ -135,6 +135,7 @@ class SoundManager {
   private muted = false
   private bgmMuted = false
   private bgmStarted = false
+  private bgmPlayPending = false
   private initialized = false
   private theme: SoundTheme = 'default'
   private lastSocialSfxAt = 0
@@ -289,6 +290,20 @@ class SoundManager {
       html5: true,
       loop: true,
       volume: 0.28,
+      mute: this.bgmMuted,
+      onplay: () => {
+        this.bgmPlayPending = false
+        if (this.bgmMuted || this.theme !== 'default') {
+          this.bgm?.mute(true)
+          this.bgm?.stop()
+        }
+      },
+      onstop: () => {
+        this.bgmPlayPending = false
+      },
+      onplayerror: () => {
+        this.bgmPlayPending = false
+      },
     })
 
     // Authentic Javanese Keraton Jogja Gamelan SFX & Looping Pelog BGM!
@@ -434,11 +449,50 @@ class SoundManager {
       format: ['ogg'],
       loop: true,
       volume: 0.44,
+      mute: this.bgmMuted,
+      onplay: () => {
+        this.bgmPlayPending = false
+        if (this.bgmMuted || this.theme !== 'keraton') {
+          this.keratonBgm?.mute(true)
+          this.keratonBgm?.stop()
+        }
+      },
+      onstop: () => {
+        this.bgmPlayPending = false
+      },
+      onplayerror: () => {
+        this.bgmPlayPending = false
+      },
     })
   }
 
   private getActiveBgm(): Howl | null {
     return this.theme === 'keraton' ? this.keratonBgm : this.bgm
+  }
+
+  private stopAllBgm(muteTracks = false) {
+    this.bgmPlayPending = false
+    if (muteTracks) {
+      this.bgm?.mute(true)
+      this.keratonBgm?.mute(true)
+    }
+    this.bgm?.stop()
+    this.keratonBgm?.stop()
+  }
+
+  private playActiveBgmOnce() {
+    if (this.bgmMuted) return
+    const active = this.getActiveBgm()
+    const inactive = this.theme === 'keraton' ? this.bgm : this.keratonBgm
+    if (inactive) {
+      inactive.mute(true)
+      inactive.stop()
+    }
+    if (!active) return
+    if (active.playing() || this.bgmPlayPending) return
+    active.mute(false)
+    this.bgmPlayPending = true
+    active.play()
   }
 
   setTheme(nextTheme: SoundTheme) {
@@ -448,11 +502,9 @@ class SoundManager {
     this.theme = nextTheme
     if (!this.initialized) return
     // Always stop both tracks first so map audio can never leak or overlap when exiting a match
-    this.bgm?.stop()
-    this.keratonBgm?.stop()
-    const nextBgm = this.getActiveBgm()
-    if ((this.bgmStarted || wasPlaying) && !this.bgmMuted && nextBgm && !nextBgm.playing()) {
-      nextBgm.play()
+    this.stopAllBgm(this.bgmMuted)
+    if ((this.bgmStarted || wasPlaying) && !this.bgmMuted) {
+      this.playActiveBgmOnce()
     }
   }
 
@@ -466,6 +518,21 @@ class SoundManager {
   setMuted(muted: boolean) {
     this.muted = muted
     Howler.mute(muted && this.bgmMuted)
+    if (this.initialized) {
+      const allSfx: (Howl | undefined)[] = [
+        ...Object.values(this.sfx),
+        ...Object.values(this.keratonSfx),
+        ...this.hopSfx,
+        ...this.keratonHopSfx,
+      ]
+      for (const h of allSfx) {
+        if (!h) continue
+        h.mute(muted)
+        if (muted && h.playing()) {
+          h.stop()
+        }
+      }
+    }
   }
 
   isMuted(): boolean {
@@ -475,13 +542,15 @@ class SoundManager {
   setBgmMuted(muted: boolean) {
     this.bgmMuted = muted
     Howler.mute(this.muted && this.bgmMuted)
-    const active = this.getActiveBgm()
-    if (!active) return
+    if (!this.initialized) return
     if (muted) {
-      this.bgm?.pause()
-      this.keratonBgm?.pause()
-    } else if (this.bgmStarted && !active.playing()) {
-      active.play()
+      this.stopAllBgm(true)
+    } else {
+      this.bgm?.mute(false)
+      this.keratonBgm?.mute(false)
+      if (this.bgmStarted) {
+        this.playActiveBgmOnce()
+      }
     }
   }
 
@@ -492,10 +561,11 @@ class SoundManager {
   startBgm() {
     this.ensureInit()
     this.bgmStarted = true
-    const active = this.getActiveBgm()
-    if (active && !this.bgmMuted && !active.playing()) {
-      active.play()
+    if (this.bgmMuted) {
+      this.stopAllBgm(true)
+      return
     }
+    this.playActiveBgmOnce()
   }
 
   playDiceRoll() {

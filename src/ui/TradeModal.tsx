@@ -137,7 +137,7 @@ function CashInputField({
                   onChange(Math.max(0, Math.min(maxCash, Math.floor(parsed))))
                 }
               }}
-              className="w-18 bg-transparent text-right font-display text-xs font-extrabold text-white outline-none"
+              className="w-14 bg-transparent text-right font-display text-xs font-extrabold text-white outline-none"
             />
           </div>
           {[50, 100].map((inc) => (
@@ -225,7 +225,7 @@ function TradeAssetColumn({
   const filteredTiles = tiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery))
   return (
     <div
-      className={`space-y-2.5 rounded-2xl border bg-slate-950/60 p-3.5 ${
+      className={`space-y-2 rounded-2xl border bg-slate-950/60 p-2.5 sm:p-3 ${
         isOffer ? 'border-emerald-400/30' : 'border-sky-400/30'
       }`}
     >
@@ -271,7 +271,7 @@ function TradeAssetColumn({
         />
       )}
 
-      <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+      <div className="max-h-32 space-y-1 overflow-y-auto pr-1 sm:max-h-36">
         {tiles.length === 0 ? (
           <div className="py-3 text-center text-xs text-slate-500">Tidak punya properti</div>
         ) : filteredTiles.length === 0 ? (
@@ -394,6 +394,7 @@ export function TradeModal() {
   const dispatchAction = useGameStore((s) => s.dispatchAction)
 
   const [incomingMinimized, setIncomingMinimized] = useState(false)
+  const [composeMinimized, setComposeMinimized] = useState(false)
   const [counterMode, setCounterMode] = useState(false)
 
   const currentPlayer = game.players[game.currentPlayerIndex]
@@ -410,6 +411,12 @@ export function TradeModal() {
     setIncomingMinimized(false)
     setCounterMode(false)
   }, [pendingTrade?.id])
+
+  useEffect(() => {
+    if (!tradeModalOpen) {
+      setComposeMinimized(false)
+    }
+  }, [tradeModalOpen])
 
   const partnerOptions = game.players.filter(
     (p) => !p.bankrupt && p.id !== currentPlayer?.id,
@@ -516,29 +523,43 @@ export function TradeModal() {
         requestCash + requestTileIds.length + requestJailCards + requestInvestorGroups.length > 0
 
       return (
-        <GameModal open maxWidthClass="max-w-2xl" zIndexClass="z-50">
-          <GamePanel className="max-h-[85vh] overflow-y-auto border-2 border-amber-300/70 p-5 text-white">
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
-                  <RefreshCw className="h-5 w-5" />
+        <GameModal open maxWidthClass="max-w-[38rem]" zIndexClass="z-50">
+          <GamePanel className="max-h-[86dvh] overflow-y-auto border-2 border-amber-300/70 p-3.5 text-white sm:p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
+                  <RefreshCw className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="truncate font-display text-lg font-extrabold text-amber-300">
+                  <h2 className="truncate font-display text-base font-extrabold text-amber-300 sm:text-lg">
                     Tawar Balik ke {fromPlayer.name}
                   </h2>
-                  <p className="text-[11px] font-semibold text-slate-300">
-                    Sesuaikan aset yang kamu tawarkan &amp; minta lalu kirim kembali ke {fromPlayer.name}.
+                  <p className="text-[10.5px] font-semibold text-slate-300">
+                    Sesuaikan aset yang kamu tawarkan &amp; minta lalu kirim kembali.
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setCounterMode(false)}
-                className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCounterMode(false)
+                    setIncomingMinimized(true)
+                  }}
+                  title="Perkecil untuk mengecek papan 3D"
+                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Cek Papan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCounterMode(false)}
+                  className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -923,39 +944,94 @@ export function TradeModal() {
         </div>
       )}
 
-      <GameModal
-        open={canOpenPropose}
-        maxWidthClass="max-w-2xl"
-      zIndexClass="z-40"
-      onBackdropClick={() => setTradeModalOpen(false)}
-    >
-      {currentPlayer && partner && (
-        <GamePanel className="max-h-[85vh] overflow-y-auto p-5 text-white">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-300/60 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow">
-                <ArrowLeftRight className="h-5 w-5" />
+      {canOpenPropose && composeMinimized && currentPlayer && partner && (
+        <div className="pointer-events-auto fixed inset-x-2 bottom-24 z-40 mx-auto w-auto max-w-sm sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-auto sm:mx-0 sm:w-80">
+          <GamePanel
+            glow="gold"
+            className="border-2 border-sky-400/75 p-3 text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <ArrowLeftRight className="h-4 w-4 shrink-0 text-sky-300" />
+                <div className="min-w-0">
+                  <div className="truncate font-display text-xs font-extrabold text-sky-200">
+                    Negosiasi Trade • {partner.name}
+                  </div>
+                  <div className="truncate text-[10px] font-semibold text-slate-300">
+                    Mode cek papan — pilihan asetmu tetap tersimpan
+                  </div>
+                </div>
               </div>
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-white">
-                  Negosiasi Trade Aset
-                </h2>
-                <p className="text-[11px] font-semibold text-slate-300">
-                  Properti dengan bangunan harus dijual dulu; komplek ber-investor ditukar 1 set penuh sekaligus.
-                </p>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setComposeMinimized(false)}
+                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-amber-300/60 bg-amber-400 px-2.5 py-1.5 text-[10px] font-black text-slate-950 shadow hover:bg-amber-300"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span>BUKA</span>
+                </button>
+                <button
+                  type="button"
+                  title="Tutup negosiasi trade"
+                  onClick={() => {
+                    setComposeMinimized(false)
+                    setTradeModalOpen(false)
+                  }}
+                  className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setTradeModalOpen(false)}
-              className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          </GamePanel>
+        </div>
+      )}
 
-          {/* Partner selector tabs */}
-          <div className="mb-4 flex flex-wrap gap-1.5">
+      <GameModal
+        open={canOpenPropose && !composeMinimized}
+        maxWidthClass="max-w-[38rem]"
+        zIndexClass="z-40"
+        onBackdropClick={() => setTradeModalOpen(false)}
+      >
+        {currentPlayer && partner && (
+          <GamePanel className="max-h-[86dvh] overflow-y-auto p-3.5 text-white sm:p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-300/60 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow">
+                  <ArrowLeftRight className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-base font-extrabold text-white sm:text-lg">
+                    Negosiasi Trade Aset
+                  </h2>
+                  <p className="text-[10.5px] leading-snug font-semibold text-slate-300">
+                    Properti berbangunan harus dijual dulu; komplek ber-investor ditukar 1 set penuh.
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setComposeMinimized(true)}
+                  title="Perkecil sementara untuk mengecek papan 3D"
+                  className="flex cursor-pointer items-center gap-1 rounded-xl border border-sky-300/40 bg-sky-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>Cek Papan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTradeModalOpen(false)}
+                  className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Partner selector tabs */}
+            <div className="mb-3 flex flex-wrap gap-1.5">
             {partnerOptions.map((p) => {
               const selected = p.id === partner.id
               const sameTeam = currentPlayer ? isTeammate(game, currentPlayer.id, p.id) : false
@@ -997,7 +1073,7 @@ export function TradeModal() {
           </div>
 
           {/* Two-column Trade Builder */}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <TradeAssetColumn
               title={`Penawaranmu (${currentPlayer.name})`}
               player={currentPlayer}
@@ -1047,7 +1123,7 @@ export function TradeModal() {
             />
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
             <GameButton variant="slate" size="md" onClick={() => setTradeModalOpen(false)}>
               BATAL
             </GameButton>

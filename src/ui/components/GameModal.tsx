@@ -47,7 +47,7 @@ export function GameModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 12 }}
               transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className={`pointer-events-auto min-w-0 w-full max-w-full ${maxWidthClass} ${
+              className={`pointer-events-auto min-w-0 w-full ${maxWidthClass} ${
                 isLeftThird
                   ? 'desk:lg:rounded-[30px] desk:lg:border desk:lg:border-slate-700/75 desk:lg:bg-slate-950/80 desk:lg:p-3.5 desk:lg:shadow-[0_24px_60px_rgba(2,6,23,0.85)] desk:lg:backdrop-blur-md'
                   : ''

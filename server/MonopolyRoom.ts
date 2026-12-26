@@ -55,6 +55,7 @@ const WAITING_RECONNECT_WINDOW_SEC = 120
 const PLAYING_RECONNECT_WINDOW_SEC = 600
 const BOT_TAKEOVER_DELAY_MS = 25000
 const AFK_TURN_TIMEOUT_MS = 30000
+const AFK_END_TURN_TIMEOUT_MS = 12000
 
 function generateRoomCode(): string {
   let code = ''
@@ -1961,8 +1962,37 @@ export class MonopolyRoom extends Room {
       return
     }
 
-    // Fresh 30-second inactivity countdown after animations settle or real user input
-    const totalDelayMs = Math.max(0, delayMs) + AFK_TURN_TIMEOUT_MS
+    // If the active player was just sent to Jail and is now on awaiting_end_turn,
+    // auto-end their turn smoothly after animations so other players don't have to wait!
+    const currentTurnPlayer = this.gameState.players[this.gameState.currentPlayerIndex]
+    if (
+      this.gameState.phase === 'awaiting_end_turn' &&
+      currentTurnPlayer &&
+      currentTurnPlayer.id === pendingHumanId &&
+      currentTurnPlayer.inJail &&
+      !currentTurnPlayer.bankrupt
+    ) {
+      const autoEndDelay = Math.max(delayMs, 1100)
+      this.turnDeadlineAt = Date.now() + autoEndDelay
+      this.afkTimer = setTimeout(() => {
+        this.afkTimer = null
+        this.turnDeadlineAt = null
+        if (!this.gameState || this.status !== 'playing' || this.pausedByHost) return
+        if (this.gameState.phase !== 'awaiting_end_turn') return
+        const cur = this.gameState.players[this.gameState.currentPlayerIndex]
+        if (!cur || !cur.inJail || cur.bankrupt) return
+        if (this.tradeComposingPlayerId === cur.id) return
+        this.applyAuthoritativeAction({ type: 'END_TURN', playerId: cur.id }, 0.45, {
+          isAfkAuto: true,
+        })
+      }, autoEndDelay)
+      return
+    }
+
+    // Use a shorter 12s timeout when stuck on "Akhiri Giliran", and 30s for active decisions (roll/buy/debt)
+    const isEndTurnPhase = this.gameState.phase === 'awaiting_end_turn'
+    const phaseTimeoutMs = isEndTurnPhase ? AFK_END_TURN_TIMEOUT_MS : AFK_TURN_TIMEOUT_MS
+    const totalDelayMs = Math.max(0, delayMs) + phaseTimeoutMs
     this.turnDeadlineAt = Date.now() + totalDelayMs
     this.afkTimer = setTimeout(() => {
       this.afkTimer = null
@@ -1980,12 +2010,12 @@ export class MonopolyRoom extends Room {
         this.afkTurnPlayerId = actorId
         this.afkTurnNumber = this.gameState.turnNumber
       }
+      const timeoutLabel = this.gameState.phase === 'awaiting_end_turn'
+        ? `⏱️ ${actorPlayer?.name ?? 'Pemain'} diam 12 detik — giliran dilanjutkan otomatis!`
+        : `⏱️ ${actorPlayer?.name ?? 'Pemain'} AFK 30 detik — jalan otomatis tanpa membeli apa pun!`
       this.gameState = {
         ...this.gameState,
-        logs: [
-          `⏱️ ${actorPlayer?.name ?? 'Pemain'} AFK 30 detik — jalan otomatis tanpa membeli apa pun!`,
-          ...this.gameState.logs,
-        ].slice(0, 40),
+        logs: [timeoutLabel, ...this.gameState.logs].slice(0, 40),
       }
       this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
     }, totalDelayMs)
