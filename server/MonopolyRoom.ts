@@ -341,7 +341,40 @@ export class MonopolyRoom extends Room {
     })
   }
 
+  private persistDebounceTimer: ReturnType<typeof setTimeout> | null = null
+  private pendingPersistReason: PauseReason | null = null
+
+  private clearPersistDebounce() {
+    if (this.persistDebounceTimer) {
+      clearTimeout(this.persistDebounceTimer)
+      this.persistDebounceTimer = null
+    }
+    this.pendingPersistReason = null
+  }
+
+  private flushPendingPersist() {
+    const reason = this.pendingPersistReason
+    this.clearPersistDebounce()
+    if (reason) {
+      this.persistSession(reason)
+    }
+  }
+
+  private schedulePersistSession(pauseReason: PauseReason = 'autosave', delayMs = 1500) {
+    if (!this.gameState || !this.saveId || this.supersededByResumedRoom) return
+    if (this.gameState.phase === 'game_over') {
+      this.persistSession(pauseReason)
+      return
+    }
+    this.pendingPersistReason = pauseReason
+    if (this.persistDebounceTimer) return
+    this.persistDebounceTimer = setTimeout(() => {
+      this.flushPendingPersist()
+    }, delayMs)
+  }
+
   private persistSession(pauseReason: PauseReason) {
+    this.clearPersistDebounce()
     if (!this.gameState || !this.saveId || this.supersededByResumedRoom) return
     const activeOwner = MonopolyRoom.activeRoomsBySaveId.get(this.saveId)
     if (activeOwner && activeOwner !== this) return
@@ -1794,6 +1827,7 @@ export class MonopolyRoom extends Room {
   }
 
   onDispose() {
+    this.flushPendingPersist()
     this.stopAllTimers()
     this.handoffTokens.clear()
     this.seatAuthorizedKeys.clear()
@@ -1820,7 +1854,7 @@ export class MonopolyRoom extends Room {
       this.afkTurnPlayerId = null
       this.afkTurnNumber = -1
     }
-    this.persistSession('autosave')
+    this.schedulePersistSession('autosave')
 
     if (wasComposing) {
       this.broadcast('trade_composing', { playerId: null })
