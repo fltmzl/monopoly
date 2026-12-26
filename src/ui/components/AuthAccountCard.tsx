@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  AlertTriangle,
   Check,
   Eye,
   EyeOff,
@@ -12,10 +10,8 @@ import {
   LogOut,
   ShieldAlert,
   Sparkles,
-  Trash2,
   Trophy,
   UserPlus,
-  X,
 } from 'lucide-react'
 import { DICE_SKINS, getPlayerTitleMeta, getTitleRecapSummary } from '../../engine'
 import { useGameStore } from '../../store/gameStore'
@@ -30,7 +26,6 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
   const loginAccountByUsername = useGameStore((s) => s.loginAccountByUsername)
   const updateAccountPassword = useGameStore((s) => s.updateAccountPassword)
   const logoutAccountSession = useGameStore((s) => s.logoutAccountSession)
-  const deleteAccountSession = useGameStore((s) => s.deleteAccountSession)
   const clearAccountError = useGameStore((s) => s.clearAccountError)
   const setDiceCollectionOpen = useGameStore((s) => s.setDiceCollectionOpen)
 
@@ -41,14 +36,9 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
   const [showPassword, setShowPassword] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
-  const [passwordFormOpen, setPasswordFormOpen] = useState(false)
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('')
   const [newPasswordInput, setNewPasswordInput] = useState('')
   const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('')
   const [passwordSuccessMsg, setPasswordSuccessMsg] = useState<string | null>(null)
-
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
-  const [deleteConfirmInput, setDeleteConfirmInput] = useState('')
 
   if (accountProfile) {
     const dominantTitleMeta = getPlayerTitleMeta(accountProfile.dominantTitle)
@@ -63,12 +53,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             .filter(Boolean)
             .join(' • ')}`
         : undefined
-    const deleteUsernameMatches =
-      deleteConfirmInput.trim().toLowerCase() === accountProfile.username.toLowerCase()
     const needsPasswordAction = !accountProfile.hasPassword || accountProfile.mustChangePassword
-    const showPasswordPanel = needsPasswordAction || passwordFormOpen
-    const requiresCurrentPassword =
-      accountProfile.hasPassword && !accountProfile.mustChangePassword
 
     return (
       <div className="space-y-2.5 rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
@@ -122,57 +107,19 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!needsPasswordAction && (
-              <button
-                type="button"
-                title="Ganti password akun"
-                onClick={() => {
-                  clearAccountError()
-                  setLocalError(null)
-                  setPasswordSuccessMsg(null)
-                  setDeleteConfirmOpen(false)
-                  setPasswordFormOpen((prev) => !prev)
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:border-sky-400/70 hover:bg-sky-900/80"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                Password
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteConfirmOpen(false)
-                setDeleteConfirmInput('')
-                setPasswordFormOpen(false)
-                setPasswordSuccessMsg(null)
-                setLocalError(null)
-                clearAccountError()
-                void logoutAccountSession()
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
-            <button
-              type="button"
-              title="Hapus akun ini secara permanen"
-              onClick={() => {
-                clearAccountError()
-                setLocalError(null)
-                setPasswordSuccessMsg(null)
-                setPasswordFormOpen(false)
-                setDeleteConfirmInput('')
-                setDeleteConfirmOpen(true)
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/70 hover:bg-rose-900/80"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Hapus
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPasswordSuccessMsg(null)
+              setLocalError(null)
+              clearAccountError()
+              void logoutAccountSession()
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Logout
+          </button>
         </div>
 
         {passwordSuccessMsg && (
@@ -182,7 +129,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
           </div>
         )}
 
-        {showPasswordPanel && (
+        {needsPasswordAction && (
           <form
             onSubmit={async (e) => {
               e.preventDefault()
@@ -198,14 +145,11 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
                 return
               }
               const ok = await updateAccountPassword({
-                currentPassword: requiresCurrentPassword ? currentPasswordInput : undefined,
                 newPassword: newPasswordInput,
               })
               if (ok) {
-                setCurrentPasswordInput('')
                 setNewPasswordInput('')
                 setConfirmNewPasswordInput('')
-                setPasswordFormOpen(false)
                 setPasswordSuccessMsg('Password berhasil disimpan! Akunmu sekarang aman.')
               }
             }}
@@ -216,9 +160,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
               <span>
                 {!accountProfile.hasPassword
                   ? 'Akun lamamu belum punya password. Pasang password sekarang supaya tidak bisa dipakai orang lain!'
-                  : accountProfile.mustChangePassword
-                    ? 'Kamu masuk pakai password sementara dari admin. Wajib buat password barumu sendiri sekarang!'
-                    : 'Ganti password akun kamu (minimal 6 karakter).'}
+                  : 'Kamu masuk pakai password sementara dari admin. Wajib buat password barumu sendiri sekarang!'}
               </span>
             </div>
 
@@ -229,20 +171,6 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             )}
 
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {requiresCurrentPassword && (
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={currentPasswordInput}
-                  onChange={(e) => {
-                    setLocalError(null)
-                    if (accountError) clearAccountError()
-                    setCurrentPasswordInput(e.target.value)
-                  }}
-                  placeholder="Password saat ini..."
-                  required
-                  className="rounded-xl border border-white/20 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-amber-300 sm:col-span-2"
-                />
-              )}
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={newPasswordInput}
@@ -280,153 +208,21 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
                 {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 {showPassword ? 'Sembunyikan' : 'Lihat password'}
               </button>
-              <div className="flex items-center gap-1.5">
-                {!needsPasswordAction && (
-                  <button
-                    type="button"
-                    disabled={accountLoading}
-                    onClick={() => {
-                      setPasswordFormOpen(false)
-                      setLocalError(null)
-                      clearAccountError()
-                    }}
-                    className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-800"
-                  >
-                    Batal
-                  </button>
+              <button
+                type="submit"
+                disabled={accountLoading || !newPasswordInput || !confirmNewPasswordInput}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-300/60 bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {accountLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <KeyRound className="h-3.5 w-3.5" />
                 )}
-                <button
-                  type="submit"
-                  disabled={accountLoading || !newPasswordInput || !confirmNewPasswordInput}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-300/60 bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  {accountLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <KeyRound className="h-3.5 w-3.5" />
-                  )}
-                  Simpan Password
-                </button>
-              </div>
+                Simpan Password
+              </button>
             </div>
           </form>
         )}
-
-        {deleteConfirmOpen &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-              onClick={() => {
-                if (accountLoading) return
-                setDeleteConfirmOpen(false)
-                setDeleteConfirmInput('')
-                clearAccountError()
-              }}
-            >
-              <form
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={async (e) => {
-                  e.preventDefault()
-                  if (!deleteUsernameMatches || accountLoading) return
-                  const ok = await deleteAccountSession(deleteConfirmInput)
-                  if (ok) {
-                    setDeleteConfirmOpen(false)
-                    setDeleteConfirmInput('')
-                  }
-                }}
-                className="w-full max-w-md space-y-3.5 rounded-3xl border-2 border-rose-400/60 bg-slate-900 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/20 text-rose-300">
-                      <AlertTriangle className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="font-display text-base font-extrabold text-rose-200">
-                        Konfirmasi Hapus Akun
-                      </h3>
-                      <p className="text-[11px] font-bold text-slate-400">
-                        Tindakan ini permanen &amp; tidak bisa dibatalkan
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={accountLoading}
-                    onClick={() => {
-                      setDeleteConfirmOpen(false)
-                      setDeleteConfirmInput('')
-                      clearAccountError()
-                    }}
-                    className="cursor-pointer rounded-full bg-white/10 p-1.5 text-slate-300 hover:bg-white/20 hover:text-white disabled:opacity-50"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="rounded-2xl border border-rose-400/30 bg-rose-950/45 px-3.5 py-2.5 text-xs leading-relaxed font-semibold text-rose-100">
-                  Kamu yakin ingin menghapus akun{' '}
-                  <span className="font-black text-white">@{accountProfile.username}</span>?
-                  Semua statistik menang, gelar, dan koleksi dadu akan dihapus permanen dari
-                  server.
-                </div>
-
-                {accountError && (
-                  <div className="rounded-xl border border-rose-300/45 bg-rose-950/80 px-3 py-2 text-xs font-bold text-rose-200">
-                    {accountError}
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-extrabold text-slate-300">
-                    Ketik <span className="font-mono text-amber-300">{accountProfile.username}</span>{' '}
-                    untuk konfirmasi:
-                  </label>
-                  <input
-                    type="text"
-                    autoFocus
-                    maxLength={20}
-                    value={deleteConfirmInput}
-                    onChange={(e) => {
-                      if (accountError) clearAccountError()
-                      setDeleteConfirmInput(e.target.value)
-                    }}
-                    placeholder={`Ketik "${accountProfile.username}"...`}
-                    className="w-full rounded-xl border border-rose-300/40 bg-slate-950/90 px-3 py-2 text-sm font-bold text-white outline-none focus:border-rose-400"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={accountLoading}
-                    onClick={() => {
-                      setDeleteConfirmOpen(false)
-                      setDeleteConfirmInput('')
-                      clearAccountError()
-                    }}
-                    className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-3.5 py-2 text-xs font-extrabold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!deleteUsernameMatches || accountLoading}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-300/60 bg-rose-600 px-4 py-2 text-xs font-black text-white shadow-lg transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {accountLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                    Hapus Permanen
-                  </button>
-                </div>
-              </form>
-            </div>,
-            document.body,
-          )}
       </div>
     )
   }
