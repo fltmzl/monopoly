@@ -118,6 +118,24 @@ const PORT = parsePort(
 const SUPERADMIN_USERNAME = (process.env.SUPERADMIN_USERNAME ?? '').trim()
 const SUPERADMIN_INITIAL_PASSWORD = (process.env.SUPERADMIN_INITIAL_PASSWORD ?? '').trim()
 const ADMIN_PORTAL_PATH = normalizeAdminPortalPath(process.env.ADMIN_PORTAL_PATH)
+const IS_PRODUCTION = process.env.NODE_ENV === 'production'
+const CORS_ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+)
+
+function resolveAllowedCorsOrigin(req: IncomingMessage): string | null {
+  const rawOrigin = req.headers?.origin
+  if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return null
+  const normalized = rawOrigin.trim().replace(/\/+$/, '')
+  if (CORS_ALLOWED_ORIGINS.has(normalized)) return normalized
+  if (!IS_PRODUCTION && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) {
+    return normalized
+  }
+  return null
+}
 
 if (SUPERADMIN_USERNAME && SUPERADMIN_INITIAL_PASSWORD) {
   try {
@@ -146,11 +164,15 @@ const gameServer = new Server({
   express: (app) => {
     app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
       applyAntiCrawlHeaders(res, false)
-      res.setHeader('Access-Control-Allow-Origin', '*')
+      const allowedOrigin = resolveAllowedCorsOrigin(req)
+      if (allowedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', allowedOrigin)
+        res.setHeader('Vary', 'Origin')
+      }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Auth-Token')
       if (req.method === 'OPTIONS') {
-        res.statusCode = 204
+        res.statusCode = allowedOrigin || !req.headers?.origin ? 204 : 403
         res.end()
         return
       }
