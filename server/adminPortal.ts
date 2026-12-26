@@ -201,15 +201,17 @@ export function renderAdminPortalHtml(): string {
       --blue: #3b82f6;
     }
     * { box-sizing: border-box; }
-    html, body { height: 100%; }
+    html { background-color: var(--bg); }
     body {
       margin: 0;
       min-height: 100dvh;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background:
+      background-color: var(--bg);
+      background-image:
         radial-gradient(900px 500px at 15% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
-        radial-gradient(700px 420px at 90% 0%, rgba(251, 191, 36, 0.10), transparent 55%),
-        var(--bg);
+        radial-gradient(700px 420px at 90% 0%, rgba(251, 191, 36, 0.10), transparent 55%);
+      background-repeat: no-repeat;
+      background-attachment: fixed;
       color: var(--text);
       -webkit-font-smoothing: antialiased;
     }
@@ -643,6 +645,30 @@ export function renderAdminPortalHtml(): string {
     .rank-pos.r2 { background: rgba(148,163,184,0.22); color: #e2e8f0; border: 1px solid rgba(148,163,184,0.45); }
     .rank-pos.r3 { background: rgba(251,146,60,0.22); color: #fed7aa; border: 1px solid rgba(251,146,60,0.45); }
     .empty-mini { color: var(--muted); font-size: 12.5px; text-align: center; padding: 18px 8px; }
+    .dash-card-full { grid-column: 1 / -1; }
+    .seg-pills {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: #081222;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+    }
+    .seg-pill {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .seg-pill.active {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-color: rgba(96, 165, 250, 0.55);
+      color: #fff;
+    }
 
     /* Modal (Ganti Password Admin) */
     .modal-backdrop {
@@ -937,6 +963,22 @@ export function renderAdminPortalHtml(): string {
               <div id="dTopDice" class="bar-list"></div>
             </div>
 
+            <div class="dash-card dash-card-full">
+              <div class="dash-card-hdr" style="flex-wrap:wrap;">
+                <div>
+                  <span class="dash-card-title">&#128293; Pemain Paling Sering Main</span>
+                  <div class="dash-card-sub" style="margin-top:2px;">Jumlah match yang dimainkan per periode</div>
+                </div>
+                <div id="activePeriodPills" class="seg-pills">
+                  <button type="button" class="seg-pill active" data-period="day">Hari Ini</button>
+                  <button type="button" class="seg-pill" data-period="week">Minggu</button>
+                  <button type="button" class="seg-pill" data-period="month">Bulan</button>
+                  <button type="button" class="seg-pill" data-period="all">Semua</button>
+                </div>
+              </div>
+              <div id="dMostActivePlayers" class="rank-list"></div>
+            </div>
+
             <div class="dash-card">
               <div class="dash-card-hdr">
                 <span class="dash-card-title">&#127942; Top 5 Juara</span>
@@ -1094,6 +1136,8 @@ export function renderAdminPortalHtml(): string {
       let saveTotalPages = 1;
       let savePausedTotal = 0;
       let activeTab = 'dashboard';
+      let activePeriod = 'day';
+      let mostActiveCache = { day: [], week: [], month: [], all: [] };
       let accountsLoaded = false;
       let savesLoaded = false;
       let accPage = 1;
@@ -1362,6 +1406,9 @@ export function renderAdminPortalHtml(): string {
             .join('');
         }
 
+        mostActiveCache = data.mostActivePlayers || { day: [], week: [], month: [], all: [] };
+        renderMostActivePlayers();
+
         const recent = Array.isArray(data.recentMatches) ? data.recentMatches : [];
         if (recent.length === 0) {
           $('dRecentMatches').innerHTML = '<div class="empty-mini">Belum ada riwayat match selesai.</div>';
@@ -1380,6 +1427,54 @@ export function renderAdminPortalHtml(): string {
             .join('');
         }
       }
+
+      function renderMostActivePlayers() {
+        const list = Array.isArray(mostActiveCache[activePeriod]) ? mostActiveCache[activePeriod] : [];
+        const periodLabel =
+          activePeriod === 'day'
+            ? '24 jam terakhir'
+            : activePeriod === 'week'
+              ? '7 hari terakhir'
+              : activePeriod === 'month'
+                ? '30 hari terakhir'
+                : 'semua waktu';
+        const pills = $('activePeriodPills').querySelectorAll('.seg-pill');
+        pills.forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-period') === activePeriod);
+        });
+        if (list.length === 0) {
+          $('dMostActivePlayers').innerHTML =
+            '<div class="empty-mini">Belum ada aktivitas match pada periode ' + periodLabel + '.</div>';
+          return;
+        }
+        $('dMostActivePlayers').innerHTML = list
+          .map(
+            (p, i) =>
+              '<div class="rank-item">' +
+              '<div class="row" style="gap:9px;min-width:0;">' +
+              '<span class="rank-pos ' + (i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : '') + '">#' + (i + 1) + '</span>' +
+              '<div><strong class="mono">@' + esc(p.username) + '</strong>' +
+              (p.lastPlayedAt
+                ? '<div style="font-size:11px;color:var(--muted);">Terakhir main: ' + esc(formatTime(p.lastPlayedAt)) + '</div>'
+                : '') +
+              '</div></div>' +
+              '<div style="text-align:right;font-size:12px;">' +
+              '<strong style="color:var(--sky);">' + p.matches + ' match</strong>' +
+              '<span style="color:var(--muted);"> &bull; ' + p.wins + ' menang</span>' +
+              '</div>' +
+              '</div>',
+          )
+          .join('');
+      }
+
+      $('activePeriodPills').addEventListener('click', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        const p = target.getAttribute('data-period');
+        if (!p) return;
+        activePeriod = p;
+        renderMostActivePlayers();
+      });
 
       async function fetchDashboard(forceRefresh = false) {
         const data = await api('/dashboard' + (forceRefresh ? '?refresh=1' : ''));

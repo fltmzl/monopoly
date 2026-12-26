@@ -251,6 +251,23 @@ export function createLeaderboardStore(customDbPath?: string) {
 
     CREATE INDEX IF NOT EXISTS idx_profiles_created
       ON player_profiles(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS match_participants (
+      match_id TEXT NOT NULL,
+      username_lower TEXT NOT NULL,
+      username TEXT NOT NULL,
+      won INTEGER NOT NULL DEFAULT 0,
+      finished_at INTEGER NOT NULL,
+      PRIMARY KEY (match_id, username_lower)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_match_participants_time
+      ON match_participants(finished_at DESC, username_lower);
+
+    INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
+      SELECT match_id, winner_username_lower, COALESCE(winner_username, winner_username_lower), 1, finished_at
+      FROM match_history
+      WHERE winner_username_lower IS NOT NULL AND winner_username_lower != '';
   `)
 
   // Safe schema migration for existing SQLite databases (preserves all legacy accounts & stats)
@@ -900,6 +917,10 @@ export function createLeaderboardStore(customDbPath?: string) {
       const updateParticipant = db.prepare(
         'UPDATE player_profiles SET total_matches = total_matches + 1, updated_at = ? WHERE username_lower = ?',
       )
+      const insertParticipantLog = db.prepare(
+        `INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
       const upsertTitle = db.prepare(
         `INSERT INTO player_title_counts (username_lower, title_id, count, last_earned_at)
          VALUES (?, ?, 1, ?)
@@ -918,6 +939,14 @@ export function createLeaderboardStore(customDbPath?: string) {
       }
       for (const lower of uniqueHumanLowers) {
         updateParticipant.run(now, lower)
+        const pRow = findRowByLower(lower)
+        insertParticipantLog.run(
+          input.matchId,
+          lower,
+          pRow?.username ?? lower,
+          seenWinnerLowers.has(lower) ? 1 : 0,
+          now,
+        )
         const earnedTitle = normalizedTitles.get(lower)
         if (earnedTitle) {
           upsertTitle.run(lower, earnedTitle, now)
@@ -1009,6 +1038,7 @@ export function createLeaderboardStore(customDbPath?: string) {
     const now = Date.now()
     const dayAgo = now - 24 * 60 * 60 * 1000
     const weekAgo = now - 7 * 24 * 60 * 60 * 1000
+    const monthAgo = now - 30 * 24 * 60 * 60 * 1000
     const excluded = (excludeSuperAdminLower ?? '').trim().toLowerCase()
     const userFilterSql = excluded ? 'WHERE username_lower != ?' : ''
     const userFilterArgs = excluded ? [excluded] : []
@@ -1102,6 +1132,60 @@ export function createLeaderboardStore(customDbPath?: string) {
       .prepare('SELECT COUNT(*) AS active_tokens FROM auth_tokens WHERE last_used_at >= ?')
       .get(dayAgo) as { active_tokens: number }
 
+    const queryActiveWindow = (sinceMs: number) => {
+      const exclSql = excluded ? 'AND username_lower != ?' : ''
+      const args = excluded ? [sinceMs, excluded] : [sinceMs]
+      const rows = db
+        .prepare(
+          `SELECT username, COUNT(*) AS matches, SUM(won) AS wins, MAX(finished_at) AS last_played_at
+           FROM match_participants
+           WHERE finished_at >= ? ${exclSql}
+           GROUP BY username_lower
+           ORDER BY matches DESC, wins DESC, last_played_at DESC
+           LIMIT 5`,
+        )
+        .all(...args) as {
+        username: string
+        matches: number
+        wins: number | null
+        last_played_at: number | null
+      }[]
+      return rows.map((r) => ({
+        username: r.username,
+        matches: Number(r.matches) || 0,
+        wins: Number(r.wins) || 0,
+        lastPlayedAt: Number(r.last_played_at) || 0,
+      }))
+    }
+
+    const mostActiveAllRows = db
+      .prepare(
+        `SELECT username, total_matches AS matches, total_wins AS wins, updated_at AS last_played_at
+         FROM player_profiles ${userFilterSql}
+         ORDER BY total_matches DESC, total_wins DESC, created_at ASC
+         LIMIT 5`,
+      )
+      .all(...userFilterArgs) as {
+      username: string
+      matches: number
+      wins: number
+      last_played_at: number
+    }[]
+
+    const mostActivePlayers = {
+      day: queryActiveWindow(dayAgo),
+      week: queryActiveWindow(weekAgo),
+      month: queryActiveWindow(monthAgo),
+      all: mostActiveAllRows
+        .filter((r) => Number(r.matches) > 0)
+        .map((r) => ({
+          username: r.username,
+          matches: Number(r.matches) || 0,
+          wins: Number(r.wins) || 0,
+          lastPlayedAt: Number(r.last_played_at) || 0,
+        })),
+    }
+
     const diceNameMap = new Map(DICE_SKINS.map((s) => [s.id, { name: s.name, rarity: s.rarity }]))
 
     return {
@@ -1134,6 +1218,7 @@ export function createLeaderboardStore(customDbPath?: string) {
           p.total_matches > 0 ? Math.round(((Number(p.total_wins) || 0) / p.total_matches) * 100) : 0,
         equippedDice: normalizeDiceSkinId(p.equipped_dice),
       })),
+      mostActivePlayers,
       topDice: topDice.map((d) => {
         const id = normalizeDiceSkinId(d.dice_id)
         const meta = diceNameMap.get(id)
