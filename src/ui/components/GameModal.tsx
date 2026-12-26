@@ -31,9 +31,9 @@ export function GameModal({
               onBackdropClick()
             }
           }}
-          className={`fixed inset-0 ${zIndexClass} flex justify-center overflow-x-hidden overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-xs short:p-2 sm:p-5 ${
+          className={`fixed inset-0 ${zIndexClass} flex justify-center overflow-x-hidden overflow-y-auto bg-slate-950/72 p-3 short:p-2 sm:p-5 ${
             isLeftThird
-              ? 'desk:lg:pointer-events-none desk:lg:justify-start desk:lg:bg-transparent desk:lg:backdrop-blur-none'
+              ? 'desk:lg:pointer-events-none desk:lg:justify-start desk:lg:bg-transparent'
               : ''
           }`}
         >
@@ -49,7 +49,7 @@ export function GameModal({
               transition={{ type: 'spring', stiffness: 360, damping: 24 }}
               className={`pointer-events-auto min-w-0 w-full ${maxWidthClass} ${
                 isLeftThird
-                  ? 'desk:lg:rounded-[30px] desk:lg:border desk:lg:border-slate-700/75 desk:lg:bg-slate-950/80 desk:lg:p-3.5 desk:lg:shadow-[0_24px_60px_rgba(2,6,23,0.85)] desk:lg:backdrop-blur-md'
+                  ? 'desk:lg:rounded-[30px] desk:lg:border desk:lg:border-slate-700/75 desk:lg:bg-slate-950/92 desk:lg:p-3.5 desk:lg:shadow-[0_24px_60px_rgba(2,6,23,0.85)]'
                   : ''
               }`}
             >

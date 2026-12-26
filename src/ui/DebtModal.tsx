@@ -150,7 +150,7 @@ export function DebtModal() {
 
   return (
     <GameModal open maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel className="border-2 border-rose-400/75 p-5 text-white">
+      <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-rose-400/75 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
         <div className="mb-3 flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-300/60 bg-gradient-to-b from-rose-500 to-rose-700 text-white shadow">

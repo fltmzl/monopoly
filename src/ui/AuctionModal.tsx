@@ -120,7 +120,7 @@ export function AuctionModal() {
   return (
     <GameModal open={open && tile !== null} maxWidthClass="max-w-md" zIndexClass="z-40">
       {auction && tile && currentBidder && (
-        <GamePanel className="overflow-hidden border-2 border-amber-300/60 p-5 text-white">
+        <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/60 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">

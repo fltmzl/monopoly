@@ -73,7 +73,7 @@ export function SkillDraftModal() {
     <GameModal open maxWidthClass="max-w-4xl" zIndexClass="z-40">
       <GamePanel
         glow="gold"
-        className="max-h-[90vh] overflow-y-auto border-2 border-amber-300/75 p-4 text-white shadow-2xl sm:p-5"
+        className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/75 p-4 text-white shadow-2xl short:max-h-[90dvh] short:p-3.5 sm:p-5"
       >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5">

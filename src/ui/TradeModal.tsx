@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, Briefcase, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
@@ -221,8 +221,12 @@ function TradeAssetColumn({
 }) {
   const boardConfig = useGameStore((s) => s.game.config)
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
   const isOffer = variant === 'offer'
-  const filteredTiles = tiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery))
+  const filteredTiles = useMemo(
+    () => tiles.filter((tile) => matchesTileSearchQuery(tile, deferredSearchQuery)),
+    [tiles, deferredSearchQuery],
+  )
   return (
     <div
       className={`space-y-2 rounded-2xl border bg-slate-950/60 p-2.5 sm:p-3 ${
@@ -271,7 +275,7 @@ function TradeAssetColumn({
         />
       )}
 
-      <div className="max-h-32 space-y-1 overflow-y-auto pr-1 sm:max-h-36">
+      <div className="max-h-32 space-y-1 overflow-y-auto pr-1 [contain:layout_paint] sm:max-h-36">
         {tiles.length === 0 ? (
           <div className="py-3 text-center text-xs text-slate-500">Tidak punya properti</div>
         ) : filteredTiles.length === 0 ? (
@@ -736,7 +740,7 @@ export function TradeModal() {
     return (
       <GameModal open maxWidthClass="max-w-md" zIndexClass="z-50">
         {fromPlayer && toPlayer && (
-          <GamePanel className="border-2 border-amber-300/70 p-5 text-white">
+          <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ArrowLeftRight className="h-5 w-5 text-amber-300" />

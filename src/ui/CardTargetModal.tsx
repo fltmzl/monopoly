@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
   Ban,
@@ -69,6 +69,7 @@ export function CardTargetModal() {
   const [selectedSplitSteps, setSelectedSplitSteps] = useState<number | null>(null)
   const [minimized, setMinimized] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
 
   const pendingRent = game.pendingRent
   const rentPlayer = pendingRent
@@ -454,7 +455,7 @@ export function CardTargetModal() {
       <GameModal open maxWidthClass="max-w-md" zIndexClass="z-40">
         <GamePanel
           glow="gold"
-          className="border-2 border-amber-300/80 p-5 text-white shadow-2xl"
+          className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/80 p-4 text-white shadow-2xl short:max-h-[90dvh] short:p-3.5 sm:p-5"
         >
           <div className="mb-3 flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -776,11 +777,11 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'forced_takeover' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {(() => {
               const filtered = oppNonHotelTiles.filter((tile) => {
                 const owner = game.players.find((p) => p.id === game.owners[tile.id])
-                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
               })
               if (filtered.length === 0) {
                 return (
@@ -844,7 +845,7 @@ export function CardTargetModal() {
               </div>
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                 {myNonHotelTiles
-                  .filter((tile) => matchesTileSearchQuery(tile, searchQuery))
+                  .filter((tile) => matchesTileSearchQuery(tile, deferredSearchQuery))
                   .map((tile) => {
                   const selected = selectedSourceTileId === tile.id
                   return (
@@ -877,7 +878,7 @@ export function CardTargetModal() {
                 {oppNonHotelTiles
                   .filter((tile) => {
                     const owner = game.players.find((p) => p.id === game.owners[tile.id])
-                    return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                    return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
                   })
                   .map((tile) => {
                   const owner = game.players.find((p) => p.id === game.owners[tile.id])
@@ -912,10 +913,10 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'free_upgrade' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {(() => {
               const filtered = myUpgradeableTiles.filter((tile) =>
-                matchesTileSearchQuery(tile, searchQuery),
+                matchesTileSearchQuery(tile, deferredSearchQuery),
               )
               if (filtered.length === 0) {
                 return (
@@ -957,7 +958,7 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'swap_position' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {swappableOpponents.map((opp) => {
               const oppTile = getTileById(opp.position, game.config)
               const selected = selectedTargetPlayerId === opp.id
@@ -989,11 +990,11 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'force_mortgage' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {oppMortgageableTiles
               .filter((tile) => {
                 const owner = game.players.find((p) => p.id === game.owners[tile.id])
-                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
               })
               .map((tile) => {
               const owner = game.players.find((p) => p.id === game.owners[tile.id])
@@ -1031,11 +1032,11 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'demolish_house' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {oppDemolishableTiles
               .filter((tile) => {
                 const owner = game.players.find((p) => p.id === game.owners[tile.id])
-                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
               })
               .map((tile) => {
               const owner = game.players.find((p) => p.id === game.owners[tile.id])
@@ -1077,9 +1078,9 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'embargo_group' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {(() => {
-              const q = searchQuery.trim().toLowerCase()
+              const q = deferredSearchQuery.trim().toLowerCase()
               const filtered = oppEmbargoGroups.filter((item) => {
                 if (!q) return true
                 const groupTilesText = boardTiles.filter((t) => t.group === item.group)
@@ -1130,9 +1131,9 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'seize_investor' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {(() => {
-              const q = searchQuery.trim().toLowerCase()
+              const q = deferredSearchQuery.trim().toLowerCase()
               const filtered = seizableInvestorGroups.filter((item) => {
                 if (!q) return true
                 const haystack =
@@ -1230,7 +1231,7 @@ export function CardTargetModal() {
           )}
 
         {pendingCard.kind === 'skill_spoof' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {game.players
               .filter(
                 (p) =>
@@ -1326,7 +1327,7 @@ export function CardTargetModal() {
         )}
 
         {(pendingCard.kind === 'deport_opponent' || pendingCard.kind === 'yeet_opponent') && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {swappableOpponents.map((opp) => {
               const oppTile = getTileById(opp.position, game.config)
               const selected = selectedTargetPlayerId === opp.id
@@ -1358,12 +1359,12 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'charter_flight' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {charterFlightTiles
               .filter((tile) => {
                 const ownerId = game.owners[tile.id]
                 const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
-                return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
               })
               .map((tile) => {
               const ownerId = game.owners[tile.id]
@@ -1514,7 +1515,7 @@ export function CardTargetModal() {
                 .filter((tile) => {
                   const ownerId = game.owners[tile.id]
                   const owner = ownerId ? game.players.find((p) => p.id === ownerId) : null
-                  return matchesTileSearchQuery(tile, searchQuery, owner?.name)
+                  return matchesTileSearchQuery(tile, deferredSearchQuery, owner?.name)
                 })
                 .map((tile) => {
                 const ownerId = game.owners[tile.id]
@@ -1658,7 +1659,7 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'hijack_property' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {oppHijackableTiles.map((tile) => {
               const ownerId = game.owners[tile.id]
               const owner = game.players.find((p) => p.id === ownerId)
@@ -1699,7 +1700,7 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'curse_roll' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {curseableOpponents.map((opp) => {
               const selected = selectedTargetPlayerId === opp.id
               return (
@@ -1730,7 +1731,7 @@ export function CardTargetModal() {
         )}
 
         {pendingCard.kind === 'pickpocket' && (
-          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {pickpocketOpponents.map(({ player: opp, distance, direction, inRange }) => {
               const estLoot = getPickpocketAmount(opp.cash)
               const selected = inRange && selectedTargetPlayerId === opp.id

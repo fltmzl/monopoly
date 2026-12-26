@@ -11,7 +11,7 @@ export function GamePanel({
   children,
   className = '',
   glow = 'none',
-  blur = true,
+  blur = false,
 }: GamePanelProps) {
   const glowClass =
     glow === 'gold'

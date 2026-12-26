@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Coins, Compass, Maximize2, Minimize2, PlaneTakeoff, Sparkles } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
@@ -31,6 +31,7 @@ export function FreeParkingModal() {
   const [mode, setMode] = useState<'choice' | 'teleport'>('choice')
   const [filter, setFilter] = useState<TileFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
   const [selectedTileId, setSelectedTileId] = useState<number>(0)
   const [minimized, setMinimized] = useState(false)
 
@@ -60,9 +61,9 @@ export function FreeParkingModal() {
       const ownerName = game.owners[t.id]
         ? game.players.find((p) => p.id === game.owners[t.id])?.name
         : undefined
-      return matchesTileSearchQuery(t, searchQuery, ownerName)
+      return matchesTileSearchQuery(t, deferredSearchQuery, ownerName)
     })
-  }, [boardTiles, filter, freeParkingTileId, game.owners, game.players, searchQuery])
+  }, [boardTiles, filter, freeParkingTileId, game.owners, game.players, deferredSearchQuery])
 
   const effectiveTargetId = candidates.some((t) => t.id === selectedTileId)
     ? selectedTileId
@@ -138,7 +139,7 @@ export function FreeParkingModal() {
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
       {currentPlayer && (
-        <GamePanel glow="gold" className="max-h-[88vh] overflow-y-auto p-5 text-white">
+        <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
