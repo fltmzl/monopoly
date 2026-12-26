@@ -791,6 +791,17 @@ export class MonopolyRoom extends Room {
       this.matchRecorded = false
       this.victoryGacha = null
       this.matchId = `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+      const startedHumanUsernames = this.seats
+        .filter((s) => s.seatIndex < this.maxSeats && s.filled && !s.isBot)
+        .map((s) => (s.accountUsername || s.name || '').trim())
+        .filter(Boolean)
+      if (startedHumanUsernames.length > 0) {
+        try {
+          defaultLeaderboardStore.recordMatchStartParticipants(this.matchId, startedHumanUsernames)
+        } catch (err) {
+          console.warn('[MonopolyRoom] Failed to record match start participants:', err)
+        }
+      }
       this.saveId = generateSaveId(this.roomId)
       this.saveCreatedAt = Date.now()
       this.registerSaveOwnership(this.saveId)

@@ -918,8 +918,11 @@ export function createLeaderboardStore(customDbPath?: string) {
         'UPDATE player_profiles SET total_matches = total_matches + 1, updated_at = ? WHERE username_lower = ?',
       )
       const insertParticipantLog = db.prepare(
-        `INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO match_participants (match_id, username_lower, username, won, finished_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(match_id, username_lower) DO UPDATE SET
+           won = CASE WHEN excluded.won = 1 THEN 1 ELSE match_participants.won END,
+           finished_at = excluded.finished_at`,
       )
       const upsertTitle = db.prepare(
         `INSERT INTO player_title_counts (username_lower, title_id, count, last_earned_at)
@@ -1241,6 +1244,31 @@ export function createLeaderboardStore(customDbPath?: string) {
     }
   }
 
+  function recordMatchStartParticipants(matchId: string, humanUsernames: string[]): number {
+    const cleanMatchId = (matchId ?? '').trim()
+    if (!cleanMatchId || !Array.isArray(humanUsernames) || humanUsernames.length === 0) {
+      return 0
+    }
+    const now = Date.now()
+    const stmt = db.prepare(
+      `INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
+       VALUES (?, ?, ?, 0, ?)`,
+    )
+    const seen = new Set<string>()
+    let inserted = 0
+    for (const rawName of humanUsernames) {
+      if (typeof rawName !== 'string') continue
+      const lower = rawName.trim().toLowerCase()
+      if (!lower || seen.has(lower)) continue
+      seen.add(lower)
+      const row = findRowByLower(lower)
+      if (!row) continue
+      const res = stmt.run(cleanMatchId, row.username_lower, row.username, now)
+      if (Number(res.changes) > 0) inserted += 1
+    }
+    return inserted
+  }
+
   function close() {
     db.close()
   }
@@ -1262,6 +1290,7 @@ export function createLeaderboardStore(customDbPath?: string) {
     equipDiceSkin,
     rollDiceGacha,
     rollVictoryGachaByRoom,
+    recordMatchStartParticipants,
     recordMultiplayerMatchResult,
     getLeaderboard,
     getDashboardStats,
