@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
+import { AirportFlight3DFX } from './AirportFlight3DFX'
 import { Board3D } from './Board3D'
 import { CameraRig } from './CameraRig'
 import { Dice3D } from './Dice3D'
@@ -161,6 +162,7 @@ export function MonopolyScene() {
         <Board3D />
         <Dice3D />
         <MoneyTransfer3DFX />
+        <AirportFlight3DFX />
 
         {isMegaTropical && graphicsQuality !== 'low' && <SunsetBreezeParticles3D />}
 

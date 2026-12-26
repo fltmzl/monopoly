@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { getBoardSize, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
+import { sampleAirportFlightFrame } from './AirportFlight3DFX'
 import { getTokenWorldTarget } from './boardLayout'
 
 export interface TokenMotionState {
@@ -7271,7 +7272,43 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
     if (!group) return
 
     const dt = Math.min(delta, 0.1)
-    const activeMove = useGameStore.getState().activeTokenMove
+    const { activeTokenMove: activeMove, activeAirportFlight: activeFlight } =
+      useGameStore.getState()
+
+    if (activeFlight && activeFlight.playerId === player.id) {
+      const f = sampleAirportFlightFrame(activeFlight, performance.now(), boardSize)
+      group.visible = f.tokenVisible
+      currentPosRef.current.set(f.tokenX, 0.25, f.tokenZ)
+      const isMovingInFlight = f.stage === 'boarding' || f.stage === 'disembark'
+      const m = motionRef.current
+      m.dx = isMovingInFlight ? f.tokenX - group.position.x : 0
+      m.dz = isMovingInFlight ? f.tokenZ - group.position.z : 0
+      m.dist = Math.hypot(m.dx, m.dz)
+      m.isMoving = isMovingInFlight
+      m.moveBlend = isMovingInFlight ? 1 : 0
+      m.hopProgress = f.progress
+      m.isCurrentTurn = isCurrentTurn
+      m.inJail = player.inJail
+      m.bankrupt = player.bankrupt
+      m.slotSeed = slotIndex * 1.37
+
+      group.position.set(f.tokenX, f.tokenY, f.tokenZ)
+      group.scale.setScalar(Math.max(0.001, f.tokenScale))
+      group.rotation.z = 0
+      if (f.progress >= 0.77) {
+        const [tx1, tz1] = getTokenWorldTarget(activeFlight.toTileId, slotIndex, boardSize)
+        lastTargetRef.current = `${tx1.toFixed(2)},${tz1.toFixed(2)}`
+        hopProgressRef.current = 1
+      }
+      if (haloRef.current) {
+        haloRef.current.visible = f.tokenVisible && f.stage === 'approach'
+      }
+      return
+    }
+
+    group.visible = true
+    if (haloRef.current) haloRef.current.visible = true
+
     let dx = 0
     let dz = 0
     let dist = 0

@@ -107,6 +107,8 @@ type SfxKey =
   | 'taunt'
   | 'turnAlert'
   | 'diceMorph'
+  | 'planeFlight'
+  | 'planeTouchdown'
 
 export type SoundTheme = 'default' | 'keraton'
 
@@ -244,6 +246,24 @@ class SoundManager {
         ],
         0.65,
       ),
+      planeFlight: makeHowl(
+        1.1,
+        [
+          { freq: 92, endFreq: 215, start: 0, duration: 0.85, wave: 'sawtooth', volume: 0.14 },
+          { freq: 138, endFreq: 320, start: 0.05, duration: 0.9, wave: 'triangle', volume: 0.16 },
+          { freq: 523.25, endFreq: 783.99, start: 0.12, duration: 0.35, wave: 'sine', volume: 0.18 },
+        ],
+        0.62,
+      ),
+      planeTouchdown: makeHowl(
+        0.75,
+        [
+          { freq: 210, endFreq: 86, start: 0, duration: 0.45, wave: 'triangle', volume: 0.18 },
+          { freq: 587.33, start: 0.16, duration: 0.16, wave: 'sine', volume: 0.2 },
+          { freq: 783.99, start: 0.28, duration: 0.36, wave: 'sine', volume: 0.22 },
+        ],
+        0.64,
+      ),
     }
 
     this.hopSfx = Array.from({ length: 11 }, (_, idx) => {
@@ -353,6 +373,24 @@ class SoundManager {
           ...buildGamelanNote(880.0, 0.2, 0.3, 0.24),
         ],
         0.65,
+      ),
+      planeFlight: makeHowl(
+        1.1,
+        [
+          { freq: 92, endFreq: 215, start: 0, duration: 0.85, wave: 'sawtooth', volume: 0.13 },
+          ...buildGamelanNote(587.33, 0.12, 0.25, 0.18),
+          ...buildGamelanNote(783.99, 0.32, 0.4, 0.2),
+        ],
+        0.62,
+      ),
+      planeTouchdown: makeHowl(
+        0.75,
+        [
+          { freq: 210, endFreq: 86, start: 0, duration: 0.45, wave: 'triangle', volume: 0.17 },
+          ...buildGamelanNote(523.25, 0.18, 0.24, 0.18),
+          ...buildGamelanNote(783.99, 0.3, 0.36, 0.2),
+        ],
+        0.64,
       ),
     }
 
@@ -516,6 +554,14 @@ class SoundManager {
 
   playDiceMorph() {
     this.playKey('diceMorph')
+  }
+
+  playPlaneFlight() {
+    this.playKey('planeFlight')
+  }
+
+  playPlaneTouchdown() {
+    this.playKey('planeTouchdown')
   }
 }
 

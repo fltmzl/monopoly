@@ -812,6 +812,18 @@ function pickBannerFromEvents(
     }
   }
 
+  const airportTeleported = events.find((e) => e.type === 'AIRPORT_TELEPORTED')
+  if (airportTeleported) {
+    const p = state.players.find((pl) => pl.id === airportTeleported.playerId)
+    const fromTile = getTileById(airportTeleported.fromTileId, state.config)
+    const toTile = getTileById(airportTeleported.toTileId, state.config)
+    return {
+      title: `✈️ TERBANG ANTAR BANDARA!`,
+      subtitle: `${p?.name ?? 'Pemain'} terbang dari ${fromTile.shortName} ke ${toTile.shortName}!`,
+      tone: 'blue',
+    }
+  }
+
   const distEcon = events.find((e) => e.type === 'DISTRICT_ECONOMY_SET')
   if (distEcon) {
     const p = state.players.find((pl) => pl.id === distEcon.playerId)
@@ -982,12 +994,22 @@ export interface ActiveTokenMove {
   startedAt: number
 }
 
+export interface ActiveAirportFlight {
+  playerId: string
+  fromTileId: number
+  toTileId: number
+  slotIndex: number
+  startedAt: number
+  durationMs: number
+}
+
 interface GameStoreState {
   screen: ScreenMode
   playMode: PlayMode
   game: GameState
   visualPositions: Record<string, number>
   activeTokenMove: ActiveTokenMove | null
+  activeAirportFlight: ActiveAirportFlight | null
   isAnimating: boolean
   isRollingDice: boolean
   rollNonce: number
@@ -1148,6 +1170,8 @@ interface GameStoreState {
   devSetTurnNumber: (turnNumber: number, bumpMinLap?: boolean) => void
   devSimulateWin: (options?: { forceSoloGacha?: boolean }) => void
   devSetDiceSkin: (diceSkin: DiceSkinId, targetPlayerId?: string) => void
+  devGrantAirports: (playerId: string) => void
+  devTestAirportFlight: (fromTileId: number, toTileId: number) => Promise<void>
 }
 
 const initialGame = createInitialGameState(DEFAULT_PLAYER_PRESETS.slice(0, 4))
@@ -1220,6 +1244,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const hasRoll = events.some((e) => e.type === 'DICE_ROLLED')
     const moveEvents = events.filter((e) => e.type === 'TOKEN_MOVED')
     const jailedEvent = events.find((e) => e.type === 'SENT_TO_JAIL')
+    const airportFlightEv = events.find(
+      (e): e is Extract<GameEvent, { type: 'AIRPORT_TELEPORTED' }> =>
+        e.type === 'AIRPORT_TELEPORTED',
+    )
 
     if (hasRoll) {
       const diceEvent = events.find((e) => e.type === 'DICE_ROLLED')
@@ -1279,7 +1307,56 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const boardSize = getBoardSize(nextGame.config)
     const { jailTileId } = getCornerTileIds(nextGame.config)
 
-    if (moveEvents.length > 0 || jailedEvent) {
+    if (airportFlightEv && !hasRoll) {
+      const slotIndex = Math.max(
+        0,
+        nextGame.players.findIndex((p) => p.id === airportFlightEv.playerId),
+      )
+      const speed = get().animationSpeed
+      const speedScale = speed >= 2 ? 0.65 : 1
+      const durationMs = Math.round(13800 * speedScale)
+      const startedAt = performance.now()
+      set({
+        isAnimating: true,
+        selectedTileId: null,
+        pathTrailTileIds: [],
+        activeTokenMove: null,
+        activeAirportFlight: {
+          playerId: airportFlightEv.playerId,
+          fromTileId: airportFlightEv.fromTileId,
+          toTileId: airportFlightEv.toTileId,
+          slotIndex,
+          startedAt,
+          durationMs,
+        },
+        visualPositions: {
+          ...get().visualPositions,
+          [airportFlightEv.playerId]: airportFlightEv.fromTileId,
+        },
+      })
+
+      const scheduleFlightCallback = (frac: number, fn: () => void) => {
+        setTimeout(() => {
+          if (!isStale()) fn()
+        }, Math.round(durationMs * frac))
+      }
+
+      scheduleFlightCallback(0.22, () => soundFX.playPlaneTouchdown())
+      scheduleFlightCallback(0.37, () => soundFX.playPlaneFlight())
+      scheduleFlightCallback(0.75, () => soundFX.playPlaneTouchdown())
+      scheduleFlightCallback(0.77, () => {
+        set((prev) => ({
+          visualPositions: {
+            ...prev.visualPositions,
+            [airportFlightEv.playerId]: airportFlightEv.toTileId,
+          },
+        }))
+      })
+
+      await sleep(durationMs)
+      if (abortIfStale()) return
+      set({ activeAirportFlight: null })
+    } else if (moveEvents.length > 0 || jailedEvent) {
       for (const moveEvent of moveEvents) {
         const count = Math.abs(moveEvent.steps)
         const baseStepMs = count > 12 ? 120 : 280
@@ -1562,6 +1639,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       game: nextGame,
       visualPositions: buildVisualPositions(nextGame),
       activeTokenMove: null,
+      activeAirportFlight: null,
       isAnimating: false,
       isRollingDice: false,
       onlinePendingAction: false,
@@ -1815,6 +1893,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlinePendingAction: false,
           activeDiceSim: null,
           activeTokenMove: null,
+      activeAirportFlight: null,
           pathTrailTileIds: [],
           displayDice: normalizedGame.lastDice ?? curr.displayDice,
           drawnCardPopup: syncDrawnCardPopupFromState(normalizedGame),
@@ -2128,6 +2207,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     game: initialGame,
     visualPositions: buildVisualPositions(initialGame),
     activeTokenMove: null,
+    activeAirportFlight: null,
     isAnimating: false,
     isRollingDice: false,
     rollNonce: 0,
@@ -2230,6 +2310,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         game: nextGame,
         visualPositions: buildVisualPositions(nextGame),
         activeTokenMove: null,
+      activeAirportFlight: null,
         isAnimating: false,
         isRollingDice: false,
         displayDice: [1, 1],
@@ -3341,6 +3422,86 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ),
       },
     }))
+  },
+
+  devGrantAirports: (playerId) =>
+    set((s) => {
+      const boardTiles = getBoardTiles(s.game.config)
+      const airports = boardTiles.filter((t) => t.type === 'railroad')
+      if (airports.length === 0) return s
+      const nextOwners = { ...s.game.owners }
+      const nextMortgaged = { ...s.game.mortgaged }
+      for (const ap of airports) {
+        nextOwners[ap.id] = playerId
+        delete nextMortgaged[ap.id]
+      }
+      const pName = s.game.players.find((p) => p.id === playerId)?.name ?? playerId
+      return {
+        game: {
+          ...s.game,
+          owners: nextOwners,
+          mortgaged: nextMortgaged,
+          logs: [
+            `[DEV] ${pName} sekarang memiliki semua ${airports.length} Bandara/Stasiun!`,
+            ...s.game.logs,
+          ].slice(0, 40),
+        },
+      }
+    }),
+
+  devTestAirportFlight: async (fromTileId, toTileId) => {
+    const state = get()
+    if (state.isAnimating || state.playMode === 'online') return
+    const prevGame = state.game
+    const currentPlayer = prevGame.players[prevGame.currentPlayerIndex]
+    if (!currentPlayer || currentPlayer.bankrupt) return
+
+    const boardSize = getBoardSize(prevGame.config)
+    const fromId = ((fromTileId % boardSize) + boardSize) % boardSize
+    const toId = ((toTileId % boardSize) + boardSize) % boardSize
+    if (fromId === toId) return
+
+    const fromTile = getTileById(fromId, prevGame.config)
+    const toTile = getTileById(toId, prevGame.config)
+    const nextGame: GameState = {
+      ...prevGame,
+      players: prevGame.players.map((p) =>
+        p.id === currentPlayer.id ? { ...p, position: toId, inJail: false } : p,
+      ),
+      logs: [
+        `[DEV] ✈️ Simulasi penerbangan ${currentPlayer.name}: ${fromTile.shortName} → ${toTile.shortName}.`,
+        ...prevGame.logs,
+      ].slice(0, 40),
+    }
+
+    set((s) => ({
+      visualPositions: {
+        ...s.visualPositions,
+        [currentPlayer.id]: fromId,
+      },
+    }))
+
+    await animateOutcome(
+      prevGame,
+      nextGame,
+      [
+        {
+          type: 'TOKEN_MOVED',
+          playerId: currentPlayer.id,
+          from: fromId,
+          to: toId,
+          steps: 0,
+          passedGo: false,
+        },
+        {
+          type: 'AIRPORT_TELEPORTED',
+          playerId: currentPlayer.id,
+          fromTileId: fromId,
+          toTileId: toId,
+        },
+      ],
+      state.sessionToken,
+    )
   },
   }
 })

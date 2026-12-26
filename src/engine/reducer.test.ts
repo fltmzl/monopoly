@@ -3874,4 +3874,150 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
     const botAction = decideBotAction(botSpecialState)
     expect(botAction?.type).toBe('RESOLVE_SPECIAL_ACTION')
   })
+
+  it('supports airport-to-airport teleport in 56-tile modes (mega_56 and jateng_56) when owning >= 2 airports, and leaves standard_40 unchanged', () => {
+    const megaAirports = getBoardTiles(MEGA_CONFIG).filter((t) => t.type === 'railroad')
+    expect(megaAirports.length).toBeGreaterThanOrEqual(2)
+    const [ap1, ap2, ap3] = megaAirports
+
+    // 1) Owning 2 airports in mega_56 -> landing on own airport prompts airport_teleport
+    const baseMega = createInitialGameState(PLAYERS, { config: MEGA_CONFIG })
+    const startMega: GameState = {
+      ...baseMega,
+      owners: { [ap1.id]: 'p1', [ap2.id]: 'p1', [ap3.id]: 'p2' },
+      players: baseMega.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: ap1.id - 4 } : p,
+      ),
+    }
+    const landOwnAp = gameReducer(startMega, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3], // non-doubles -> ap1.id
+    })
+    expect(landOwnAp.state.phase).toBe('awaiting_special_action')
+    expect(landOwnAp.state.pendingSpecialAction?.kind).toBe('airport_teleport')
+    expect(landOwnAp.state.pendingSpecialAction?.tileId).toBe(ap1.id)
+    expect(landOwnAp.state.pendingSpecialAction?.nextPhaseAfter).toBe('awaiting_end_turn')
+
+    // Reject invalid targets (same airport, opponent airport, non-railroad)
+    const rejectSame = gameReducer(landOwnAp.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      targetTileId: ap1.id,
+    })
+    expect(rejectSame.state.phase).toBe('awaiting_special_action')
+    const rejectOpponent = gameReducer(landOwnAp.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      targetTileId: ap3.id,
+    })
+    expect(rejectOpponent.state.phase).toBe('awaiting_special_action')
+
+    // Accept teleport to ap2 -> moves directly, no infinite re-trigger, no GO bonus
+    const cashBefore = landOwnAp.state.players[0].cash
+    const teleported = gameReducer(landOwnAp.state, {
+      type: 'RESOLVE_SPECIAL_ACTION',
+      playerId: 'p1',
+      targetTileId: ap2.id,
+    })
+    expect(teleported.state.phase).toBe('awaiting_end_turn')
+    expect(teleported.state.pendingSpecialAction).toBeNull()
+    expect(teleported.state.players[0].position).toBe(ap2.id)
+    expect(teleported.state.players[0].cash).toBe(cashBefore)
+    expect(
+      teleported.events.some(
+        (e) => e.type === 'TOKEN_MOVED' && e.from === ap1.id && e.to === ap2.id && !e.passedGo,
+      ),
+    ).toBe(true)
+    expect(
+      teleported.events.some(
+        (e) => e.type === 'AIRPORT_TELEPORTED' && e.fromTileId === ap1.id && e.toTileId === ap2.id,
+      ),
+    ).toBe(true)
+
+    // 2) Doubles roll preserves awaiting_roll after SKIP_SPECIAL_ACTION (stay at airport)
+    const doublesStart: GameState = {
+      ...baseMega,
+      owners: { [ap1.id]: 'p1', [ap2.id]: 'p1' },
+      players: baseMega.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: ap1.id - 4 } : p,
+      ),
+    }
+    const landDoubles = gameReducer(doublesStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [2, 2],
+    })
+    expect(landDoubles.state.pendingSpecialAction?.nextPhaseAfter).toBe('awaiting_roll')
+    const stayHere = gameReducer(landDoubles.state, {
+      type: 'SKIP_SPECIAL_ACTION',
+      playerId: 'p1',
+    })
+    expect(stayHere.state.phase).toBe('awaiting_roll')
+    expect(stayHere.state.pendingSpecialAction).toBeNull()
+    expect(stayHere.state.players[0].position).toBe(ap1.id)
+
+    // 3) Owning only 1 airport does NOT trigger airport_teleport
+    const singleApStart: GameState = {
+      ...baseMega,
+      owners: { [ap1.id]: 'p1' },
+      players: baseMega.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: ap1.id - 4 } : p,
+      ),
+    }
+    const landSingle = gameReducer(singleApStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(landSingle.state.phase).toBe('awaiting_end_turn')
+    expect(landSingle.state.pendingSpecialAction).toBeNull()
+
+    // 4) standard_40 even with 2 owned airports does NOT trigger airport_teleport
+    const stdAirports = getBoardTiles('standard_40').filter((t) => t.type === 'railroad')
+    const baseStd = createInitialGameState(PLAYERS, {
+      config: { ...MEGA_CONFIG, boardPreset: 'standard_40' },
+    })
+    const stdStart: GameState = {
+      ...baseStd,
+      owners: { [stdAirports[0].id]: 'p1', [stdAirports[1].id]: 'p1' },
+      players: baseStd.players.map((p) =>
+        p.id === 'p1' ? { ...p, position: stdAirports[0].id - 4 } : p,
+      ),
+    }
+    const landStd = gameReducer(stdStart, {
+      type: 'ROLL_DICE',
+      playerId: 'p1',
+      forcedDice: [1, 3],
+    })
+    expect(landStd.state.phase).toBe('awaiting_end_turn')
+    expect(landStd.state.pendingSpecialAction).toBeNull()
+
+    // 5) jateng_56 also supports airport_teleport + Bot AI returns valid action
+    const jatengConfig = { ...MEGA_CONFIG, boardPreset: 'jateng_56' as const }
+    const jatengAirports = getBoardTiles(jatengConfig).filter((t) => t.type === 'railroad')
+    const [j1, j2] = jatengAirports
+    const baseJateng = createInitialGameState(PLAYERS, { config: jatengConfig })
+    const startJateng: GameState = {
+      ...baseJateng,
+      currentPlayerIndex: 1,
+      owners: { [j1.id]: 'p2', [j2.id]: 'p2' },
+      players: baseJateng.players.map((p) =>
+        p.id === 'p2' ? { ...p, position: j1.id - 3 } : p,
+      ),
+    }
+    const landJateng = gameReducer(startJateng, {
+      type: 'ROLL_DICE',
+      playerId: 'p2',
+      forcedDice: [1, 2],
+    })
+    expect(landJateng.state.phase).toBe('awaiting_special_action')
+    expect(landJateng.state.pendingSpecialAction?.kind).toBe('airport_teleport')
+
+    const botChoice = decideBotAction(landJateng.state)
+    expect(
+      botChoice?.type === 'SKIP_SPECIAL_ACTION' ||
+        (botChoice?.type === 'RESOLVE_SPECIAL_ACTION' && botChoice.targetTileId === j2.id),
+    ).toBe(true)
+  })
 })

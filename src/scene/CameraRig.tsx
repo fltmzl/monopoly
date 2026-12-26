@@ -5,6 +5,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
 import { getBoardSize } from '../engine'
+import { sampleAirportFlightFrame } from './AirportFlight3DFX'
 import { getTileTransforms, getTokenWorldTarget } from './boardLayout'
 
 const ISO_POSITION = new THREE.Vector3(10.5, 13.0, 11.5)
@@ -115,10 +116,23 @@ export function CameraRig() {
     }
 
     if (cameraMode === 'action') {
-      const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
+      const { isRollingDice, isAnimating, visualPositions, activeAirportFlight, game } =
+        useGameStore.getState()
       const { players, currentPlayerIndex } = game
       const activeBoardSize = getBoardSize(game.config)
-      if (isRollingDice) {
+      if (activeAirportFlight) {
+        const f = sampleAirportFlightFrame(activeAirportFlight, performance.now(), activeBoardSize)
+        desiredTargetRef.current.set(
+          f.planePos.x * 0.55,
+          Math.max(0.35, f.planePos.y * 0.45),
+          f.planePos.z * 0.55,
+        )
+        desiredCamRef.current.set(
+          f.planePos.x * 0.55 + 9.2 * portraitDistScale,
+          Math.max(10.5, f.planePos.y + 7.2) * portraitDistScale,
+          f.planePos.z * 0.55 + 10.5 * portraitDistScale,
+        )
+      } else if (isRollingDice) {
         desiredTargetRef.current.copy(DICE_TARGET)
         desiredCamRef.current.copy(DICE_CAM_POS).multiplyScalar(portraitDistScale)
       } else {
@@ -148,11 +162,20 @@ export function CameraRig() {
     }
 
     if (cameraMode === 'tpp') {
-      const { isRollingDice, isAnimating, visualPositions, game } = useGameStore.getState()
+      const { isRollingDice, isAnimating, visualPositions, activeAirportFlight, game } =
+        useGameStore.getState()
       const { players, currentPlayerIndex } = game
       const activeBoardSize = getBoardSize(game.config)
       const activePlayer = players[currentPlayerIndex]
-      if (activePlayer) {
+      if (activeAirportFlight) {
+        const f = sampleAirportFlightFrame(activeAirportFlight, performance.now(), activeBoardSize)
+        desiredTargetRef.current.set(f.planePos.x, f.planePos.y, f.planePos.z)
+        desiredCamRef.current.set(
+          f.planePos.x - f.planeForward.x * 4.5,
+          f.planePos.y + 2.4,
+          f.planePos.z - f.planeForward.z * 4.5,
+        )
+      } else if (activePlayer) {
         const tileId = visualPositions[activePlayer.id] ?? activePlayer.position
         const [wx, wz] = getTokenWorldTarget(tileId, currentPlayerIndex, activeBoardSize)
         const [rawFx, rawFz] = getForwardStepDir(tileId, activeBoardSize)

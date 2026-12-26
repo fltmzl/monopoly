@@ -385,6 +385,7 @@ export type SpecialActionKind =
   | 'global_auction'
   | 'district_economy'
   | 'monument_buyout'
+  | 'airport_teleport'
 
 export interface PendingSpecialAction {
   kind: SpecialActionKind
@@ -1086,6 +1087,12 @@ export type GameEvent =
       previousOwnerId: string
       tileId: number
       price: number
+    }
+  | {
+      type: 'AIRPORT_TELEPORTED'
+      playerId: string
+      fromTileId: number
+      toTileId: number
     }
 
 export interface ReducerResult {

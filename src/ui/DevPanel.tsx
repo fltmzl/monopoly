@@ -10,6 +10,7 @@ import {
   Home,
   Lock,
   Navigation,
+  Plane,
   Repeat,
   Sparkles,
   Trophy,
@@ -65,6 +66,9 @@ export function DevPanel() {
 
   const game = useGameStore((s) => s.game)
   const boardTiles = getBoardTiles(game.config)
+  const airportTiles = boardTiles.filter((t) => t.type === 'railroad')
+  const [flightFromId, setFlightFromId] = useState<number>(airportTiles[0]?.id ?? 5)
+  const [flightToId, setFlightToId] = useState<number>(airportTiles[2]?.id ?? airportTiles[1]?.id ?? 15)
   const propertyTiles = boardTiles.filter((t) => t.type === 'property')
   const { jailTileId } = getCornerTileIds(game.config)
   const playMode = useGameStore((s) => s.playMode)
@@ -82,6 +86,8 @@ export function DevPanel() {
   const devSetTurnNumber = useGameStore((s) => s.devSetTurnNumber)
   const devSimulateWin = useGameStore((s) => s.devSimulateWin)
   const devSetDiceSkin = useGameStore((s) => s.devSetDiceSkin)
+  const devGrantAirports = useGameStore((s) => s.devGrantAirports)
+  const devTestAirportFlight = useGameStore((s) => s.devTestAirportFlight)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
 
   const rentPhasePace = game.config?.rentPhasePace ?? 'medium'
@@ -104,6 +110,12 @@ export function DevPanel() {
     0,
     DICE_SKINS.findIndex((s) => s.id === activeDiceSkin),
   )
+  const resolvedFlightFromId = airportTiles.some((a) => a.id === flightFromId)
+    ? flightFromId
+    : (airportTiles[0]?.id ?? 0)
+  const resolvedFlightToId = airportTiles.some((a) => a.id === flightToId)
+    ? flightToId
+    : (airportTiles[airportTiles.length - 1]?.id ?? 0)
   const canRollNow =
     !isAnimating &&
     game.phase === 'awaiting_roll' &&
@@ -363,6 +375,58 @@ export function DevPanel() {
                   </GameButton>
                 </div>
               </div>
+
+              {/* 2b. Airport Charter Flight Animation Tester */}
+              {airportTiles.length >= 2 && (
+                <div className="space-y-1.5 rounded-xl border border-sky-400/30 bg-sky-950/35 p-2.5">
+                  <span className="flex items-center gap-1 font-extrabold text-sky-200 uppercase">
+                    <Plane className="h-3.5 w-3.5 text-sky-300" />
+                    Tes Animasi Pesawat Bandara
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={resolvedFlightFromId}
+                      onChange={(e) => setFlightFromId(Number(e.target.value))}
+                      className="w-full cursor-pointer rounded-lg border border-white/15 bg-slate-900 px-1.5 py-1 text-[11px] font-bold text-white outline-none"
+                    >
+                      {airportTiles.map((ap) => (
+                        <option key={`from-${ap.id}`} value={ap.id}>
+                          Asal: #{ap.id} {ap.shortName}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={resolvedFlightToId}
+                      onChange={(e) => setFlightToId(Number(e.target.value))}
+                      className="w-full cursor-pointer rounded-lg border border-white/15 bg-slate-900 px-1.5 py-1 text-[11px] font-bold text-white outline-none"
+                    >
+                      {airportTiles.map((ap) => (
+                        <option key={`to-${ap.id}`} value={ap.id}>
+                          Tujuan: #{ap.id} {ap.shortName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <GameButton
+                      variant="blue"
+                      size="sm"
+                      disabled={isAnimating || resolvedFlightFromId === resolvedFlightToId}
+                      onClick={() => void devTestAirportFlight(resolvedFlightFromId, resolvedFlightToId)}
+                    >
+                      Putar Animasi
+                    </GameButton>
+                    <GameButton
+                      variant="slate"
+                      size="sm"
+                      disabled={isAnimating}
+                      onClick={() => devGrantAirports(currentPlayer.id)}
+                    >
+                      Klaim Semua Bandara
+                    </GameButton>
+                  </div>
+                </div>
+              )}
 
               {/* 3. Quick Cash & Jail Toggles */}
               <div className="space-y-1.5 rounded-xl border border-white/10 bg-slate-950/55 p-2.5">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Crown, Gavel, Maximize2, Minimize2, Sparkles, TrendingDown, TrendingUp } from 'lucide-react'
+import { Crown, Gavel, Maximize2, Minimize2, Plane, Sparkles, TrendingDown, TrendingUp } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
   DEFAULT_GAME_CONFIG,
@@ -79,6 +79,16 @@ export function SpecialTileActionModal() {
     })
   }, [actor, boardTiles, config, game.owners, pending?.kind, searchQuery])
 
+  const airportCandidates = useMemo(() => {
+    if (!actor || pending?.kind !== 'airport_teleport') return []
+    return boardTiles.filter(
+      (t) =>
+        t.type === 'railroad' &&
+        t.id !== pending.tileId &&
+        game.owners[t.id] === actor.id,
+    )
+  }, [actor, boardTiles, game.owners, pending?.kind, pending?.tileId])
+
   const sideStats = useMemo(() => {
     return ([0, 1, 2, 3] as const).map((sideIndex) => {
       const sideTiles = boardTiles.filter(
@@ -111,6 +121,8 @@ export function SpecialTileActionModal() {
       setSelectedTileId(festivalCandidates[0]?.id ?? null)
     } else if (pending.kind === 'global_auction') {
       setSelectedTileId(auctionCandidates[0]?.id ?? null)
+    } else if (pending.kind === 'airport_teleport') {
+      setSelectedTileId(airportCandidates[0]?.id ?? null)
     } else if (pending.kind === 'district_economy') {
       setSelectedSide(0)
       setEconomyMode('boom')
@@ -153,29 +165,33 @@ export function SpecialTileActionModal() {
 
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel glow="gold" className="max-h-[88vh] overflow-y-auto p-5 text-white">
-        <div className="mb-4 flex items-center justify-between gap-2">
+      <GamePanel glow="gold" className="max-h-[88vh] overflow-y-auto p-5 short:p-3.5 text-white">
+        <div className="mb-4 short:mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
+            <div className="flex h-10 w-10 short:h-8 short:w-8 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
               {pending.kind === 'festival_zone' ? (
                 <Sparkles className="h-5 w-5" />
               ) : pending.kind === 'global_auction' ? (
                 <Gavel className="h-5 w-5" />
               ) : pending.kind === 'district_economy' ? (
                 <TrendingUp className="h-5 w-5" />
+              ) : pending.kind === 'airport_teleport' ? (
+                <Plane className="h-5 w-5" />
               ) : (
                 <Crown className="h-5 w-5" />
               )}
             </div>
             <div>
-              <h2 className="font-display text-lg font-extrabold text-amber-300">
+              <h2 className="font-display text-lg short:text-base font-extrabold text-amber-300">
                 {pending.kind === 'festival_zone'
                   ? 'Zona Festival (Sewa 1.5×)'
                   : pending.kind === 'global_auction'
                     ? 'Balai Lelang Global'
                     : pending.kind === 'district_economy'
                       ? 'Zona Ekonomi Wilayah'
-                      : 'Monumen Dunia — Buyout'}
+                      : pending.kind === 'airport_teleport'
+                        ? 'Bandara — Penerbangan Langsung'
+                        : 'Monumen Dunia — Buyout'}
               </h2>
               <p className="text-[11px] font-semibold text-sky-200">
                 {pending.kind === 'festival_zone'
@@ -184,7 +200,9 @@ export function SpecialTileActionModal() {
                     ? 'Pilih 1 petak kosong di seluruh papan untuk langsung dilelang sekarang!'
                     : pending.kind === 'district_economy'
                       ? 'Tentukan 1 sisi papan & efek ekonomi (+50% Boom atau -50% Resesi) selama 1 putaran.'
-                      : 'Kamu mendarat & sudah membayar sewa Monumen! Mau beli alih paksa seharga 1,5× harga sekarang?'}
+                      : pending.kind === 'airport_teleport'
+                        ? `Kamu singgah di ${sourceTile.name}. Pilih tetap di sini atau terbang langsung ke bandara lain milikmu!`
+                        : 'Kamu mendarat & sudah membayar sewa Monumen! Mau beli alih paksa seharga 1,5× harga sekarang?'}
               </p>
             </div>
           </div>
@@ -425,6 +443,113 @@ export function SpecialTileActionModal() {
                 TERAPKAN KE SISI {selectedSide + 1}
               </GameButton>
             </div>
+          </div>
+        )}
+
+        {pending.kind === 'airport_teleport' && (
+          <div className="space-y-3 short:space-y-2">
+            {(() => {
+              const activeSelectedId = airportCandidates.some((t) => t.id === selectedTileId)
+                ? selectedTileId
+                : (airportCandidates[0]?.id ?? null)
+              const activeTarget = airportCandidates.find((t) => t.id === activeSelectedId) ?? null
+
+              return (
+                <>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {airportCandidates.map((tile) => {
+                      const selected = tile.id === activeSelectedId
+                      const sideIdx = getTileSideIndex(tile.id, boardSize)
+                      const isMortgaged = Boolean(game.mortgaged[tile.id])
+                      let aheadVacant = 0
+                      let aheadOpponent = 0
+                      for (let step = 2; step <= 12; step += 1) {
+                        const lookTile = getTileById((tile.id + step) % boardSize, config)
+                        if (!isOwnableTile(lookTile)) continue
+                        const oid = game.owners[lookTile.id]
+                        if (!oid) aheadVacant += 1
+                        else if (oid !== actor.id && !isTeammate(game, actor.id, oid)) {
+                          aheadOpponent += 1
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          onClick={() => setSelectedTileId(tile.id)}
+                          className={`flex cursor-pointer flex-col items-start rounded-xl border p-3 short:p-2.5 text-left transition ${
+                            selected
+                              ? 'border-sky-300 bg-sky-500/25 ring-1 ring-sky-300/70'
+                              : 'border-white/10 bg-slate-900/75 hover:border-white/25 hover:bg-slate-800/80'
+                          }`}
+                        >
+                          <div className="flex w-full items-center justify-between gap-1.5">
+                            <span className="flex items-center gap-1.5 truncate text-xs font-extrabold text-white">
+                              <Plane className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                              <span className="truncate">{tile.name}</span>
+                            </span>
+                            <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                              #{tile.id} • Sisi {sideIdx + 1}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-emerald-300">
+                              {aheadVacant} kosong di depan
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 ${
+                                aheadOpponent > 0
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {aheadOpponent} aset lawan
+                            </span>
+                            {isMortgaged && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-200">
+                                Hipotek
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="rounded-xl border border-sky-300/25 bg-sky-950/35 px-3 py-2 text-[11px] font-semibold text-sky-100">
+                    Penerbangan langsung memindahkan pion ke bandara tujuan tanpa melewati tol atau ranjau jalanan.
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <GameButton
+                      variant="slate"
+                      size="md"
+                      onClick={() =>
+                        void dispatchAction({ type: 'SKIP_SPECIAL_ACTION', playerId: actor.id })
+                      }
+                    >
+                      TETAP DI SINI
+                    </GameButton>
+                    <GameButton
+                      variant="gold"
+                      size="md"
+                      disabled={activeTarget === null}
+                      onClick={() => {
+                        if (!activeTarget) return
+                        void dispatchAction({
+                          type: 'RESOLVE_SPECIAL_ACTION',
+                          playerId: actor.id,
+                          targetTileId: activeTarget.id,
+                        })
+                      }}
+                    >
+                      {activeTarget ? `TERBANG KE ${activeTarget.shortName.toUpperCase()}` : 'TERBANG'}
+                    </GameButton>
+                  </div>
+                </>
+              )
+            })()}
           </div>
         )}
 

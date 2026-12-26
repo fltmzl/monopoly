@@ -1274,6 +1274,73 @@ export function decideBotAction(
       }
     }
 
+    if (special.kind === 'airport_teleport') {
+      const otherAirports = tiles.filter(
+        (t) => t.type === 'railroad' && t.id !== special.tileId && state.owners[t.id] === currentPlayer.id,
+      )
+      if (otherAirports.length === 0) {
+        return { type: 'SKIP_SPECIAL_ACTION', playerId: currentPlayer.id }
+      }
+      const boardSize = tiles.length
+      const scoreAirportZone = (airportTileId: number): number => {
+        let score = 0
+        for (let step = 2; step <= 12; step += 1) {
+          const lookId = (airportTileId + step) % boardSize
+          const lookTile = tiles[lookId]
+          if (!lookTile) continue
+          if (lookTile.type === 'go_to_jail') {
+            score -= 22
+            continue
+          }
+          if (!isOwnableTile(lookTile)) continue
+          const oid = state.owners[lookTile.id]
+          if (!oid) {
+            const price = lookTile.price ?? 120
+            if (currentPlayer.cash >= price + 150) {
+              score += 18
+            }
+          } else if (oid !== currentPlayer.id && !isTeammate(state, currentPlayer.id, oid)) {
+            const rent = calculateTileRent(
+              lookTile,
+              state.owners,
+              7,
+              state.houses,
+              state.mortgaged,
+              state.rentBoostByPlayer,
+              state.embargoedGroups,
+              null,
+              state.skillRentBoostByPlayer,
+              state.rentPhase ?? 1,
+              state.complexInvestors,
+              Boolean(lookTile.group && teamOwnsFullColorGroup(state, oid, lookTile.group)),
+              { config: state.config, festivalTileId: state.festivalTileId, districtEconomy: state.districtEconomy, monumentPrices: state.monumentPrices },
+            )
+            score -= Math.min(80, Math.round(rent * 0.28))
+          }
+        }
+        return score
+      }
+
+      const stayScore = scoreAirportZone(special.tileId)
+      let bestTargetId: number | null = null
+      let bestScore = stayScore + 12
+      for (const ap of otherAirports) {
+        const s = scoreAirportZone(ap.id)
+        if (s > bestScore) {
+          bestScore = s
+          bestTargetId = ap.id
+        }
+      }
+      if (bestTargetId !== null) {
+        return {
+          type: 'RESOLVE_SPECIAL_ACTION',
+          playerId: currentPlayer.id,
+          targetTileId: bestTargetId,
+        }
+      }
+      return { type: 'SKIP_SPECIAL_ACTION', playerId: currentPlayer.id }
+    }
+
     if (special.kind === 'monument_buyout') {
       const buyoutPrice = special.buyoutPrice ?? 300
       const acceptBuyout = currentPlayer.cash - buyoutPrice >= 220

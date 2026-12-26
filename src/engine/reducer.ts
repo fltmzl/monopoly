@@ -4556,6 +4556,34 @@ function resolveTileLanding(
     }
 
     if (ownerId === playerId) {
+      if (getBoardSize(state.config) >= 56 && landedTile.type === 'railroad') {
+        const otherOwnedAirports = getBoardTiles(state.config).filter(
+          (t) =>
+            t.type === 'railroad' &&
+            t.id !== landedTile.id &&
+            state.owners[t.id] === playerId,
+        )
+        if (otherOwnedAirports.length > 0) {
+          const nextPhaseAfter: 'awaiting_roll' | 'awaiting_end_turn' =
+            fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn'
+          const airportNotice = `Singgah di ${landedTile.name} — pilih tetap di sini atau terbang ke bandara lain milikmu!`
+          events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message: airportNotice })
+          return {
+            state: {
+              ...state,
+              phase: 'awaiting_special_action',
+              pendingSpecialAction: {
+                kind: 'airport_teleport',
+                playerId,
+                tileId: landedTile.id,
+                nextPhaseAfter,
+              },
+              logs: appendLog(state.logs, `✈️ ${player.name}: ${airportNotice}`),
+            },
+            events,
+          }
+        }
+      }
       const message = `Singgah aman di ${landedTile.name} milik sendiri.`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
       return {
@@ -7219,6 +7247,56 @@ function handleResolveSpecialAction(
     }
   }
 
+  if (pending.kind === 'airport_teleport') {
+    if (getBoardSize(state.config) < 56) {
+      return { state, events: [] }
+    }
+    const targetTileId = action.targetTileId
+    if (
+      targetTileId === undefined ||
+      !Number.isInteger(targetTileId) ||
+      targetTileId === pending.tileId
+    ) {
+      return { state, events: [] }
+    }
+    const targetTile = getTileById(targetTileId, state.config)
+    if (targetTile.type !== 'railroad' || state.owners[targetTileId] !== currentPlayer.id) {
+      return { state, events: [] }
+    }
+    const fromTile = getTileById(pending.tileId, state.config)
+    const players = state.players.map((p) =>
+      p.id === currentPlayer.id ? { ...p, position: targetTileId } : p,
+    )
+    return {
+      state: {
+        ...state,
+        players,
+        pendingSpecialAction: null,
+        phase: pending.nextPhaseAfter,
+        logs: appendLog(
+          state.logs,
+          `✈️ ${currentPlayer.name} terbang langsung dari ${fromTile.shortName} ke ${targetTile.name}!`,
+        ),
+      },
+      events: [
+        {
+          type: 'TOKEN_MOVED',
+          playerId: currentPlayer.id,
+          from: pending.tileId,
+          to: targetTileId,
+          steps: 0,
+          passedGo: false,
+        },
+        {
+          type: 'AIRPORT_TELEPORTED',
+          playerId: currentPlayer.id,
+          fromTileId: pending.tileId,
+          toTileId: targetTileId,
+        },
+      ],
+    }
+  }
+
   // monument_buyout
   if (!action.acceptBuyout) {
     return handleSkipSpecialAction(state, currentPlayer)
@@ -7290,12 +7368,16 @@ function handleSkipSpecialAction(state: GameState, currentPlayer: Player): Reduc
     return { state, events: [] }
   }
   const tile = getTileById(pending.tileId, state.config)
+  const skipMessage =
+    pending.kind === 'airport_teleport'
+      ? `✈️ ${currentPlayer.name} memilih tetap berada di ${tile.name}.`
+      : `${currentPlayer.name} melewati aksi di ${tile.name}.`
   return {
     state: {
       ...state,
       pendingSpecialAction: null,
       phase: pending.nextPhaseAfter,
-      logs: appendLog(state.logs, `${currentPlayer.name} melewati aksi di ${tile.name}.`),
+      logs: appendLog(state.logs, skipMessage),
     },
     events: [],
   }
