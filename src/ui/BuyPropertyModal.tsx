@@ -132,7 +132,6 @@ export function BuyPropertyModal() {
       open={show && tile !== null}
       maxWidthClass="max-w-[345px] short:max-w-[50rem] sm:max-w-[355px] desk:lg:max-w-[384px]"
       zIndexClass="z-40"
-      desktopDock="left-third"
     >
       {tile && currentPlayer && (
         <DeedCard
@@ -492,7 +491,6 @@ export function TileInspector() {
         open={Boolean(tile && isOwnableSelected && phase !== 'awaiting_decision')}
         maxWidthClass="max-w-[345px] short:max-w-[50rem] sm:max-w-[355px] desk:lg:max-w-[384px]"
         zIndexClass="z-40"
-        desktopDock="left-third"
         onBackdropClick={() => setSelectedTileId(null)}
       >
         {tile && isOwnableSelected && (

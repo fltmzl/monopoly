@@ -1,5 +1,4 @@
 import { Howl, Howler } from 'howler'
-import bgMusicUrl from './bg-music.mp3'
 
 const SAMPLE_RATE = 22050
 
@@ -292,8 +291,9 @@ class SoundManager {
     })
 
     this.bgm = new Howl({
-      src: [bgMusicUrl],
+      src: ['/audio/bg-music.mp3'],
       html5: true,
+      preload: false,
       loop: true,
       volume: 0.28,
       mute: this.bgmMuted,
@@ -459,8 +459,8 @@ class SoundManager {
     })
 
     this.keratonBgm = new Howl({
-      src: ['/audio/keraton-gamelan.ogg'],
-      format: ['ogg'],
+      src: ['/audio/keraton-gamelan.mp3'],
+      preload: false,
       loop: true,
       volume: 0.44,
       mute: this.bgmMuted,
@@ -503,6 +503,9 @@ class SoundManager {
       inactive.stop()
     }
     if (!active) return
+    if (active.state() === 'unloaded') {
+      active.load()
+    }
     if (active.playing() || this.bgmPlayPending) return
     active.mute(false)
     this.bgmPlayPending = true
