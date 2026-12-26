@@ -105,6 +105,7 @@ type SfxKey =
   | 'auctionBid'
   | 'uiDeny'
   | 'chatPop'
+  | 'mentionPing'
   | 'taunt'
   | 'turnAlert'
   | 'diceMorph'
@@ -224,6 +225,15 @@ class SoundManager {
         { freq: 620, endFreq: 960, start: 0, duration: 0.07, wave: 'sine', volume: 0.22 },
         { freq: 880, endFreq: 1180, start: 0.06, duration: 0.1, wave: 'sine', volume: 0.2 },
       ]),
+      mentionPing: makeHowl(
+        0.52,
+        [
+          { freq: 880, start: 0, duration: 0.14, wave: 'sine', volume: 0.3 },
+          { freq: 1318.51, start: 0.11, duration: 0.28, wave: 'sine', volume: 0.34 },
+          { freq: 1760, start: 0.12, duration: 0.22, wave: 'triangle', volume: 0.14 },
+        ],
+        0.85,
+      ),
       taunt: makeHowl(0.28, [
         { freq: 520, endFreq: 780, start: 0, duration: 0.08, wave: 'triangle', volume: 0.24 },
         { freq: 720, endFreq: 450, start: 0.08, duration: 0.09, wave: 'triangle', volume: 0.22 },
@@ -352,6 +362,14 @@ class SoundManager {
       chatPop: makeHowl(0.22, [
         ...buildGamelanNote(622.25, 0, 0.18, 0.18),
       ]),
+      mentionPing: makeHowl(
+        0.55,
+        [
+          ...buildGamelanNote(659.25, 0, 0.16, 0.28),
+          ...buildGamelanNote(987.77, 0.12, 0.35, 0.32),
+        ],
+        0.85,
+      ),
       taunt: makeHowl(0.35, [
         ...buildGamelanNote(440.0, 0, 0.12, 0.2),
         ...buildGamelanNote(311.13, 0.1, 0.12, 0.2),
@@ -555,6 +573,10 @@ class SoundManager {
     if (now - this.lastSocialSfxAt < 1200) return
     this.lastSocialSfxAt = now
     this.playKey('chatPop')
+  }
+
+  playMentionPing() {
+    this.playKey('mentionPing')
   }
 
   playTaunt() {

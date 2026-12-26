@@ -1050,29 +1050,59 @@ export class MonopolyRoom extends Room {
       },
     )
 
-    this.onMessage<{ text?: string; emote?: string }>('chat', (client, payload) => {
-      const seat = this.seats.find((s) => s.sessionId === client.sessionId)
-      const pending = seat
-        ? null
-        : this.pendingClaimants.find((c) => c.sessionId === client.sessionId)
-      if (!seat && !pending) return
+    this.onMessage<{ text?: string; emote?: string; mentionedPlayerIds?: string[] }>(
+      'chat',
+      (client, payload) => {
+        const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+        const pending = seat
+          ? null
+          : this.pendingClaimants.find((c) => c.sessionId === client.sessionId)
+        if (!seat && !pending) return
 
-      const cleanText = typeof payload.text === 'string' ? payload.text.trim().slice(0, 140) : ''
-      const cleanEmote = typeof payload.emote === 'string' ? payload.emote.trim().slice(0, 8) : ''
-      if (!cleanText && !cleanEmote) return
+        const cleanText = typeof payload.text === 'string' ? payload.text.trim().slice(0, 140) : ''
+        const cleanEmote = typeof payload.emote === 'string' ? payload.emote.trim().slice(0, 8) : ''
+        if (!cleanText && !cleanEmote) return
 
-      const msg: ChatMessage = {
-        id: `chat-${++this.chatSeq}`,
-        playerId: seat?.playerId ?? client.sessionId,
-        senderName: seat?.name ?? pending?.name ?? 'Pemain',
-        senderColor: seat?.color ?? '#38bdf8',
-        text: cleanText,
-        emote: cleanEmote || undefined,
-        timestamp: Date.now(),
-      }
-      this.chatMessages = [...this.chatMessages.slice(-(MAX_CHAT_HISTORY - 1)), msg]
-      this.broadcast('chat_message', msg)
-    })
+        const activeSeats = this.seats.slice(0, this.maxSeats).filter((s) => s.filled)
+        const validIds = new Set(activeSeats.map((s) => s.playerId))
+        const mentionedSet = new Set<string>()
+        if (Array.isArray(payload.mentionedPlayerIds)) {
+          for (const rawId of payload.mentionedPlayerIds) {
+            if (typeof rawId === 'string' && validIds.has(rawId)) {
+              mentionedSet.add(rawId)
+            }
+          }
+        }
+        if (cleanText) {
+          const lowerText = cleanText.toLowerCase()
+          if (/@(semua|all)\b/i.test(cleanText)) {
+            for (const s of activeSeats) {
+              if (s.playerId !== seat?.playerId) mentionedSet.add(s.playerId)
+            }
+          } else {
+            for (const s of activeSeats) {
+              const targetTag = `@${s.name.toLowerCase()}`
+              if (lowerText.includes(targetTag)) {
+                mentionedSet.add(s.playerId)
+              }
+            }
+          }
+        }
+
+        const msg: ChatMessage = {
+          id: `chat-${++this.chatSeq}`,
+          playerId: seat?.playerId ?? client.sessionId,
+          senderName: seat?.name ?? pending?.name ?? 'Pemain',
+          senderColor: seat?.color ?? '#38bdf8',
+          text: cleanText,
+          emote: cleanEmote || undefined,
+          mentionedPlayerIds: mentionedSet.size > 0 ? Array.from(mentionedSet) : undefined,
+          timestamp: Date.now(),
+        }
+        this.chatMessages = [...this.chatMessages.slice(-(MAX_CHAT_HISTORY - 1)), msg]
+        this.broadcast('chat_message', msg)
+      },
+    )
 
     this.onMessage('request_sync', (client) => {
       const seat = this.seats.find((s) => s.sessionId === client.sessionId)

@@ -21,6 +21,7 @@ export function PlayerHUD() {
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const owners = useGameStore((s) => s.game.owners)
   const houses = useGameStore((s) => s.game.houses)
+  const mortgaged = useGameStore((s) => s.game.mortgaged)
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
   const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
@@ -41,11 +42,50 @@ export function PlayerHUD() {
   const compact = players.length > 4
   const boardTiles = getBoardTiles(config)
 
+  const rankedPlayers = players
+    .map((player, origIndex) => {
+      let netWorth = player.bankrupt ? -1 : player.cash
+      if (!player.bankrupt) {
+        for (const tile of boardTiles) {
+          if (owners[tile.id] === player.id) {
+            const tileVal = mortgaged[tile.id]
+              ? (tile.mortgageValue ?? Math.floor((tile.price ?? 0) / 2))
+              : (tile.price ?? 0)
+            netWorth += tileVal + (houses[tile.id] ?? 0) * (tile.houseCost ?? 0)
+          }
+        }
+        for (const inv of Object.values(complexInvestors)) {
+          if (inv && inv.investorId === player.id && inv.sharePercent > 0) {
+            netWorth += Math.max(0, inv.totalInvested ?? 0)
+          }
+        }
+      }
+      return { player, origIndex, netWorth }
+    })
+    .sort((a, b) => {
+      if (a.player.bankrupt !== b.player.bankrupt) return a.player.bankrupt ? 1 : -1
+      if (b.netWorth !== a.netWorth) return b.netWorth - a.netWorth
+      return a.origIndex - b.origIndex
+    })
+    .map((entry, sortedIdx) => ({
+      ...entry,
+      rank: sortedIdx + 1,
+    }))
+
+  const getRankBadgeStyle = (rank: number, bankrupt: boolean) => {
+    if (bankrupt) return 'border-slate-600/60 bg-slate-900/90 text-slate-400'
+    if (rank === 1)
+      return 'border-amber-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
+    if (rank === 2) return 'border-slate-200/80 bg-gradient-to-b from-slate-200 to-slate-400 text-slate-950'
+    if (rank === 3) return 'border-orange-200/80 bg-gradient-to-b from-orange-300 to-amber-700 text-white'
+    return 'border-white/20 bg-slate-900/90 text-slate-300'
+  }
+
   return (
     <>
       {/* Mobile & Short-Landscape Compact Horizontal Strip so 3D board & top/bottom controls never overlap */}
       <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-1 desk:hidden">
-        {players.map((player, index) => {
+        {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
           const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
           const investorSharesCount = Object.values(complexInvestors).filter(
@@ -59,10 +99,16 @@ export function PlayerHUD() {
           const isLowCash = !player.bankrupt && !isCriticalCash && player.cash <= 300
 
           return (
-            <div key={`m-${player.id}`} className="relative shrink-0">
+            <motion.div
+              key={`m-${player.id}`}
+              layout
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              className="relative shrink-0"
+            >
               <button
                 type="button"
                 onClick={() => setWalletPlayerId(player.id)}
+                title={`Peringkat #${rank} • Total Kekayaan: $${Math.max(0, netWorth).toLocaleString()}`}
                 className="block cursor-pointer text-left active:scale-95"
               >
                 <GamePanel
@@ -80,6 +126,11 @@ export function PlayerHUD() {
                     style={{ backgroundColor: player.color }}
                   >
                     <TokenIcon shape={player.token} className="h-4 w-4 short:h-3.5 short:w-3.5" />
+                    <span
+                      className={`absolute -top-1.5 -left-1.5 flex h-4 min-w-4 items-center justify-center rounded-full border px-0.5 font-display text-[0.55rem] leading-none font-black ${getRankBadgeStyle(rank, player.bankrupt)}`}
+                    >
+                      {player.bankrupt ? '💀' : rank === 1 ? '👑' : `#${rank}`}
+                    </span>
                     {isTurn && !player.bankrupt && (
                       <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-amber-300 ring-2 ring-slate-950" />
                     )}
@@ -190,7 +241,7 @@ export function PlayerHUD() {
                   )}
                 </div>
               )}
-            </div>
+            </motion.div>
           )
         })}
       </div>
@@ -203,7 +254,7 @@ export function PlayerHUD() {
             : 'desk:flex desk:flex-col desk:gap-2.5'
         }`}
       >
-      {players.map((player, index) => {
+      {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
         const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
         const investorSharesCount = Object.values(complexInvestors).filter(
@@ -219,11 +270,16 @@ export function PlayerHUD() {
         const isImpactPayer = Boolean(rentImpact && rentImpact.fromPlayerId === player.id)
 
         return (
-          <div key={player.id} className="relative">
+          <motion.div
+            key={player.id}
+            layout
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            className="relative"
+          >
             <button
               type="button"
               onClick={() => setWalletPlayerId(player.id)}
-              title={`Lihat kartu hak milik ${player.name}`}
+              title={`Peringkat #${rank} • Total Kekayaan (Kas + Aset): $${Math.max(0, netWorth).toLocaleString()} — Klik untuk lihat kartu hak milik`}
               className={`pointer-events-auto block cursor-pointer text-left transition hover:brightness-110 active:scale-[0.98] ${
                 compact ? 'w-full' : ''
               }`}
@@ -289,6 +345,15 @@ export function PlayerHUD() {
                     style={{ backgroundColor: player.color }}
                   >
                     <TokenIcon shape={player.token} className={compact ? 'h-4 w-4 drop-shadow' : 'h-5 w-5 drop-shadow'} />
+                    <motion.span
+                      key={`${player.id}-rank-${rank}`}
+                      initial={{ scale: 1.35 }}
+                      animate={{ scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 500, damping: 22 }}
+                      className={`absolute -top-2 -left-2 flex h-5 min-w-5 items-center justify-center rounded-full border px-1 font-display text-[9px] leading-none font-black ${getRankBadgeStyle(rank, player.bankrupt)}`}
+                    >
+                      {player.bankrupt ? '💀' : rank === 1 ? '👑#1' : `#${rank}`}
+                    </motion.span>
                     <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
                       {player.isBot ? (
                         <Bot className="h-2.5 w-2.5 text-sky-300" />
@@ -572,7 +637,7 @@ export function PlayerHUD() {
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
+          </motion.div>
         )
       })}
       </div>

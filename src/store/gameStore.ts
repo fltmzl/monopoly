@@ -1127,6 +1127,7 @@ interface GameStoreState {
   onlineTeamColors: Record<TeamId, string>
   chatMessages: ChatMessage[]
   liveChatToasts: LiveChatToast[]
+  mentionAlert: { id: number; msg: ChatMessage } | null
   onlineSaveId: string | null
   onlineIsResumedRoom: boolean
   onlinePausedByHost: boolean
@@ -1192,9 +1193,10 @@ interface GameStoreState {
   setOnlineMaxPlayers: (maxPlayers: number) => void
   setOnlineGameConfig: (patch: Partial<GameConfig>) => void
   startOnlineGame: () => void
-  sendChatMessage: (text: string, emote?: string) => void
+  sendChatMessage: (text: string, emote?: string, mentionedPlayerIds?: string[]) => void
   reportOnlineActivity: () => void
   dismissChatToast: (id: number) => void
+  dismissMentionAlert: () => void
   clearOnlineError: () => void
   refreshSavedSessions: () => Promise<void>
   importSavedSession: (rawJson: unknown) => Promise<SavedSessionSummary | null>
@@ -2198,15 +2200,31 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     room.onMessage<ChatMessage>('chat_message', (msg) => {
       const toastId = ++emoteCounter
+      const myPlayerId = get().localPlayerId
+      const isMentionedMe = Boolean(
+        myPlayerId &&
+          msg.playerId !== myPlayerId &&
+          msg.mentionedPlayerIds?.includes(myPlayerId),
+      )
+
       set((curr) => ({
         chatMessages: [...curr.chatMessages.slice(-49), msg],
         liveChatToasts: [...curr.liveChatToasts.slice(-2), { id: toastId, msg }],
+        mentionAlert: isMentionedMe ? { id: toastId, msg } : curr.mentionAlert,
       }))
 
-      if (msg.emote) {
+      if (isMentionedMe) {
+        soundFX.playMentionPing()
+      } else if (msg.emote) {
         soundFX.playTaunt()
       } else if (msg.text) {
         soundFX.playChatPop()
+      }
+
+      if (isMentionedMe) {
+        setTimeout(() => {
+          set((curr) => (curr.mentionAlert?.id === toastId ? { mentionAlert: null } : curr))
+        }, 6500)
       }
 
       setTimeout(() => {
@@ -2349,6 +2367,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineTeamColors: { ...DEFAULT_TEAM_COLORS },
     chatMessages: [],
     liveChatToasts: [],
+    mentionAlert: null,
     onlineSaveId: null,
     onlineIsResumedRoom: false,
     onlinePausedByHost: false,
@@ -2412,6 +2431,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineSeats: [],
         chatMessages: [],
         liveChatToasts: [],
+        mentionAlert: null,
         handoffModalOpen: false,
         handoffTokenInfo: null,
         handoffLoading: false,
@@ -2677,6 +2697,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineSeats: [],
         chatMessages: [],
         liveChatToasts: [],
+        mentionAlert: null,
         onlineSaveId: null,
         onlineIsResumedRoom: false,
         onlinePausedByHost: false,
@@ -2878,8 +2899,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeRoomInstance?.send('start_game')
     },
 
-    sendChatMessage: (text, emote) => {
-      activeRoomInstance?.send('chat', { text, emote })
+    sendChatMessage: (text, emote, mentionedPlayerIds) => {
+      activeRoomInstance?.send('chat', { text, emote, mentionedPlayerIds })
     },
 
     reportOnlineActivity: () => {
@@ -2902,6 +2923,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set((curr) => ({
         liveChatToasts: curr.liveChatToasts.filter((t) => t.id !== id),
       })),
+    dismissMentionAlert: () => set({ mentionAlert: null }),
 
     clearOnlineError: () => set({ onlineError: null }),
 

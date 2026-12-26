@@ -85,6 +85,7 @@ export interface ChatMessage {
   senderColor: string
   text: string
   emote?: string
+  mentionedPlayerIds?: string[]
   timestamp: number
 }
 
