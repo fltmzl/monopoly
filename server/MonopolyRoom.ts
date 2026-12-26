@@ -82,6 +82,7 @@ const VALID_TOKENS: TokenShape[] = [
   'lion',
   'monkey',
   'supra',
+  'shinchan',
 ]
 const BOT_NAMES = ['Baron', 'Mina', 'Rex', 'Kira', 'Zane', 'Luna', 'Bimo', 'Vivi']
 
