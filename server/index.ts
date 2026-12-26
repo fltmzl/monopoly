@@ -162,8 +162,13 @@ const gameServer = new Server({
     maxPayload: 1024 * 1024,
   }),
   express: (app) => {
+    app.disable('x-powered-by')
     app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
       applyAntiCrawlHeaders(res, false)
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('X-Frame-Options', 'DENY')
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
       const allowedOrigin = resolveAllowedCorsOrigin(req)
       if (allowedOrigin) {
         res.setHeader('Access-Control-Allow-Origin', allowedOrigin)

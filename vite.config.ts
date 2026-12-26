@@ -79,11 +79,14 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.setHeader('X-Frame-Options', 'DENY')
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+        res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         const cleanPath = (req.url ?? '/').split('?')[0] || '/'
         if (!isAllowedPreviewPath(cleanPath)) {
           res.statusCode = 404
           res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
-          res.setHeader('X-Content-Type-Options', 'nosniff')
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
           const accept = String(req.headers?.accept ?? '')
           const looksLikeProbe = /\/\.|\.(php|env|git|sql|bak|ini|yml|yaml|json|xml|txt)$/i.test(cleanPath)
