@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   MAX_COMPLEX_INVESTOR_SHARE,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
@@ -1014,7 +1014,7 @@ export function CardTargetModal() {
                   .map((t) => `${t.name} ${t.shortName}`)
                   .join(' ')
                 const haystack =
-                  `${item.group} ${COLOR_GROUP_LABELS[item.group]} ${item.ownerNames.join(' ')} ${groupTilesText}`.toLowerCase()
+                  `${item.group} ${getColorGroupLabel(item.group, game.config)} ${item.ownerNames.join(' ')} ${groupTilesText}`.toLowerCase()
                 return haystack.includes(q)
               })
               if (filtered.length === 0) {
@@ -1042,7 +1042,7 @@ export function CardTargetModal() {
                       className="h-4 w-4 shrink-0 rounded border border-white/60"
                       style={{ backgroundColor: COLOR_GROUP_HEX[item.group] }}
                     />
-                    <span>{COLOR_GROUP_LABELS[item.group]}</span>
+                    <span>{getColorGroupLabel(item.group, game.config)}</span>
                     {item.totalHouses > 0 && (
                       <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] text-amber-200">
                         {item.totalHouses} Bangunan

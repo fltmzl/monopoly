@@ -257,6 +257,30 @@ export const COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
   amber: 'Emas (Uni Emirat Arab)',
 }
 
+export const JATENG_COLOR_GROUP_LABELS: Record<ColorGroup, string> = {
+  brown: 'Cokelat (Brebes)',
+  teal: 'Toska (Pemalang)',
+  lightBlue: 'Biru Muda (Pekalongan)',
+  pink: 'Pink (Cilacap)',
+  violet: 'Ungu (Kebumen)',
+  orange: 'Oranye (Kudus)',
+  red: 'Merah (Magelang)',
+  yellow: 'Kuning (Semarang)',
+  green: 'Hijau (Solo)',
+  amber: 'Emas (Yogyakarta)',
+  darkBlue: 'Biru Tua (Purwokerto)',
+}
+
+export function getColorGroupLabel(
+  group: ColorGroup,
+  configOrPreset?: Partial<GameConfig> | BoardPreset | null,
+): string {
+  if (getBoardPreset(configOrPreset) === 'jateng_56') {
+    return JATENG_COLOR_GROUP_LABELS[group] ?? COLOR_GROUP_LABELS[group]
+  }
+  return COLOR_GROUP_LABELS[group]
+}
+
 export function matchesTileSearchQuery(
   tile: Tile,
   rawQuery: string,
@@ -264,7 +288,9 @@ export function matchesTileSearchQuery(
 ): boolean {
   const q = rawQuery.trim().toLowerCase()
   if (!q) return true
-  const groupLabel = tile.group ? COLOR_GROUP_LABELS[tile.group].toLowerCase() : ''
+  const groupLabel = tile.group
+    ? `${COLOR_GROUP_LABELS[tile.group]} ${JATENG_COLOR_GROUP_LABELS[tile.group]}`.toLowerCase()
+    : ''
   const groupKey = tile.group ? tile.group.toLowerCase() : ''
   const typeLabel =
     tile.type === 'railroad'

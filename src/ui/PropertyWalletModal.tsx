@@ -18,7 +18,7 @@ import {
 import {
   CHANCE_CARDS,
   COLOR_GROUP_HEX,
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   COMMUNITY_CHEST_CARDS,
   MAX_COMPLEX_INVESTOR_SHARE,
   MAX_PLAYER_INVESTED_COMPLEXES,
@@ -114,7 +114,7 @@ function WalletInvestmentCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 font-display text-xs font-extrabold text-amber-200">
             <span>
-              Saham Investor {inv.sharePercent}% • {COLOR_GROUP_LABELS[grp]}
+              Saham Investor {inv.sharePercent}% • {getColorGroupLabel(grp, game.config)}
             </span>
             {isFullFreeRent ? (
               <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] text-emerald-200">

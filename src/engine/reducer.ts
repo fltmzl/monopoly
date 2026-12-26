@@ -2,6 +2,7 @@ import {
   BOARD_SIZE,
   BOARD_TILES,
   COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   MAX_PLAYERS,
   MIN_PLAYERS,
   RAILROAD_RENT_LEVELS,
@@ -4052,7 +4053,7 @@ function handleRespondInvestmentOffer(
     return { state, events: [] }
   }
 
-  const label = COLOR_GROUP_LABELS[offer.group]
+  const label = getColorGroupLabel(offer.group, state.config)
   const requestedDelta = Number.isFinite(rawSharePercent) ? Math.floor(rawSharePercent) : 0
   if (requestedDelta <= 0) {
     return {
@@ -4197,7 +4198,7 @@ function handleSellInvestmentShare(
   const soldPercent = Math.floor(rawSharePercent)
   const remainingPercent = check.remainingPercent
   const refund = check.refund
-  const label = COLOR_GROUP_LABELS[group]
+  const label = getColorGroupLabel(group, state.config)
   const ownerId = getComplexSingleOwner(state.owners, group)
   const owner = ownerId ? state.players.find((p) => p.id === ownerId) : undefined
 
@@ -4318,7 +4319,7 @@ function resolveTradeComplexInvestors(
       nextInvestorId = tradeInvestorTransfers.fromPlayerId
     }
 
-    const label = COLOR_GROUP_LABELS[grp]
+    const label = getColorGroupLabel(grp, state.config)
     if (newOwnerId === nextInvestorId) {
       const ownerName = state.players.find((p) => p.id === newOwnerId)?.name ?? 'Pemilik'
       events.push({
@@ -4650,7 +4651,9 @@ function resolveTileLanding(
         !state.reverseRentCasterId,
     )
     if (isReturningInvestor && activeInv && activeInv.sharePercent >= MAX_COMPLEX_INVESTOR_SHARE) {
-      const label = landedTile.group ? COLOR_GROUP_LABELS[landedTile.group] : landedTile.shortName
+      const label = landedTile.group
+        ? getColorGroupLabel(landedTile.group, state.config)
+        : landedTile.shortName
       const message = `💼 Investor Bebas Sewa! ${player.name} (${activeInv.sharePercent}% saham ${label}) singgah gratis ($0) di ${landedTile.name}!`
       events.push({ type: 'INFO_NOTICE', playerId, tileId: landedTile.id, message })
       const baseFreeInvState: GameState = {
@@ -5751,7 +5754,7 @@ function handleBuildGroupHouses(
     })
   }
   if (split.investor && split.investorCost > 0) {
-    const grpLabel = group ? COLOR_GROUP_LABELS[group] : 'Komplek'
+    const grpLabel = group ? getColorGroupLabel(group, state.config) : 'Komplek'
     pushCashFlow(
       events,
       { kind: 'player', playerId: split.investor.id },
@@ -5774,7 +5777,7 @@ function handleBuildGroupHouses(
       plan.totalCost,
       shortfall,
       complexOwnerId,
-      `Bangun Sekomplek ${COLOR_GROUP_LABELS[group]}`,
+      `Bangun Sekomplek ${getColorGroupLabel(group, state.config)}`,
       events,
     )
     nextComplexInvestors = dil.complexInvestors
@@ -6726,7 +6729,7 @@ function handleDeclareBankrupt(state: GameState, currentPlayer: Player): Reducer
         { kind: 'player', playerId: currentPlayer.id },
         { kind: 'player', playerId: investorPlayer.id },
         cashSplit.investorShare,
-        `Bagi Hasil Sisa Kas Bangkrut (${COLOR_GROUP_LABELS[debtTile.group]})`,
+        `Bagi Hasil Sisa Kas Bangkrut (${getColorGroupLabel(debtTile.group, state.config)})`,
       )
       bankruptDividendLog = `💼 Sisa kas bangkrut $${paid} dibagi: ${creditor.name} +$${cashSplit.ownerShare}, Investor ${investorPlayer.name} +$${cashSplit.investorShare} (aset properti tetap ke ${creditor.name}).`
     }
@@ -6990,7 +6993,7 @@ function settleCreditorRentPayment(
       { kind: 'player', playerId: payer.id },
       { kind: 'player', playerId: investorPlayer.id },
       split.investorShare,
-      `Dividen Investor ${COLOR_GROUP_LABELS[tile.group]}`,
+      `Dividen Investor ${getColorGroupLabel(tile.group, state.config)}`,
     )
   }
 
@@ -8603,7 +8606,7 @@ function handleApplyDrawnCard(state: GameState, currentPlayer: Player): ReducerR
             type: 'CASH_ADJUSTED',
             playerId: investorPlayer.id,
             delta: -investorPart,
-            reason: `Patungan ${card.title} (${COLOR_GROUP_LABELS[grp]})`,
+            reason: `Patungan ${card.title} (${getColorGroupLabel(grp, workingState.config)})`,
           })
           pushCashFlow(
             events,

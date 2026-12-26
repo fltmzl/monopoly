@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeftRight, Briefcase, Check, Eye, KeyRound, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   MAX_PLAYER_INVESTED_COMPLEXES,
   computeComplexValuation,
   computeInvestorSellRefund,
@@ -91,7 +91,7 @@ function TradeAssetList({
             />
             <Briefcase className="h-3 w-3 shrink-0 text-amber-300" />
             <span className="truncate">
-              Saham {COLOR_GROUP_LABELS[grp] ?? grp} ({inv?.sharePercent ?? '?'}% Full)
+              Saham {getColorGroupLabel(grp, boardConfig) ?? grp} ({inv?.sharePercent ?? '?'}% Full)
             </span>
           </div>
         )
@@ -219,6 +219,7 @@ function TradeAssetColumn({
   groupHasBuildings: (tileId: number) => boolean
   variant: 'offer' | 'request'
 }) {
+  const boardConfig = useGameStore((s) => s.game.config)
   const [searchQuery, setSearchQuery] = useState('')
   const isOffer = variant === 'offer'
   const filteredTiles = tiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery))
@@ -365,7 +366,7 @@ function TradeAssetColumn({
                     style={{ backgroundColor: COLOR_GROUP_HEX[grp] }}
                   />
                   <span className="truncate">
-                    Saham {COLOR_GROUP_LABELS[grp] ?? grp} ({inv.sharePercent}%)
+                    Saham {getColorGroupLabel(grp, boardConfig) ?? grp} ({inv.sharePercent}%)
                   </span>
                 </span>
                 <span className="ml-2 shrink-0 text-[10px] font-extrabold text-amber-200">

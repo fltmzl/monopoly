@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   MAX_COMPLEX_INVESTOR_SHARE,
   MAX_PLAYER_INVESTED_COMPLEXES,
   calculateTileRent,
@@ -80,7 +80,7 @@ export function InvestorOfferModal() {
   const owner = game.players.find((p) => p.id === offer.ownerId)
   const groupTiles = getColorGroupTiles(offer.group, game.config)
   const groupColor = COLOR_GROUP_HEX[offer.group]
-  const groupLabel = COLOR_GROUP_LABELS[offer.group]
+  const groupLabel = getColorGroupLabel(offer.group, game.config)
   const countryCode = groupTiles.find((t) => t.countryCode)?.countryCode
   const isTopUp = offer.currentSharePercent > 0
   const heldComplexCount = countPlayerInvestments(game, currentPlayer.id)

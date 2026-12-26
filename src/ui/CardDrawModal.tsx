@@ -357,10 +357,22 @@ export function CardDrawModal() {
               initial={{ rotateY: 180, scale: 0.85 }}
               animate={{ rotateY: isFlipped ? 180 : 0, scale: 1 }}
               transition={{ type: 'spring', stiffness: 230, damping: 21 }}
-              className="relative h-full w-full [transform-style:preserve-3d]"
+              style={{ transformStyle: 'preserve-3d', WebkitTransformStyle: 'preserve-3d' }}
+              className="relative h-full w-full"
             >
               {/* FRONT FACE: Real Printed White Physical Card (Image #1 style) */}
-              <div className="absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[26px] border-4 border-white bg-[#f8fafc] p-5 text-slate-900 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.65)] [backface-visibility:hidden]">
+              <div
+                style={{
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  transform: 'rotateY(0deg) translateZ(1px)',
+                  visibility: isFlipped ? 'hidden' : 'visible',
+                  pointerEvents: isFlipped ? 'none' : 'auto',
+                }}
+                className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[26px] border-4 border-white bg-[#f8fafc] p-5 text-slate-900 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.65)] transition-opacity duration-150 ${
+                  isFlipped ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
                 <CardPaperPattern />
 
                 {/* Top Deck Header + Drawer tag */}
@@ -407,7 +419,16 @@ export function CardDrawModal() {
 
               {/* BACK FACE: Matching 3D Board Card Deck */}
               <div
-                className={`absolute inset-0 flex flex-col items-center justify-center rounded-[26px] border-8 border-white p-6 text-center text-white shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.65)] [transform:rotateY(180deg)] [backface-visibility:hidden] ${
+                style={{
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  transform: 'rotateY(180deg) translateZ(1px)',
+                  visibility: isFlipped ? 'visible' : 'hidden',
+                  pointerEvents: isFlipped ? 'auto' : 'none',
+                }}
+                className={`absolute inset-0 flex flex-col items-center justify-center rounded-[26px] border-8 border-white p-6 text-center text-white shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.65)] transition-opacity duration-150 ${
+                  isFlipped ? 'opacity-100' : 'opacity-0'
+                } ${
                   isChance
                     ? 'bg-gradient-to-br from-emerald-500 to-emerald-800'
                     : 'bg-gradient-to-br from-rose-500 to-red-800'

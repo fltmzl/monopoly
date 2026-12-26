@@ -51,7 +51,7 @@ import {
   type DiceSimulationResult,
 } from '../scene/dicePhysics'
 import {
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   DEFAULT_GAME_CONFIG,
   DEFAULT_TEAM_COLORS,
   PLAYER_COLORS,
@@ -499,7 +499,7 @@ function pickBannerFromEvents(
   if (invested) {
     const invP = state.players.find((p) => p.id === invested.playerId)
     const ownP = state.players.find((p) => p.id === invested.ownerId)
-    const grpLabel = COLOR_GROUP_LABELS[invested.group]
+    const grpLabel = getColorGroupLabel(invested.group, state.config)
     return {
       title: invested.isTopUp
         ? `📈 TOP-UP SAHAM ${invested.totalPercent}%!`
@@ -514,7 +514,7 @@ function pickBannerFromEvents(
   const diluted = events.find((e) => e.type === 'INVESTMENT_DILUTED')
   if (diluted) {
     const invP = state.players.find((p) => p.id === diluted.investorId)
-    const grpLabel = COLOR_GROUP_LABELS[diluted.group]
+    const grpLabel = getColorGroupLabel(diluted.group, state.config)
     return {
       title: `📉 DILUSI SAHAM ${diluted.oldPercent}% → ${diluted.newPercent}%`,
       subtitle: `${invP?.name ?? 'Investor'} gagal patungan ${diluted.reason} di ${grpLabel}`,
@@ -526,7 +526,7 @@ function pickBannerFromEvents(
   const invSold = events.find((e) => e.type === 'INVESTMENT_SOLD')
   if (invSold) {
     const invP = state.players.find((p) => p.id === invSold.investorId)
-    const grpLabel = COLOR_GROUP_LABELS[invSold.group]
+    const grpLabel = getColorGroupLabel(invSold.group, state.config)
     return {
       title: `💵 SAHAM DIJUAL +$${invSold.refund.toLocaleString()}!`,
       subtitle: `${invP?.name ?? 'Investor'} cairkan ${invSold.soldPercent}% saham ${grpLabel}${invSold.remainingPercent > 0 ? ` (sisa ${invSold.remainingPercent}%)` : ' (lepas penuh)'}`,

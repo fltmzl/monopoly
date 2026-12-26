@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
-  COLOR_GROUP_LABELS,
+  getColorGroupLabel,
   getBoardTiles,
   getTileById,
   matchesTileSearchQuery,
@@ -83,7 +83,7 @@ function AmnestyOfferBuilder({
     }
     return [...groups.entries()].map(([group, tiles]) => ({
       group,
-      label: COLOR_GROUP_LABELS[group],
+      label: getColorGroupLabel(group, game.config),
       hex: COLOR_GROUP_HEX[group],
       tiles,
       isFullComplex: ownsFullColorGroup(game.owners, debtorId, group, boardTiles),

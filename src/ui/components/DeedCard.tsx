@@ -199,10 +199,22 @@ export function DeedCard({
         <motion.div
           animate={{ rotateY: isFlipped ? 180 : 0 }}
           transition={{ type: 'spring', stiffness: 250, damping: 22 }}
-          className="relative h-full w-full [transform-style:preserve-3d]"
+          style={{ transformStyle: 'preserve-3d', WebkitTransformStyle: 'preserve-3d' }}
+          className="relative h-full w-full"
         >
           {/* ================= FRONT FACE (Kartu Hak Milik) ================= */}
-          <div className="absolute inset-0 rounded-[26px] bg-white p-2.5 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [backface-visibility:hidden] short:rounded-[20px] short:p-2">
+          <div
+            style={{
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              transform: 'rotateY(0deg) translateZ(1px)',
+              visibility: isFlipped ? 'hidden' : 'visible',
+              pointerEvents: isFlipped ? 'none' : 'auto',
+            }}
+            className={`absolute inset-0 rounded-[26px] bg-white p-2.5 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] transition-opacity duration-150 short:rounded-[20px] short:p-2 ${
+              isFlipped ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
             <div
               className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[18px] short:rounded-[14px]"
               style={{ backgroundColor: complexColor }}
@@ -359,7 +371,18 @@ export function DeedCard({
           </div>
 
           {/* ================= BACK FACE (Daftar Biaya Sewa) ================= */}
-          <div className="absolute inset-0 flex flex-col justify-between overflow-y-auto rounded-[26px] border-4 border-white bg-[#f8fafc] p-5 text-slate-800 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] [transform:rotateY(180deg)] [backface-visibility:hidden] short:rounded-[20px] short:p-3">
+          <div
+            style={{
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              transform: 'rotateY(180deg) translateZ(1px)',
+              visibility: isFlipped ? 'visible' : 'hidden',
+              pointerEvents: isFlipped ? 'auto' : 'none',
+            }}
+            className={`absolute inset-0 flex flex-col justify-between overflow-y-auto rounded-[26px] border-4 border-white bg-[#f8fafc] p-5 text-slate-800 shadow-[0_12px_0_#1e293b,0_25px_50px_rgba(0,0,0,0.6)] transition-opacity duration-150 short:rounded-[20px] short:p-3 ${
+              isFlipped ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
             {/* Header */}
             <div className="flex items-start justify-between gap-2">
               <div>
