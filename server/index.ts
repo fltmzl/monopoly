@@ -687,6 +687,72 @@ const gameServer = new Server({
         },
       )
 
+      let dashboardCache: { ts: number; data: Record<string, unknown> } | null = null
+      const DASHBOARD_CACHE_TTL_MS = 10_000
+
+      app.get(
+        `${ADMIN_PORTAL_PATH}/api/dashboard`,
+        (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          const parsedUrl = new URL(req.url ?? '/', 'http://localhost')
+          const forceRefresh = parsedUrl.searchParams.get('refresh') === '1'
+          const now = Date.now()
+          if (!forceRefresh && dashboardCache && now - dashboardCache.ts < DASHBOARD_CACHE_TTL_MS) {
+            res.json({
+              ...dashboardCache.data,
+              adminUsername: admin.username,
+              cached: true,
+            })
+            return
+          }
+
+          const dbStats = defaultLeaderboardStore.getDashboardStats(
+            SUPERADMIN_USERNAME?.toLowerCase(),
+          )
+          const allSaves = defaultSaveStore.listSaves()
+          let liveRooms = 0
+          let pausedSaves = 0
+          const boardCounts: Record<string, number> = {
+            standard_40: 0,
+            mega_56: 0,
+            jateng_56: 0,
+          }
+          for (const s of allSaves) {
+            const activeMeta = MonopolyRoom.getActiveRoomMeta(s.saveId)
+            if (activeMeta?.hasConnectedClient) liveRooms += 1
+            else pausedSaves += 1
+            const preset = s.boardPreset || 'standard_40'
+            boardCounts[preset] = (boardCounts[preset] ?? 0) + 1
+          }
+          const mem = process.memoryUsage()
+          const payload = {
+            generatedAt: now,
+            ...dbStats,
+            saves: {
+              total: allSaves.length,
+              live: liveRooms,
+              paused: pausedSaves,
+              boardCounts,
+            },
+            server: {
+              uptimeSec: Math.floor(process.uptime()),
+              rssMb: Math.round(mem.rss / (1024 * 1024)),
+              heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+              nodeVersion: process.version,
+            },
+          }
+          dashboardCache = { ts: now, data: payload }
+          res.json({ ...payload, adminUsername: admin.username, cached: false })
+        },
+      )
+
       app.get(
         `${ADMIN_PORTAL_PATH}/api/accounts`,
         (
@@ -698,10 +764,37 @@ const gameServer = new Server({
         ) => {
           const admin = requireAdminToken(req, res)
           if (!admin) return
-          const accounts = defaultLeaderboardStore
+          const parsedUrl = new URL(req.url ?? '/', 'http://localhost')
+          const q = (parsedUrl.searchParams.get('q') ?? '').trim().toLowerCase()
+          const filter = (parsedUrl.searchParams.get('filter') ?? 'all').trim().toLowerCase()
+          const rawLimit = Number(parsedUrl.searchParams.get('limit') ?? 30)
+          const limit = Number.isFinite(rawLimit)
+            ? Math.max(1, Math.min(200, Math.floor(rawLimit)))
+            : 30
+          const rawPage = Number(parsedUrl.searchParams.get('page') ?? 1)
+          const reqPage = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1
+
+          const allAccounts = defaultLeaderboardStore
             .listAllAccountsForAdmin()
             .filter((acc) => !isSuperAdminUser(acc.username))
-          res.json({ adminUsername: admin.username, accounts })
+          const stats = {
+            total: allAccounts.length,
+            noPass: allAccounts.filter((a) => !a.hasPassword).length,
+            mustChange: allAccounts.filter((a) => a.mustChangePassword).length,
+          }
+          const filtered = allAccounts.filter((a) => {
+            if (filter === 'no_pass' && a.hasPassword) return false
+            if (filter === 'must_change' && (!a.hasPassword || !a.mustChangePassword)) return false
+            if (filter === 'ok' && (!a.hasPassword || a.mustChangePassword)) return false
+            if (q && !a.username.toLowerCase().includes(q)) return false
+            return true
+          })
+          const total = filtered.length
+          const totalPages = Math.max(1, Math.ceil(total / limit))
+          const page = Math.min(reqPage, totalPages)
+          const start = (page - 1) * limit
+          const accounts = filtered.slice(start, start + limit)
+          res.json({ adminUsername: admin.username, accounts, total, page, limit, totalPages, stats })
         },
       )
 
@@ -782,7 +875,17 @@ const gameServer = new Server({
         ) => {
           const admin = requireAdminToken(req, res)
           if (!admin) return
-          const saves = defaultSaveStore.listSaves().map((summary) => {
+          const parsedUrl = new URL(req.url ?? '/', 'http://localhost')
+          const q = (parsedUrl.searchParams.get('q') ?? '').trim().toLowerCase()
+          const filter = (parsedUrl.searchParams.get('filter') ?? 'all').trim().toLowerCase()
+          const rawLimit = Number(parsedUrl.searchParams.get('limit') ?? 30)
+          const limit = Number.isFinite(rawLimit)
+            ? Math.max(1, Math.min(200, Math.floor(rawLimit)))
+            : 30
+          const rawPage = Number(parsedUrl.searchParams.get('page') ?? 1)
+          const reqPage = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1
+
+          const allSaves = defaultSaveStore.listSaves().map((summary) => {
             const activeMeta = MonopolyRoom.getActiveRoomMeta(summary.saveId)
             return {
               ...summary,
@@ -791,7 +894,30 @@ const gameServer = new Server({
               activeStatus: activeMeta?.activeStatus ?? null,
             }
           })
-          res.json({ saves })
+          const liveCount = allSaves.filter((s) => s.hasConnectedClient).length
+          const stats = {
+            total: allSaves.length,
+            live: liveCount,
+            paused: allSaves.length - liveCount,
+          }
+          const filtered = allSaves.filter((s) => {
+            if (filter === 'live' && !s.hasConnectedClient) return false
+            if (filter === 'paused' && s.hasConnectedClient) return false
+            if (q) {
+              const playersText = (s.players ?? []).map((p) => p.name ?? '').join(' ')
+              const hay = [s.saveId, s.hostUsername ?? '', s.roomCodeOrigin ?? '', playersText]
+                .join(' ')
+                .toLowerCase()
+              if (!hay.includes(q)) return false
+            }
+            return true
+          })
+          const total = filtered.length
+          const totalPages = Math.max(1, Math.ceil(total / limit))
+          const page = Math.min(reqPage, totalPages)
+          const start = (page - 1) * limit
+          const saves = filtered.slice(start, start + limit)
+          res.json({ saves, total, page, limit, totalPages, stats })
         },
       )
 

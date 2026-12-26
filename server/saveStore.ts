@@ -100,6 +100,7 @@ export function toSavedSessionSummary(payload: SavedSessionPayload): SavedSessio
     saveId: payload.saveId,
     roomCodeOrigin: payload.roomCodeOrigin,
     hostUsername,
+    boardPreset: payload.gameConfig?.boardPreset ?? payload.gameState.config?.boardPreset ?? 'standard_40',
     turnNumber: payload.gameState.turnNumber,
     phase: payload.gameState.phase,
     pauseReason: payload.pauseReason,
