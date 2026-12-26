@@ -1311,6 +1311,19 @@ export class MonopolyRoom extends Room {
       throw new Error('Sesi room ini telah disimpan & dijeda. Lanjutkan dari daftar Sesi Tersimpan.')
     }
 
+    const superAdminLower = (process.env.SUPERADMIN_USERNAME ?? '').trim().toLowerCase()
+    if (superAdminLower) {
+      const tokenProfile = options.authToken
+        ? defaultLeaderboardStore.getProfileByToken(options.authToken)
+        : null
+      const candidateName = (tokenProfile?.username ?? options.name ?? '').trim().toLowerCase()
+      if (candidateName && candidateName === superAdminLower) {
+        throw new Error(
+          'Akun Superadmin khusus manajemen portal dan tidak dapat ikut bermain Monopoly.',
+        )
+      }
+    }
+
     // 0. Check one-time QR Handoff Token (allows switching to phone & authorizing return back later)
     if (options.handoffToken) {
       const tokenData = this.handoffTokens.get(options.handoffToken)

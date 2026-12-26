@@ -951,17 +951,29 @@ export function createLeaderboardStore(customDbPath?: string) {
     })
   }
 
-  function getLeaderboard(limit = 50): LeaderboardEntry[] {
+  function getLeaderboard(limit = 50, excludeUsernames?: string[]): LeaderboardEntry[] {
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
+    const excludedLowers = Array.from(
+      new Set(
+        (excludeUsernames ?? [])
+          .map((u) => (typeof u === 'string' ? u.trim().toLowerCase() : ''))
+          .filter(Boolean),
+      ),
+    )
+    const whereClause =
+      excludedLowers.length > 0
+        ? `WHERE p.username_lower NOT IN (${excludedLowers.map(() => '?').join(', ')})`
+        : ''
     const rows = db
       .prepare(
         `SELECT p.username_lower, p.username, p.total_wins, p.total_matches, p.equipped_dice, p.last_win_at,
                 (SELECT COUNT(*) FROM player_dice_unlocks u WHERE u.username_lower = p.username_lower) AS unlock_count
          FROM player_profiles p
+         ${whereClause}
          ORDER BY p.total_wins DESC, p.last_win_at ASC, p.created_at ASC
          LIMIT ?`,
       )
-      .all(safeLimit) as {
+      .all(...excludedLowers, safeLimit) as {
       username_lower: string
       username: string
       total_wins: number

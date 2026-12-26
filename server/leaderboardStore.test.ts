@@ -342,6 +342,11 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       store.ensureSuperAdminAccount('sa_test999', 'AdminPass123')
       const user = store.registerUsername('LegacyPlayer', 'oldpass123')
 
+      // Superadmin can be excluded from leaderboard
+      const lbExcluded = store.getLeaderboard(20, ['sa_test999'])
+      expect(lbExcluded.some((e) => e.username === 'sa_test999')).toBe(false)
+      expect(lbExcluded.some((e) => e.username === 'LegacyPlayer')).toBe(true)
+
       // Admin sets temporary password -> revokes old tokens & forces password change
       const reset = store.adminSetTemporaryPassword('LegacyPlayer')
       expect(reset.temporaryPassword.length).toBeGreaterThanOrEqual(8)

@@ -238,6 +238,12 @@ const gameServer = new Server({
         }
         try {
           const body = (await readJsonBody(req)) as { username?: string; password?: string }
+          if (isSuperAdminUser(body?.username)) {
+            res.status(403).json({
+              error: 'Akun Superadmin khusus manajemen portal dan tidak dapat digunakan untuk bermain.',
+            })
+            return
+          }
           const session = defaultLeaderboardStore.loginWithUsername(body?.username, body?.password)
           res.json(session)
         } catch (err) {
@@ -291,6 +297,12 @@ const gameServer = new Server({
           res.status(401).json({ error: 'Sesi login tidak valid atau kedaluwarsa.' })
           return
         }
+        if (isSuperAdminUser(profile.username)) {
+          res.status(403).json({
+            error: 'Akun Superadmin khusus manajemen portal dan tidak dapat digunakan untuk bermain.',
+          })
+          return
+        }
         res.json({ profile })
       },
     )
@@ -339,6 +351,7 @@ const gameServer = new Server({
         const limit = Number(req.query?.limit)
         const entries = defaultLeaderboardStore.getLeaderboard(
           Number.isFinite(limit) && limit > 0 ? limit : 50,
+          SUPERADMIN_USERNAME ? [SUPERADMIN_USERNAME] : [],
         )
         res.json({ leaderboard: entries })
       },
@@ -658,7 +671,9 @@ const gameServer = new Server({
         ) => {
           const admin = requireAdminToken(req, res)
           if (!admin) return
-          const accounts = defaultLeaderboardStore.listAllAccountsForAdmin()
+          const accounts = defaultLeaderboardStore
+            .listAllAccountsForAdmin()
+            .filter((acc) => !isSuperAdminUser(acc.username))
           res.json({ adminUsername: admin.username, accounts })
         },
       )
