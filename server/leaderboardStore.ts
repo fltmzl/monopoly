@@ -374,6 +374,31 @@ export function createLeaderboardStore(customDbPath?: string) {
     return Number(res.changes) > 0
   }
 
+  function deleteAccountByToken(token: unknown, confirmUsername?: unknown): { deletedUsername: string } {
+    const profile = getProfileByToken(token)
+    if (!profile) {
+      throw new AccountStoreError('Login terlebih dahulu dengan akun yang ingin dihapus.', 401)
+    }
+    const cleanConfirm = typeof confirmUsername === 'string' ? confirmUsername.trim().toLowerCase() : ''
+    const usernameLower = profile.username.toLowerCase()
+    if (!cleanConfirm || cleanConfirm !== usernameLower) {
+      throw new AccountStoreError(
+        `Ketik ulang username "${profile.username}" untuk konfirmasi penghapusan akun.`,
+        400,
+      )
+    }
+    return runInTransaction(() => {
+      db.prepare('DELETE FROM match_team_winners WHERE username_lower = ?').run(usernameLower)
+      const res = db
+        .prepare('DELETE FROM player_profiles WHERE username_lower = ?')
+        .run(usernameLower)
+      if (Number(res.changes) <= 0) {
+        throw new AccountStoreError('Akun tidak ditemukan.', 404)
+      }
+      return { deletedUsername: profile.username }
+    })
+  }
+
   function syncProfileAppearance(
     token: unknown,
     patch: { color?: string; token?: TokenShape },
@@ -717,6 +742,7 @@ export function createLeaderboardStore(customDbPath?: string) {
     getProfileByToken,
     getProfileByUsername,
     logoutToken,
+    deleteAccountByToken,
     syncProfileAppearance,
     equipDiceSkin,
     rollDiceGacha,

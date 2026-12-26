@@ -266,4 +266,40 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('deletes account permanently only when logged in with matching username confirmation', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-del-'))
+    const store = createLeaderboardStore(join(dir, 'test.sqlite'))
+    try {
+      const acc = store.registerUsername('TempUser')
+      const device2 = store.loginWithUsername('tempuser')
+
+      // Must be logged in
+      expect(() => store.deleteAccountByToken('', 'TempUser')).toThrowError(AccountStoreError)
+      expect(() => store.deleteAccountByToken('invalid-token-123456', 'TempUser')).toThrowError(
+        AccountStoreError,
+      )
+
+      // Must confirm matching username
+      expect(() => store.deleteAccountByToken(acc.authToken, '')).toThrowError(AccountStoreError)
+      expect(() => store.deleteAccountByToken(acc.authToken, 'OtherUser')).toThrowError(
+        AccountStoreError,
+      )
+
+      // Valid deletion removes profile, tokens, and leaderboard entry
+      const res = store.deleteAccountByToken(acc.authToken, 'tempuser')
+      expect(res.deletedUsername).toBe('TempUser')
+      expect(store.getProfileByToken(acc.authToken)).toBeNull()
+      expect(store.getProfileByToken(device2.authToken)).toBeNull()
+      expect(store.getProfileByUsername('TempUser')).toBeNull()
+      expect(store.getLeaderboard(20).some((e) => e.username === 'TempUser')).toBe(false)
+
+      // Username can be registered again cleanly
+      const reReg = store.registerUsername('TempUser')
+      expect(reReg.profile.username).toBe('TempUser')
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

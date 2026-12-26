@@ -297,7 +297,7 @@ export function LobbyModal() {
     if (screen === 'lobby' && (tab === 'online' || section === 'sesi') && !onlineRoomId) {
       void refreshSavedSessions()
     }
-  }, [screen, tab, section, onlineRoomId, refreshSavedSessions])
+  }, [screen, tab, section, onlineRoomId, accountProfile?.username, refreshSavedSessions])
 
   useEffect(() => {
     if (!onlineRoomId || !localPlayerId) return
@@ -619,8 +619,14 @@ export function LobbyModal() {
             },
             {
               id: 'sesi' as const,
-              label: `Sesi (${savedSessions.length})`,
-              shortLabel: `Sesi(${savedSessions.length})`,
+              label:
+                accountProfile && savedSessions.length > 0
+                  ? `Sesi (${savedSessions.length})`
+                  : 'Sesi',
+              shortLabel:
+                accountProfile && savedSessions.length > 0
+                  ? `Sesi(${savedSessions.length})`
+                  : 'Sesi',
               icon: Save,
               activeBg: 'bg-emerald-400 text-slate-950',
             },
@@ -1956,30 +1962,34 @@ export function LobbyModal() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <input
-                    ref={uploadInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => void handleUploadSaveFile(e)}
-                    className="hidden"
-                  />
-                  <GamePillButton
-                    tone="sky"
-                    onClick={() => uploadInputRef.current?.click()}
-                    className="rounded-xl px-2.5 py-1 text-[11px]"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Upload
-                  </GamePillButton>
-                  <GamePillButton
-                    tone="slate"
-                    onClick={() => void refreshSavedSessions()}
-                    className="rounded-xl px-2 py-1 text-[11px]"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${savedSessionsLoading ? 'animate-spin' : ''}`}
-                    />
-                  </GamePillButton>
+                  {accountProfile && (
+                    <>
+                      <input
+                        ref={uploadInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => void handleUploadSaveFile(e)}
+                        className="hidden"
+                      />
+                      <GamePillButton
+                        tone="sky"
+                        onClick={() => uploadInputRef.current?.click()}
+                        className="rounded-xl px-2.5 py-1 text-[11px]"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload
+                      </GamePillButton>
+                      <GamePillButton
+                        tone="slate"
+                        onClick={() => void refreshSavedSessions()}
+                        className="rounded-xl px-2 py-1 text-[11px]"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${savedSessionsLoading ? 'animate-spin' : ''}`}
+                        />
+                      </GamePillButton>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSection('lobby')}
@@ -1990,24 +2000,47 @@ export function LobbyModal() {
                 </div>
               </div>
 
-              {!accountProfile && (
-                <div className="rounded-2xl border border-amber-400/40 bg-amber-950/45 px-3 py-2 text-xs font-bold text-amber-200">
-                  Login Username dulu untuk melanjutkan atau bergabung ke room online.
+              {!accountProfile ? (
+                <div className="space-y-3 rounded-2xl border border-amber-400/35 bg-slate-900/80 px-4 py-6 text-center">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-500/15 text-amber-300">
+                    <Lock className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="font-display text-sm font-extrabold text-amber-200">
+                      Login untuk Melihat Sesi Kamu
+                    </div>
+                    <p className="text-xs font-semibold text-slate-400">
+                      Sesi tersimpan bersifat pribadi dan hanya muncul untuk akun yang ikut bermain di room tersebut.
+                    </p>
+                  </div>
+                  <GameButton
+                    variant="gold"
+                    size="sm"
+                    onClick={() => {
+                      setTab('online')
+                      setSection('lobby')
+                    }}
+                  >
+                    Masuk ke Akun
+                  </GameButton>
                 </div>
-              )}
-
-              {savedSessionsLoading && savedSessions.length === 0 ? (
+              ) : savedSessionsLoading && savedSessions.length === 0 ? (
                 <div className="flex items-center justify-center gap-2 py-6 text-xs font-bold text-slate-300">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Memuat sesi tersimpan...
                 </div>
               ) : savedSessions.length === 0 ? (
                 <div className="rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-6 text-center text-xs font-semibold text-slate-400">
-                  Belum ada sesi online tersimpan di server.
+                  Belum ada sesi tersimpan untuk akun <span className="font-extrabold text-sky-300">@{accountProfile.username}</span>.
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {savedSessions.map((save) => (
+                  {savedSessions.map((save) => {
+                    const isSaveHost = Boolean(
+                      save.hostUsername &&
+                        accountProfile.username.toLowerCase() === save.hostUsername.toLowerCase(),
+                    )
+                    return (
                     <div
                       key={save.saveId}
                       className="rounded-2xl border border-white/15 bg-slate-900/85 p-3"
@@ -2041,8 +2074,13 @@ export function LobbyModal() {
                               </GameBadge>
                             )}
                           </div>
-                          <div className="mt-0.5 text-[10px] font-semibold text-slate-400">
-                            {new Date(save.updatedAt).toLocaleString('id-ID')}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-400">
+                            <span>{new Date(save.updatedAt).toLocaleString('id-ID')}</span>
+                            {save.hostUsername && (
+                              <span className="inline-flex items-center gap-0.5 text-amber-300/90">
+                                • <Crown className="h-2.5 w-2.5" /> Host: @{save.hostUsername}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -2092,14 +2130,16 @@ export function LobbyModal() {
                           >
                             <Download className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            title="Hapus sesi"
-                            onClick={() => void deleteSavedSessionById(save.saveId)}
-                            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-rose-300 hover:bg-rose-950"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {isSaveHost && (
+                            <button
+                              type="button"
+                              title="Hapus sesi (Khusus Host)"
+                              onClick={() => void deleteSavedSessionById(save.saveId)}
+                              className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-2 text-rose-300 hover:bg-rose-950"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -2122,7 +2162,7 @@ export function LobbyModal() {
                         ))}
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
               )}
             </aside>

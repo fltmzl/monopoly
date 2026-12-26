@@ -47,7 +47,7 @@ import {
   type VictoryGachaState,
 } from '../src/multiplayer/protocol'
 import { defaultLeaderboardStore } from './leaderboardStore'
-import { defaultSaveStore, generateSaveId } from './saveStore'
+import { defaultSaveStore, generateSaveId, isUserAuthorizedForSave } from './saveStore'
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_CHAT_HISTORY = 50
@@ -90,6 +90,7 @@ export class MonopolyRoom extends Room {
 
   private status: 'waiting' | 'playing' = 'waiting'
   private hostSessionId: string | null = null
+  private hostAccountUsername: string | null = null
   private maxSeats = 4
   private gameConfig: GameConfig = { ...DEFAULT_GAME_CONFIG }
   private teamColors: Record<TeamId, string> = { ...DEFAULT_TEAM_COLORS }
@@ -137,6 +138,15 @@ export class MonopolyRoom extends Room {
       const saved = defaultSaveStore.loadSave(options.resumeSaveId)
       if (!saved) {
         throw new Error('Sesi tersimpan tidak ditemukan atau rusak.')
+      }
+      const requester = options.authToken
+        ? defaultLeaderboardStore.getProfileByToken(options.authToken)
+        : null
+      if (!requester) {
+        throw new Error('Login terlebih dahulu untuk melanjutkan sesi tersimpan.')
+      }
+      if (!isUserAuthorizedForSave(requester.username, saved)) {
+        throw new Error('Kamu tidak terdaftar sebagai peserta pada sesi tersimpan ini.')
       }
       const liveMeta = MonopolyRoom.getActiveRoomMeta(saved.saveId)
       if (liveMeta && !liveMeta.activePaused && liveMeta.hasConnectedClient) {
@@ -246,6 +256,8 @@ export class MonopolyRoom extends Room {
     this.matchId = `match-${saved.saveId}-${Date.now().toString(36)}`
     this.saveId = saved.saveId
     this.saveCreatedAt = saved.createdAt
+    this.hostAccountUsername =
+      saved.hostUsername ?? saved.seatBindings.find((b) => !b.wasBot)?.name ?? null
     this.maxSeats = saved.maxPlayers
     this.gameConfig = normalizeGameConfig(saved.gameConfig)
     this.gameState = normalizeGameState(saved.gameState, this.gameConfig)
@@ -339,10 +351,23 @@ export class MonopolyRoom extends Room {
     this.savedSeatBindings = bindings
     const now = Date.now()
     if (!this.saveCreatedAt) this.saveCreatedAt = now
+    const hostSeat = this.hostSessionId
+      ? this.seats.find((s) => s.sessionId === this.hostSessionId)
+      : null
+    const resolvedHostUsername =
+      this.hostAccountUsername ??
+      hostSeat?.accountUsername ??
+      hostSeat?.name ??
+      bindings.find((b) => !b.wasBot)?.name ??
+      null
+    if (!this.hostAccountUsername && resolvedHostUsername) {
+      this.hostAccountUsername = resolvedHostUsername
+    }
     const payload: SavedSessionPayload = {
       version: 1,
       saveId: this.saveId,
       roomCodeOrigin: this.roomId,
+      hostUsername: resolvedHostUsername,
       createdAt: this.saveCreatedAt,
       updatedAt: now,
       pauseReason,
@@ -1444,6 +1469,9 @@ export class MonopolyRoom extends Room {
 
     if (!this.hostSessionId) {
       this.hostSessionId = client.sessionId
+      if (!this.hostAccountUsername) {
+        this.hostAccountUsername = seat.accountUsername ?? seat.name
+      }
     }
 
     client.send('welcome', {

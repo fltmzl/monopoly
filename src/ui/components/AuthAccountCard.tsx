@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Loader2, Lock, LogIn, LogOut, Sparkles, Trophy, UserPlus } from 'lucide-react'
+import { AlertTriangle, Loader2, Lock, LogIn, LogOut, Sparkles, Trash2, Trophy, UserPlus } from 'lucide-react'
 import { DICE_SKINS, getPlayerTitleMeta, getTitleRecapSummary } from '../../engine'
 import { useGameStore } from '../../store/gameStore'
 import { GameBadge } from './GameBadge'
@@ -12,11 +12,14 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
   const registerAccountByUsername = useGameStore((s) => s.registerAccountByUsername)
   const loginAccountByUsername = useGameStore((s) => s.loginAccountByUsername)
   const logoutAccountSession = useGameStore((s) => s.logoutAccountSession)
+  const deleteAccountSession = useGameStore((s) => s.deleteAccountSession)
   const clearAccountError = useGameStore((s) => s.clearAccountError)
   const setDiceCollectionOpen = useGameStore((s) => s.setDiceCollectionOpen)
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [usernameInput, setUsernameInput] = useState('')
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('')
 
   if (accountProfile) {
     const dominantTitleMeta = getPlayerTitleMeta(accountProfile.dominantTitle)
@@ -31,9 +34,11 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             .filter(Boolean)
             .join(' • ')}`
         : undefined
+    const deleteUsernameMatches =
+      deleteConfirmInput.trim().toLowerCase() === accountProfile.username.toLowerCase()
 
     return (
-      <div className="rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
+      <div className="space-y-2.5 rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -84,15 +89,102 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void logoutAccountSession()}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 transition hover:border-rose-400/50 hover:text-rose-200"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Ganti Akun
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmOpen(false)
+                setDeleteConfirmInput('')
+                clearAccountError()
+                void logoutAccountSession()
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Ganti Akun
+            </button>
+            <button
+              type="button"
+              title="Hapus akun ini secara permanen"
+              onClick={() => {
+                clearAccountError()
+                setDeleteConfirmInput('')
+                setDeleteConfirmOpen((prev) => !prev)
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/70 hover:bg-rose-900/80"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hapus
+            </button>
+          </div>
         </div>
+
+        {deleteConfirmOpen && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!deleteUsernameMatches || accountLoading) return
+              const ok = await deleteAccountSession(deleteConfirmInput)
+              if (ok) {
+                setDeleteConfirmOpen(false)
+                setDeleteConfirmInput('')
+              }
+            }}
+            className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/55 p-2.5"
+          >
+            <div className="flex items-start gap-2 text-[11px] font-bold text-rose-100">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+              <span>
+                Hapus permanen akun <span className="font-black text-white">@{accountProfile.username}</span>?
+                Semua statistik menang, gelar, &amp; koleksi dadu akan dihapus dari server.
+              </span>
+            </div>
+
+            {accountError && (
+              <div className="rounded-lg border border-rose-300/40 bg-rose-950/80 px-2.5 py-1 text-[11px] font-bold text-rose-200">
+                {accountError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                maxLength={20}
+                value={deleteConfirmInput}
+                onChange={(e) => {
+                  if (accountError) clearAccountError()
+                  setDeleteConfirmInput(e.target.value)
+                }}
+                placeholder={`Ketik "${accountProfile.username}" untuk hapus...`}
+                className="min-w-[150px] flex-1 rounded-xl border border-rose-300/35 bg-slate-950/90 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-rose-400"
+              />
+              <button
+                type="button"
+                disabled={accountLoading}
+                onClick={() => {
+                  setDeleteConfirmOpen(false)
+                  setDeleteConfirmInput('')
+                  clearAccountError()
+                }}
+                className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={!deleteUsernameMatches || accountLoading}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {accountLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Hapus Permanen
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     )
   }

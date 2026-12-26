@@ -7,6 +7,7 @@ import {
   clearSavedReconnectInfo,
   clearStoredAccountSession,
   createOnlineRoom,
+  deleteAccountApi,
   deleteSavedSession,
   equipDiceSkinApi,
   fetchLeaderboardApi,
@@ -1223,6 +1224,7 @@ interface GameStoreState {
   registerAccountByUsername: (username: string) => Promise<boolean>
   loginAccountByUsername: (username: string) => Promise<boolean>
   logoutAccountSession: () => Promise<void>
+  deleteAccountSession: (confirmUsername: string) => Promise<boolean>
   clearAccountError: () => void
   setDiceCollectionOpen: (open: boolean) => void
   setLeaderboardOpen: (open: boolean) => void
@@ -2728,7 +2730,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     restoreAccountSession: async () => {
       const stored = getStoredAccountSession()
       if (!stored) {
-        set({ accountProfile: null, accountAuthToken: null })
+        set({ accountProfile: null, accountAuthToken: null, savedSessions: [] })
         return
       }
       set({ accountLoading: true })
@@ -2736,7 +2738,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const profile = await fetchSessionAccountApi(stored.authToken)
         if (!profile) {
           clearStoredAccountSession()
-          set({ accountProfile: null, accountAuthToken: null, accountLoading: false })
+          set({
+            accountProfile: null,
+            accountAuthToken: null,
+            accountLoading: false,
+            savedSessions: [],
+          })
           return
         }
         set({
@@ -2744,6 +2751,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           accountAuthToken: stored.authToken,
           accountLoading: false,
         })
+        void get().refreshSavedSessions()
       } catch {
         set({ accountLoading: false })
       }
@@ -2759,6 +2767,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           accountLoading: false,
           accountError: null,
         })
+        void get().refreshSavedSessions()
         return true
       } catch (err) {
         set({
@@ -2779,6 +2788,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           accountLoading: false,
           accountError: null,
         })
+        void get().refreshSavedSessions()
         return true
       } catch (err) {
         set({
@@ -2800,7 +2810,35 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         accountProfile: null,
         accountAuthToken: null,
         accountError: null,
+        savedSessions: [],
       })
+    },
+
+    deleteAccountSession: async (confirmUsername) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ accountError: 'Login terlebih dahulu dengan akun yang ingin dihapus.' })
+        return false
+      }
+      set({ accountLoading: true, accountError: null })
+      try {
+        await deleteAccountApi(token, confirmUsername)
+        set({
+          accountProfile: null,
+          accountAuthToken: null,
+          accountLoading: false,
+          accountError: null,
+          savedSessions: [],
+        })
+        void get().refreshLeaderboard()
+        return true
+      } catch (err) {
+        set({
+          accountLoading: false,
+          accountError: err instanceof Error ? err.message : 'Gagal menghapus akun.',
+        })
+        return false
+      }
     },
 
     clearAccountError: () => set({ accountError: null }),
@@ -2928,6 +2966,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     clearOnlineError: () => set({ onlineError: null }),
 
     refreshSavedSessions: async () => {
+      if (!get().accountProfile && !getStoredAccountSession()?.authToken) {
+        set({ savedSessions: [], savedSessionsLoading: false })
+        return
+      }
       set({ savedSessionsLoading: true })
       try {
         const saves = await fetchSavedSessions()

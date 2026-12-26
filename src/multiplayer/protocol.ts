@@ -117,6 +117,7 @@ export interface PendingClaimant {
 export interface SavedSessionSummary {
   saveId: string
   roomCodeOrigin: string
+  hostUsername?: string | null
   turnNumber: number
   phase: GameState['phase']
   pauseReason: PauseReason
@@ -132,6 +133,7 @@ export interface SavedSessionPayload {
   version: 1
   saveId: string
   roomCodeOrigin: string
+  hostUsername?: string | null
   createdAt: number
   updatedAt: number
   pauseReason: PauseReason

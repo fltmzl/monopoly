@@ -51,10 +51,55 @@ function toPublicBinding(binding: SavedSeatBinding): PublicSavedSeatBinding {
   }
 }
 
+export function resolveSaveHostUsername(
+  rawHost: unknown,
+  seatBindings: Pick<SavedSeatBinding, 'name' | 'wasBot'>[],
+): string | null {
+  if (typeof rawHost === 'string' && rawHost.trim()) {
+    return rawHost.trim()
+  }
+  const firstHuman = seatBindings.find((b) => !b.wasBot && b.name.trim())
+  return firstHuman ? firstHuman.name.trim() : null
+}
+
+export function isUserAuthorizedForSave(
+  username: string | null | undefined,
+  save: {
+    hostUsername?: string | null
+    players?: Pick<PublicSavedSeatBinding, 'name' | 'wasBot'>[]
+    seatBindings?: Pick<SavedSeatBinding, 'name' | 'wasBot'>[]
+  },
+): boolean {
+  const clean = typeof username === 'string' ? username.trim().toLowerCase() : ''
+  if (!clean) return false
+  if (save.hostUsername && save.hostUsername.trim().toLowerCase() === clean) {
+    return true
+  }
+  const participants = save.players ?? save.seatBindings ?? []
+  return participants.some((p) => !p.wasBot && p.name.trim().toLowerCase() === clean)
+}
+
+export function isUserHostOfSave(
+  username: string | null | undefined,
+  save: {
+    hostUsername?: string | null
+    players?: Pick<PublicSavedSeatBinding, 'name' | 'wasBot'>[]
+    seatBindings?: Pick<SavedSeatBinding, 'name' | 'wasBot'>[]
+  },
+): boolean {
+  const clean = typeof username === 'string' ? username.trim().toLowerCase() : ''
+  if (!clean) return false
+  const participants = save.seatBindings ?? save.players ?? []
+  const host = resolveSaveHostUsername(save.hostUsername, participants)
+  return Boolean(host && host.toLowerCase() === clean)
+}
+
 export function toSavedSessionSummary(payload: SavedSessionPayload): SavedSessionSummary {
+  const hostUsername = resolveSaveHostUsername(payload.hostUsername, payload.seatBindings)
   return {
     saveId: payload.saveId,
     roomCodeOrigin: payload.roomCodeOrigin,
+    hostUsername,
     turnNumber: payload.gameState.turnNumber,
     phase: payload.gameState.phase,
     pauseReason: payload.pauseReason,
@@ -129,6 +174,7 @@ export function normalizeSavedSessionPayload(
       : 'manual_host'
 
   const now = Date.now()
+  const hostUsername = resolveSaveHostUsername(obj.hostUsername, seatBindings)
   return {
     version: 1,
     saveId,
@@ -136,6 +182,7 @@ export function normalizeSavedSessionPayload(
       typeof obj.roomCodeOrigin === 'string' && obj.roomCodeOrigin.trim()
         ? obj.roomCodeOrigin.trim().slice(0, 12)
         : 'IMPORT',
+    hostUsername,
     createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : now,
     updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : now,
     pauseReason,

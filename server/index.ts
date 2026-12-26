@@ -11,6 +11,8 @@ import {
 import {
   defaultSaveStore,
   generateSaveId,
+  isUserAuthorizedForSave,
+  isUserHostOfSave,
   normalizeSavedSessionPayload,
   sanitizeSaveId,
   toSavedSessionSummary,
@@ -210,6 +212,32 @@ const gameServer = new Server({
       },
     )
 
+    app.delete(
+      '/auth/account',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { confirmUsername?: string }
+          const result = defaultLeaderboardStore.deleteAccountByToken(
+            token,
+            body?.confirmUsername,
+          )
+          res.json({ ok: true, deletedUsername: result.deletedUsername })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal menghapus akun.',
+          })
+        }
+      },
+    )
+
     app.get(
       '/leaderboard',
       (
@@ -270,28 +298,43 @@ const gameServer = new Server({
       },
     )
 
-    app.get('/saves', (_req: unknown, res: { json: (body: unknown) => void }) => {
-      const saves = defaultSaveStore.listSaves().map((save) => {
-        const meta = MonopolyRoom.getActiveRoomMeta(save.saveId)
-        if (!meta || (!meta.hasConnectedClient && !meta.activePaused)) {
-          return save
-        }
-        return {
-          ...save,
-          activeRoomId: meta.activeRoomId,
-          activeStatus: meta.activeStatus,
-          activePaused: meta.activePaused,
-        }
-      })
+    app.get('/saves', (req: IncomingMessage, res: { json: (body: unknown) => void }) => {
+      const token = extractBearerToken(req)
+      const requester = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+      if (!requester) {
+        res.json({ saves: [] })
+        return
+      }
+      const saves = defaultSaveStore
+        .listSaves()
+        .filter((save) => isUserAuthorizedForSave(requester.username, save))
+        .map((save) => {
+          const meta = MonopolyRoom.getActiveRoomMeta(save.saveId)
+          if (!meta || (!meta.hasConnectedClient && !meta.activePaused)) {
+            return save
+          }
+          return {
+            ...save,
+            activeRoomId: meta.activeRoomId,
+            activeStatus: meta.activeStatus,
+            activePaused: meta.activePaused,
+          }
+        })
       res.json({ saves })
     })
 
     app.get(
       '/saves/:saveId',
       (
-        req: { params: { saveId?: string }; query?: { download?: string } },
+        req: IncomingMessage & { params: { saveId?: string }; query?: { download?: string } },
         res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
       ) => {
+        const token = extractBearerToken(req)
+        const requester = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!requester) {
+          res.status(401).json({ error: 'Login terlebih dahulu untuk mengakses sesi tersimpan.' })
+          return
+        }
         const saveId = sanitizeSaveId(req.params?.saveId)
         if (!saveId) {
           res.status(400).json({ error: 'saveId tidak valid.' })
@@ -300,6 +343,10 @@ const gameServer = new Server({
         const payload = defaultSaveStore.loadSave(saveId)
         if (!payload) {
           res.status(404).json({ error: 'Sesi tersimpan tidak ditemukan.' })
+          return
+        }
+        if (!isUserAuthorizedForSave(requester.username, payload)) {
+          res.status(403).json({ error: 'Kamu tidak terdaftar pada sesi tersimpan ini.' })
           return
         }
         if (req.query?.download === '1') {
@@ -319,6 +366,12 @@ const gameServer = new Server({
         res: { status: (code: number) => { json: (body: unknown) => void } },
       ) => {
         try {
+          const token = extractBearerToken(req)
+          const requester = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+          if (!requester) {
+            res.status(401).json({ error: 'Login terlebih dahulu untuk mengunggah file sesi.' })
+            return
+          }
           const body = await readJsonBody(req)
           const rawCandidate =
             body && typeof body === 'object' && 'payload' in body
@@ -329,10 +382,19 @@ const gameServer = new Server({
             res.status(400).json({ error: 'File save Monopoly tidak valid atau rusak.' })
             return
           }
+          const resolvedHost =
+            parsed.hostUsername && isUserAuthorizedForSave(requester.username, parsed)
+              ? parsed.hostUsername
+              : requester.username
           // Generate fresh ID if colliding with an already stored saveId
           const finalPayload = defaultSaveStore.loadSave(parsed.saveId)
-            ? { ...parsed, saveId: generateSaveId(parsed.roomCodeOrigin), updatedAt: Date.now() }
-            : { ...parsed, updatedAt: Date.now() }
+            ? {
+                ...parsed,
+                hostUsername: resolvedHost,
+                saveId: generateSaveId(parsed.roomCodeOrigin),
+                updatedAt: Date.now(),
+              }
+            : { ...parsed, hostUsername: resolvedHost, updatedAt: Date.now() }
           defaultSaveStore.writeSave(finalPayload)
           res.status(201).json({ save: toSavedSessionSummary(finalPayload) })
         } catch (err) {
@@ -346,12 +408,29 @@ const gameServer = new Server({
     app.delete(
       '/saves/:saveId',
       (
-        req: { params: { saveId?: string } },
+        req: IncomingMessage & { params: { saveId?: string } },
         res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
       ) => {
+        const token = extractBearerToken(req)
+        const requester = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!requester) {
+          res.status(401).json({ error: 'Login terlebih dahulu untuk menghapus sesi.' })
+          return
+        }
         const saveId = sanitizeSaveId(req.params?.saveId)
         if (!saveId) {
           res.status(400).json({ error: 'saveId tidak valid.' })
+          return
+        }
+        const existing = defaultSaveStore.loadSave(saveId)
+        if (!existing) {
+          res.status(404).json({ error: 'Sesi tidak ditemukan.' })
+          return
+        }
+        if (!isUserHostOfSave(requester.username, existing)) {
+          res
+            .status(403)
+            .json({ error: 'Hanya host pembuat room yang berhak menghapus sesi ini.' })
           return
         }
         const deleted = defaultSaveStore.deleteSave(saveId)

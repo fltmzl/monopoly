@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createInitialGameState, gameReducer, normalizeGameState } from '../src/engine'
-import { createSaveStore, normalizeSavedSessionPayload, sanitizeSaveId } from './saveStore'
+import {
+  createSaveStore,
+  isUserAuthorizedForSave,
+  isUserHostOfSave,
+  normalizeSavedSessionPayload,
+  sanitizeSaveId,
+  toSavedSessionSummary,
+} from './saveStore'
 
 const TEST_PLAYERS = [
   { id: 'p1', name: 'Andi', isBot: false, color: '#ef4444', token: 'crown' as const },
@@ -162,5 +169,36 @@ describe('Server SaveStore & Session Resume Persistence', () => {
 
     expect(payload.maxPlayers).toBe(4)
     expect(payload.seatBindings.map((b) => b.seatIndex)).toEqual([0, 3])
+  })
+
+  it('enforces save visibility for participants and host-only delete ownership', () => {
+    const initial = createInitialGameState(TEST_PLAYERS, {
+      config: { rollForOrder: false, firstRoundSafe: false, countryBuyFirst: false },
+    })
+
+    // Legacy save without explicit hostUsername falls back to first human participant (Andi)
+    const legacyPayload = normalizeSavedSessionPayload({
+      saveId: 'save-legacy-host',
+      roomCodeOrigin: 'YTEX5Z',
+      gameConfig: initial.config,
+      gameState: initial,
+    })!
+    const summary = toSavedSessionSummary(legacyPayload)
+
+    expect(legacyPayload.hostUsername).toBe('Andi')
+    expect(summary.hostUsername).toBe('Andi')
+
+    // Visibility: participants can see, outsiders & logged-out users cannot
+    expect(isUserAuthorizedForSave('andi', summary)).toBe(true)
+    expect(isUserAuthorizedForSave('BUDI', summary)).toBe(true)
+    expect(isUserAuthorizedForSave('JBECKZ', summary)).toBe(false)
+    expect(isUserAuthorizedForSave('', summary)).toBe(false)
+    expect(isUserAuthorizedForSave(null, summary)).toBe(false)
+
+    // Delete permission: only host (Andi) can delete, not participant Budi or outsider JBECKZ
+    expect(isUserHostOfSave('andi', legacyPayload)).toBe(true)
+    expect(isUserHostOfSave('Budi', legacyPayload)).toBe(false)
+    expect(isUserHostOfSave('JBECKZ', legacyPayload)).toBe(false)
+    expect(isUserHostOfSave(null, legacyPayload)).toBe(false)
   })
 })

@@ -107,23 +107,41 @@ export function getServerHttpUrl(): string {
   return ws
 }
 
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) }
+  const token = getStoredAccountSession()?.authToken
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  return headers
+}
+
 export async function fetchSavedSessions(): Promise<SavedSessionSummary[]> {
-  const res = await fetch(`${getServerHttpUrl()}/saves`)
+  const token = getStoredAccountSession()?.authToken
+  if (!token) return []
+  const res = await fetch(`${getServerHttpUrl()}/saves`, {
+    headers: buildAuthHeaders(),
+  })
   if (!res.ok) throw new Error('Gagal memuat daftar sesi tersimpan.')
   const data = (await res.json()) as { saves?: SavedSessionSummary[] }
   return Array.isArray(data.saves) ? data.saves : []
 }
 
 export async function fetchSavedSessionPayload(saveId: string): Promise<SavedSessionPayload> {
-  const res = await fetch(`${getServerHttpUrl()}/saves/${encodeURIComponent(saveId)}`)
-  if (!res.ok) throw new Error('File sesi tersimpan tidak ditemukan.')
+  const res = await fetch(`${getServerHttpUrl()}/saves/${encodeURIComponent(saveId)}`, {
+    headers: buildAuthHeaders(),
+  })
+  if (!res.ok) {
+    const data = await readApiJson<Record<string, never>>(res)
+    throw new Error(data.error ?? 'File sesi tersimpan tidak ditemukan.')
+  }
   return (await res.json()) as SavedSessionPayload
 }
 
 export async function importSavedSessionFile(rawPayload: unknown): Promise<SavedSessionSummary> {
   const res = await fetch(`${getServerHttpUrl()}/saves/import`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(rawPayload),
   })
   const data = (await res.json()) as { save?: SavedSessionSummary; error?: string }
@@ -136,9 +154,11 @@ export async function importSavedSessionFile(rawPayload: unknown): Promise<Saved
 export async function deleteSavedSession(saveId: string): Promise<void> {
   const res = await fetch(`${getServerHttpUrl()}/saves/${encodeURIComponent(saveId)}`, {
     method: 'DELETE',
+    headers: buildAuthHeaders(),
   })
   if (!res.ok) {
-    throw new Error('Gagal menghapus sesi tersimpan.')
+    const data = await readApiJson<Record<string, never>>(res)
+    throw new Error(data.error ?? 'Gagal menghapus sesi tersimpan.')
   }
 }
 
@@ -217,6 +237,26 @@ export async function logoutAccountApi(authToken: string): Promise<void> {
   } finally {
     clearStoredAccountSession()
   }
+}
+
+export async function deleteAccountApi(
+  authToken: string,
+  confirmUsername: string,
+): Promise<{ deletedUsername: string }> {
+  const res = await fetch(`${getServerHttpUrl()}/auth/account`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({ confirmUsername }),
+  })
+  const data = await readApiJson<{ ok?: boolean; deletedUsername?: string }>(res)
+  if (!res.ok) {
+    throw new Error(data.error ?? 'Gagal menghapus akun.')
+  }
+  clearStoredAccountSession()
+  return { deletedUsername: data.deletedUsername ?? confirmUsername }
 }
 
 export async function fetchLeaderboardApi(limit = 50): Promise<LeaderboardEntry[]> {
