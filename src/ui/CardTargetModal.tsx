@@ -1790,11 +1790,18 @@ export function CardTargetModal() {
           </div>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div
+          className={`grid gap-2 sm:flex sm:justify-end ${
+            pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split'
+              ? 'grid-cols-2'
+              : 'grid-cols-1'
+          }`}
+        >
           {pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split' && (
             <GameButton
               variant="slate"
-              size="md"
+              size="sm"
+              className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
               disabled={isAnimating}
               title={
                 pendingCard.sourceSkillId
@@ -1805,12 +1812,15 @@ export function CardTargetModal() {
                 void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
               }
             >
-              {pendingCard.sourceSkillId ? 'BATALKAN SKILL' : 'LEWATI'}
+              <span className="truncate">
+                {pendingCard.sourceSkillId ? 'BATALKAN' : 'LEWATI'}
+              </span>
             </GameButton>
           )}
           <GameButton
             variant="gold"
-            size="md"
+            size="sm"
+            className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
             disabled={isAnimating || !canConfirm}
             onClick={() =>
               void dispatchAction({

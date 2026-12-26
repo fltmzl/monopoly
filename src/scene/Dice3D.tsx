@@ -5,10 +5,12 @@ import * as THREE from 'three'
 import { soundFX } from '../audio/soundEffects'
 import {
   DEFAULT_DICE_SKIN,
+  getBoardSize,
   getDiceSkinMeta,
   type DiceSkinDefinition,
   type DiceSkinId,
 } from '../engine'
+import { getTokenWorldTarget } from './boardLayout'
 import { useGameStore } from '../store/gameStore'
 
 const PIP_LAYOUTS: Record<number, [number, number][]> = {
@@ -413,7 +415,7 @@ function TexturedOrbDomes({
 
 function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalMaterial[] | null {
   if (!skin.faceTextureBasePath) return null
-  const ext = skin.faceTextureExt ?? 'png'
+  const ext = skin.faceTextureExt ?? 'webp'
   const cacheKey = `${skin.id}:${skin.faceTextureBasePath}:${ext}`
   const cached = diceMaterialsCache.get(cacheKey)
   if (cached) return cached
@@ -1190,6 +1192,146 @@ const SHARED_BLACK_CAT_SPARK_MAT = new THREE.MeshBasicMaterial({
   toneMapped: false,
 })
 const BLACK_CAT_SPARK_COLORS = ['#fde047', '#fbbf24', '#f59e0b', '#f472b6', '#fef08a'] as const
+
+const SHARED_MILK_DROP_GEO = new THREE.SphereGeometry(1, 12, 10)
+const SHARED_MILK_DROP_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.12,
+  metalness: 0.04,
+  transparent: true,
+  opacity: 0.92,
+})
+const STRAWBERRY_MILK_COLORS = ['#fff1f2', '#fecdd3', '#fda4af', '#fb7185', '#ffffff'] as const
+
+const SHARED_BOBA_PEARL_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.1,
+  metalness: 0.18,
+  emissive: '#451a03',
+  emissiveIntensity: 0.25,
+})
+const BOBA_PEARL_COLORS = ['#3b1f14', '#4e2715', '#2a140c', '#6b381d'] as const
+const SHARED_ICE_CUBE_GEO = new THREE.BoxGeometry(1, 1, 1)
+const SHARED_ICE_CUBE_MAT = new THREE.MeshStandardMaterial({
+  color: '#fef3c7',
+  roughness: 0.08,
+  metalness: 0.1,
+  transparent: true,
+  opacity: 0.56,
+})
+
+const SHARED_MATCHA_LEAF_GEO = new THREE.ConeGeometry(0.65, 1.5, 5)
+const SHARED_MATCHA_LEAF_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.28,
+  metalness: 0.04,
+  emissive: '#15803d',
+  emissiveIntensity: 0.18,
+})
+const MATCHA_LEAF_COLORS = ['#86efac', '#4ade80', '#bef264', '#dcfce7'] as const
+const SHARED_POND_RIPPLE_GEO = new THREE.TorusGeometry(1, 0.045, 8, 28)
+const SHARED_POND_RIPPLE_MAT = new THREE.MeshBasicMaterial({
+  color: '#bbf7d0',
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false,
+})
+
+const SHARED_KAWAII_HEART_GEO = (() => {
+  const s = new THREE.Shape()
+  s.moveTo(0, -0.75)
+  s.bezierCurveTo(0.85, -0.25, 1.05, 0.55, 0.5, 0.85)
+  s.bezierCurveTo(0.2, 1.0, 0.02, 0.72, 0, 0.55)
+  s.bezierCurveTo(-0.02, 0.72, -0.2, 1.0, -0.5, 0.85)
+  s.bezierCurveTo(-1.05, 0.55, -0.85, -0.25, 0, -0.75)
+  const g = new THREE.ShapeGeometry(s, 10)
+  g.center()
+  return g
+})()
+const SHARED_PEACH_HEART_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.9,
+  depthWrite: false,
+})
+const PEACH_HEART_COLORS = ['#fdba74', '#fecdd3', '#fda4af', '#fb923c', '#fff1f2'] as const
+
+const SHARED_CLOUD_PUFF_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.45,
+  metalness: 0.02,
+  transparent: true,
+  opacity: 0.86,
+  emissive: '#e0e7ff',
+  emissiveIntensity: 0.22,
+})
+const STAR_CLOUD_PUFF_COLORS = ['#ffffff', '#e0f2fe', '#ede9fe', '#fce7f3'] as const
+const STAR_CLOUD_STAR_COLORS = ['#fef08a', '#fde047', '#fbcfe8', '#bae6fd'] as const
+
+const SHARED_HISOKA_CARD_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.18,
+  metalness: 0.42,
+  emissive: '#be185d',
+  emissiveIntensity: 0.35,
+})
+const HISOKA_CARD_COLORS = ['#fff1f2', '#1e0533', '#f43f5e', '#facc15'] as const
+const SHARED_BUNGEE_GUM_GEO = new THREE.CylinderGeometry(0.18, 0.18, 1, 8)
+const SHARED_BUNGEE_GUM_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.88,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const BUNGEE_GUM_COLORS = ['#ec4899', '#f472b6', '#d946ef', '#38bdf8', '#fb7185'] as const
+
+const SHARED_CRESCENT_MOON_GEO = (() => {
+  const s = new THREE.Shape()
+  const outerR = 1.0
+  const innerR = 0.78
+  const offsetX = 0.36
+  for (let i = 0; i <= 20; i += 1) {
+    const a = -Math.PI * 0.72 + (i / 20) * (Math.PI * 1.44)
+    const x = Math.cos(a) * outerR
+    const y = Math.sin(a) * outerR
+    if (i === 0) s.moveTo(x, y)
+    else s.lineTo(x, y)
+  }
+  for (let i = 20; i >= 0; i -= 1) {
+    const a = -Math.PI * 0.58 + (i / 20) * (Math.PI * 1.16)
+    const x = offsetX + Math.cos(a) * innerR
+    const y = Math.sin(a) * innerR
+    s.lineTo(x, y)
+  }
+  s.closePath()
+  const g = new THREE.ShapeGeometry(s, 10)
+  g.center()
+  return g
+})()
+const SHARED_MAGIC_MOON_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.94,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const SHARED_LUNAR_ORBIT_GEO = new THREE.TorusGeometry(0.47, 0.014, 8, 42)
+const MAGIC_MOON_STAR_COLORS = ['#fef08a', '#fde047', '#c4b5fd', '#a78bfa', '#ffffff'] as const
+const SHARED_MOON_BEAM_GEO = new THREE.CylinderGeometry(1.15, 2.2, 5.2, 24, 1, true)
+const SHARED_CASINO_CHIP_GEO = new THREE.CylinderGeometry(0.18, 0.18, 0.055, 16)
+const SHARED_CASINO_CHIP_MAT = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  roughness: 0.2,
+  metalness: 0.65,
+  emissive: '#92400e',
+  emissiveIntensity: 0.25,
+})
+const CASINO_CHIP_COLORS = ['#facc15', '#dc2626', '#111827', '#fde047', '#b91c1c'] as const
 
 function hash01(seedValue: number): number {
   const x = Math.sin(seedValue) * 43758.5453123
@@ -2388,6 +2530,954 @@ export function BlackCatMysticFX({
 }
 
 /**
+ * Swirling creamy milk & rosy strawberry droplets rising in a sweet double-helix ribbon.
+ */
+export function StrawberryMilkFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 16,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const drops = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 19.3 + seed * 31.7)
+        const r2 = hash01((i + 1) * 41.1 + seed * 13.9)
+        return {
+          helix: i % 2 === 0 ? 0 : Math.PI,
+          phase: i / count + r1 * 0.12,
+          speed: 0.34 + r2 * 0.16,
+          radius: 0.36 + r1 * 0.14,
+          size: 0.022 + r2 * 0.018,
+          colorHex: STRAWBERRY_MILK_COLORS[i % STRAWBERRY_MILK_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    drops.forEach((d, i) => {
+      col.set(d.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [drops])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < drops.length; i += 1) {
+      const d = drops[i]
+      const cycle = (t * d.speed + d.phase) % 1
+      const env = Math.sin(cycle * Math.PI)
+      const angle = d.helix + cycle * Math.PI * 2.6 + t * 0.4
+      const rad = (d.radius + (1 - env) * 0.08) * scaleFactor
+      const y = oy + (-0.28 + cycle * 0.85) * scaleFactor
+      const sc = d.size * scaleFactor * (0.4 + env * 0.85)
+      dummy.position.set(ox + Math.cos(angle) * rad, y, oz + Math.sin(angle) * rad)
+      dummy.rotation.set(0, -angle, 0.25)
+      dummy.scale.set(sc * 0.88, sc * 1.28, sc * 0.88)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_MILK_DROP_GEO, SHARED_MILK_DROP_MAT, drops.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
+/**
+ * Bouncing glossy tapioca boba pearls + tumbling frosty milk-tea ice cubes.
+ */
+export function BobaBearFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 12,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const bobaRef = useRef<THREE.InstancedMesh>(null)
+  const iceRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const pearls = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 23.7 + seed * 17.3)
+        const r2 = hash01((i + 1) * 47.9 + seed * 29.1)
+        return {
+          angle: (i / count) * Math.PI * 2,
+          orbitSpeed: 0.48 + r1 * 0.24,
+          radius: 0.37 + r2 * 0.14,
+          hopFreq: 2.3 + r1 * 1.3,
+          hopHeight: 0.18 + r2 * 0.18,
+          phase: r1 * Math.PI * 2,
+          size: 0.032 + r2 * 0.015,
+          colorHex: BOBA_PEARL_COLORS[i % BOBA_PEARL_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  const cubes = useMemo(
+    () =>
+      Array.from({ length: 4 }, (_, i) => ({
+        angle: (i / 4) * Math.PI * 2 + 0.4,
+        radius: 0.42 + (i % 2) * 0.08,
+        yBase: 0.18 + (i % 2) * 0.12,
+        speed: 0.32 + i * 0.06,
+        size: 0.056 + (i % 2) * 0.014,
+      })),
+    [],
+  )
+
+  useEffect(() => {
+    const inst = bobaRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    pearls.forEach((p, i) => {
+      col.set(p.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [pearls])
+
+  useFrame((state) => {
+    const bobaInst = bobaRef.current
+    const iceInst = iceRef.current
+    if (!bobaInst || !iceInst) return
+    if (!active) {
+      bobaInst.visible = false
+      iceInst.visible = false
+      return
+    }
+    bobaInst.visible = true
+    iceInst.visible = true
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < pearls.length; i += 1) {
+      const p = pearls[i]
+      const ang = p.angle + t * p.orbitSpeed
+      const hop = Math.abs(Math.sin(t * p.hopFreq + p.phase))
+      const squash = 1 + (0.5 - hop) * 0.24
+      const rad = p.radius * scaleFactor
+      const sc = p.size * scaleFactor
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (-0.22 + hop * p.hopHeight) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(0, ang, 0)
+      dummy.scale.set(sc * squash, sc / squash, sc * squash)
+      dummy.updateMatrix()
+      bobaInst.setMatrixAt(i, dummy.matrix)
+    }
+    bobaInst.instanceMatrix.needsUpdate = true
+
+    for (let i = 0; i < cubes.length; i += 1) {
+      const c = cubes[i]
+      const ang = c.angle - t * c.speed
+      const rad = c.radius * scaleFactor
+      const sc = c.size * scaleFactor
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (c.yBase + Math.sin(t * 1.6 + i) * 0.05) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(t * 0.9 + i, t * 1.1, t * 0.7)
+      dummy.scale.setScalar(sc)
+      dummy.updateMatrix()
+      iceInst.setMatrixAt(i, dummy.matrix)
+    }
+    iceInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh
+        ref={bobaRef}
+        args={[SHARED_MILK_DROP_GEO, SHARED_BOBA_PEARL_MAT, pearls.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={iceRef}
+        args={[SHARED_ICE_CUBE_GEO, SHARED_ICE_CUBE_MAT, cubes.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
+ * Hopping matcha leaf sprouts & expanding pastel pond ripples below the Matcha Frog die.
+ */
+export function MatchaFrogFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 12,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const leafRef = useRef<THREE.InstancedMesh>(null)
+  const rippleRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const leaves = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 17.1 + seed * 37.3)
+        const r2 = hash01((i + 1) * 59.3 + seed * 11.7)
+        return {
+          angle: (i / count) * Math.PI * 2 + r1 * 0.4,
+          phase: i / count + r2 * 0.25,
+          speed: 0.42 + r1 * 0.2,
+          rStart: 0.28 + r2 * 0.08,
+          rSpan: 0.26 + r1 * 0.14,
+          peakY: 0.34 + r2 * 0.24,
+          size: 0.036 + r1 * 0.018,
+          colorHex: MATCHA_LEAF_COLORS[i % MATCHA_LEAF_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const inst = leafRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    leaves.forEach((l, i) => {
+      col.set(l.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [leaves])
+
+  useFrame((state) => {
+    const leafInst = leafRef.current
+    const rippleInst = rippleRef.current
+    if (!leafInst || !rippleInst) return
+    if (!active) {
+      leafInst.visible = false
+      rippleInst.visible = false
+      return
+    }
+    leafInst.visible = true
+    rippleInst.visible = true
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < leaves.length; i += 1) {
+      const l = leaves[i]
+      const cycle = (t * l.speed + l.phase) % 1
+      const arc = Math.sin(cycle * Math.PI)
+      const rad = (l.rStart + cycle * l.rSpan) * scaleFactor
+      const ang = l.angle + Math.sin(t * 0.7 + i) * 0.2
+      const sc = l.size * scaleFactor * (0.35 + arc * 0.85)
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (-0.24 + arc * l.peakY) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(cycle * 2.2, ang + t * 1.4, 0.5)
+      dummy.scale.set(sc * 0.75, sc * 1.3, sc * 0.35)
+      dummy.updateMatrix()
+      leafInst.setMatrixAt(i, dummy.matrix)
+    }
+    leafInst.instanceMatrix.needsUpdate = true
+
+    for (let r = 0; r < 3; r += 1) {
+      const rc = (t * 0.48 + r / 3) % 1
+      const ringRadius = (0.24 + rc * 0.44) * scaleFactor
+      const fade = Math.sin(rc * Math.PI)
+      dummy.position.set(ox, oy - 0.25 * scaleFactor, oz)
+      dummy.rotation.set(Math.PI / 2, 0, 0)
+      dummy.scale.set(ringRadius, ringRadius, Math.max(0.001, fade * scaleFactor))
+      dummy.updateMatrix()
+      rippleInst.setMatrixAt(r, dummy.matrix)
+    }
+    rippleInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh
+        ref={leafRef}
+        args={[SHARED_MATCHA_LEAF_GEO, SHARED_MATCHA_LEAF_MAT, leaves.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={rippleRef}
+        args={[SHARED_POND_RIPPLE_GEO, SHARED_POND_RIPPLE_MAT, 3]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
+ * Fluttering pastel 3D kawaii hearts hopping upward around the Peach Bunny die.
+ */
+export function PeachBunnyFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 14,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const hearts = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 31.3 + seed * 19.7)
+        const r2 = hash01((i + 1) * 67.1 + seed * 23.3)
+        return {
+          angle: (i / count) * Math.PI * 2 + r1 * 0.35,
+          phase: i / count + r2 * 0.2,
+          speed: 0.28 + r1 * 0.16,
+          radius: 0.36 + r2 * 0.18,
+          swayFreq: 2.2 + r1 * 1.4,
+          size: 0.036 + r2 * 0.022,
+          colorHex: PEACH_HEART_COLORS[i % PEACH_HEART_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    hearts.forEach((h, i) => {
+      col.set(h.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [hearts])
+
+  useFrame((state) => {
+    const inst = instRef.current
+    if (!inst) return
+    if (!active) {
+      inst.visible = false
+      return
+    }
+    inst.visible = true
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < hearts.length; i += 1) {
+      const h = hearts[i]
+      const cycle = (t * h.speed + h.phase) % 1
+      const env = Math.sin(cycle * Math.PI)
+      const sway = Math.sin(t * h.swayFreq + i) * 0.12
+      const ang = h.angle + sway + t * 0.25
+      const rad = h.radius * scaleFactor
+      const sc = h.size * scaleFactor * (0.35 + env * 0.85)
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (-0.22 + cycle * 0.86) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(0.15 * Math.sin(t * 2 + i), ang + Math.PI / 2, sway * 1.5)
+      dummy.scale.setScalar(sc)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <instancedMesh
+      ref={instRef}
+      args={[SHARED_KAWAII_HEART_GEO, SHARED_PEACH_HEART_MAT, hearts.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
+  )
+}
+
+/**
+ * Dreamy drifting cotton-candy cloud puffs + tilted orbiting golden starlight ring.
+ */
+export function StarCloudFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 12,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const puffRef = useRef<THREE.InstancedMesh>(null)
+  const starRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const puffs = useMemo(
+    () =>
+      Array.from({ length: Math.max(6, Math.round(count * 0.65)) }, (_, i) => {
+        const r1 = hash01((i + 1) * 13.7 + seed * 41.9)
+        return {
+          angle: (i / Math.max(6, Math.round(count * 0.65))) * Math.PI * 2,
+          speed: 0.24 + r1 * 0.14,
+          radius: 0.4 + r1 * 0.12,
+          yBase: -0.14 + (i % 3) * 0.11,
+          size: 0.052 + r1 * 0.024,
+          colorHex: STAR_CLOUD_PUFF_COLORS[i % STAR_CLOUD_PUFF_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  const stars = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 29.1 + seed * 53.3)
+        return {
+          angle: (i / count) * Math.PI * 2,
+          speed: 0.72 + r1 * 0.25,
+          radius: 0.46 + r1 * 0.1,
+          twinkleFreq: 3.4 + r1 * 2.6,
+          phase: r1 * Math.PI * 2,
+          size: 0.022 + r1 * 0.016,
+          colorHex: STAR_CLOUD_STAR_COLORS[i % STAR_CLOUD_STAR_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const col = new THREE.Color()
+    if (puffRef.current) {
+      puffs.forEach((p, i) => {
+        col.set(p.colorHex)
+        puffRef.current!.setColorAt(i, col)
+      })
+      if (puffRef.current.instanceColor) puffRef.current.instanceColor.needsUpdate = true
+    }
+    if (starRef.current) {
+      stars.forEach((s, i) => {
+        col.set(s.colorHex)
+        starRef.current!.setColorAt(i, col)
+      })
+      if (starRef.current.instanceColor) starRef.current.instanceColor.needsUpdate = true
+    }
+  }, [puffs, stars])
+
+  useFrame((state) => {
+    const puffInst = puffRef.current
+    const starInst = starRef.current
+    if (!puffInst || !starInst) return
+    if (!active) {
+      puffInst.visible = false
+      starInst.visible = false
+      return
+    }
+    puffInst.visible = true
+    starInst.visible = true
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    for (let i = 0; i < puffs.length; i += 1) {
+      const p = puffs[i]
+      const ang = p.angle + t * p.speed
+      const rad = p.radius * scaleFactor
+      const bob = Math.sin(t * 1.4 + i * 1.2) * 0.05
+      const sc = p.size * scaleFactor * (0.9 + Math.sin(t * 1.8 + i) * 0.12)
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (p.yBase + bob) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(0, -ang, 0)
+      dummy.scale.set(sc * 1.38, sc * 0.85, sc * 1.05)
+      dummy.updateMatrix()
+      puffInst.setMatrixAt(i, dummy.matrix)
+    }
+    puffInst.instanceMatrix.needsUpdate = true
+
+    for (let i = 0; i < stars.length; i += 1) {
+      const s = stars[i]
+      const ang = s.angle - t * s.speed
+      const rad = s.radius * scaleFactor
+      const tiltY = Math.sin(ang) * 0.24 + 0.14
+      const twinkle = 0.35 + 0.75 * Math.pow(Math.max(0, Math.sin(t * s.twinkleFreq + s.phase)), 2)
+      const sc = s.size * scaleFactor * twinkle
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + tiltY * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(t * 1.8 + i, ang, t * 1.4)
+      dummy.scale.set(sc * 0.85, sc * 1.55, sc * 0.85)
+      dummy.updateMatrix()
+      starInst.setMatrixAt(i, dummy.matrix)
+    }
+    starInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh
+        ref={puffRef}
+        args={[SHARED_MILK_DROP_GEO, SHARED_CLOUD_PUFF_MAT, puffs.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={starRef}
+        args={[SHARED_CHAMPION_STAR_GEO, SHARED_BLACK_CAT_SPARK_MAT, stars.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
+ * Hisoka (Hunter x Hunter) signature aura:
+ * - Razor-sharp Shu-infused playing cards slicing in a fast tilted orbit
+ * - Elastic neon-magenta Bungee Gum Nen tendrils pulsing & stretching around the die
+ * - Glowing Pink Star & Turquoise Teardrop Nen glints
+ */
+export function HisokaBungeeGumFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 10,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const cardRef = useRef<THREE.InstancedMesh>(null)
+  const gumRef = useRef<THREE.InstancedMesh>(null)
+  const glintRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const cards = useMemo(
+    () =>
+      Array.from({ length: Math.max(6, Math.round(count * 0.7)) }, (_, i) => {
+        const r1 = hash01((i + 1) * 19.7 + seed * 37.1)
+        return {
+          angle: (i / Math.max(6, Math.round(count * 0.7))) * Math.PI * 2,
+          speed: 1.55 + r1 * 0.45,
+          radius: 0.44 + (i % 2) * 0.08,
+          tilt: (i % 2 === 0 ? 1 : -1) * (0.28 + r1 * 0.22),
+          yOffset: -0.06 + (i % 3) * 0.11,
+          colorHex: HISOKA_CARD_COLORS[i % HISOKA_CARD_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  const strands = useMemo(
+    () =>
+      Array.from({ length: Math.max(8, count) }, (_, i) => {
+        const r1 = hash01((i + 1) * 41.3 + seed * 17.9)
+        const r2 = hash01((i + 1) * 73.1 + seed * 29.3)
+        return {
+          angle: (i / Math.max(8, count)) * Math.PI * 2,
+          speed: (i % 2 === 0 ? 0.85 : -0.7) + r1 * 0.25,
+          radius: 0.36 + r2 * 0.12,
+          yBase: -0.16 + r1 * 0.48,
+          stretchFreq: 3.2 + r2 * 2.4,
+          phase: r1 * Math.PI * 2,
+          colorHex: BUNGEE_GUM_COLORS[i % BUNGEE_GUM_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  const glints = useMemo(
+    () =>
+      Array.from({ length: 8 }, (_, i) => ({
+        angle: (i / 8) * Math.PI * 2,
+        speed: i % 2 === 0 ? 0.95 : -0.82,
+        radius: 0.49 + (i % 2) * 0.06,
+        yBase: i % 2 === 0 ? 0.18 : -0.1,
+        phase: i * 0.9,
+        // Alternating signature Hisoka pink star & cyan teardrop colors
+        colorHex: i % 2 === 0 ? '#f472b6' : '#38bdf8',
+      })),
+    [],
+  )
+
+  useEffect(() => {
+    const col = new THREE.Color()
+    if (cardRef.current) {
+      cards.forEach((c, i) => {
+        col.set(c.colorHex)
+        cardRef.current!.setColorAt(i, col)
+      })
+      if (cardRef.current.instanceColor) cardRef.current.instanceColor.needsUpdate = true
+    }
+    if (gumRef.current) {
+      strands.forEach((s, i) => {
+        col.set(s.colorHex)
+        gumRef.current!.setColorAt(i, col)
+      })
+      if (gumRef.current.instanceColor) gumRef.current.instanceColor.needsUpdate = true
+    }
+    if (glintRef.current) {
+      glints.forEach((g, i) => {
+        col.set(g.colorHex)
+        glintRef.current!.setColorAt(i, col)
+      })
+      if (glintRef.current.instanceColor) glintRef.current.instanceColor.needsUpdate = true
+    }
+  }, [cards, strands, glints])
+
+  useFrame((state) => {
+    const cardInst = cardRef.current
+    const gumInst = gumRef.current
+    const glintInst = glintRef.current
+    if (!cardInst || !gumInst || !glintInst) return
+    if (!active) {
+      cardInst.visible = false
+      gumInst.visible = false
+      glintInst.visible = false
+      return
+    }
+    cardInst.visible = true
+    gumInst.visible = true
+    glintInst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    // 1. Slicing razor playing cards
+    for (let i = 0; i < cards.length; i += 1) {
+      const c = cards[i]
+      const ang = c.angle + t * c.speed
+      const rad = c.radius * scaleFactor
+      const y = oy + (c.yOffset + Math.sin(ang) * c.tilt) * scaleFactor
+      dummy.position.set(ox + Math.cos(ang) * rad, y, oz + Math.sin(ang) * rad)
+      dummy.rotation.set(0.55 + Math.sin(t * 2 + i) * 0.25, -ang + t * 5.2, 0.35)
+      dummy.scale.setScalar(scaleFactor * 1.12)
+      dummy.updateMatrix()
+      cardInst.setMatrixAt(i, dummy.matrix)
+    }
+    cardInst.instanceMatrix.needsUpdate = true
+
+    // 2. Elastic pulsing Bungee Gum Nen strands
+    for (let i = 0; i < strands.length; i += 1) {
+      const s = strands[i]
+      const ang = s.angle + t * s.speed
+      const elastic = 0.55 + 0.75 * Math.abs(Math.sin(t * s.stretchFreq + s.phase))
+      const rad = (s.radius + Math.sin(t * 2.5 + s.phase) * 0.04) * scaleFactor
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (s.yBase + Math.cos(t * 2.1 + s.phase) * 0.06) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(Math.sin(t * 2 + i) * 0.9, -ang, Math.PI / 2 + Math.cos(t * 1.8 + i) * 0.45)
+      dummy.scale.set(
+        0.032 * scaleFactor,
+        0.16 * scaleFactor * elastic,
+        0.032 * scaleFactor,
+      )
+      dummy.updateMatrix()
+      gumInst.setMatrixAt(i, dummy.matrix)
+    }
+    gumInst.instanceMatrix.needsUpdate = true
+
+    // 3. Alternating pink star & turquoise teardrop Nen glints
+    for (let i = 0; i < glints.length; i += 1) {
+      const g = glints[i]
+      const ang = g.angle + t * g.speed
+      const pulse = 0.45 + 0.65 * Math.pow(Math.max(0, Math.sin(t * 3.8 + g.phase)), 2)
+      const rad = g.radius * scaleFactor
+      const sc = 0.026 * scaleFactor * pulse
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (g.yBase + Math.sin(t * 2.4 + g.phase) * 0.07) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(t * 2.2 + i, ang, t * 1.6)
+      dummy.scale.set(sc * 0.85, sc * 1.65, sc * 0.85)
+      dummy.updateMatrix()
+      glintInst.setMatrixAt(i, dummy.matrix)
+    }
+    glintInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh
+        ref={cardRef}
+        args={[SHARED_MINI_CARD_GEO, SHARED_HISOKA_CARD_MAT, cards.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={gumRef}
+        args={[SHARED_BUNGEE_GUM_GEO, SHARED_BUNGEE_GUM_MAT, strands.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={glintRef}
+        args={[SHARED_CHAMPION_STAR_GEO, SHARED_BUNGEE_GUM_MAT, glints.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
+ * Mythic Magic Moon Celestial Galaxy Aura:
+ * - Tilted glowing violet-gold lunar orbit ring
+ * - Orbiting golden crescent moons
+ * - Twinkling galaxy starlight sparks
+ */
+export function MagicMoonGalaxyFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 16,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const ringRef = useRef<THREE.Mesh>(null)
+  const moonRef = useRef<THREE.InstancedMesh>(null)
+  const starRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const moons = useMemo(
+    () =>
+      Array.from({ length: 4 }, (_, i) => ({
+        angle: (i / 4) * Math.PI * 2,
+        speed: 0.65,
+        radius: 0.47,
+        yTilt: i % 2 === 0 ? 0.16 : -0.14,
+      })),
+    [],
+  )
+
+  const stars = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => {
+        const r1 = hash01((i + 1) * 27.3 + seed * 31.7)
+        const r2 = hash01((i + 1) * 61.9 + seed * 19.1)
+        return {
+          angle: (i / count) * Math.PI * 2 + r1 * 0.4,
+          speed: (i % 2 === 0 ? 0.55 : -0.42) + (r2 - 0.5) * 0.2,
+          radius: 0.38 + r1 * 0.2,
+          yLane: -0.22 + r2 * 0.64,
+          twinkleFreq: 3.2 + r1 * 3.0,
+          phase: r2 * Math.PI * 2,
+          size: 0.02 + r1 * 0.018,
+          colorHex: MAGIC_MOON_STAR_COLORS[i % MAGIC_MOON_STAR_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const col = new THREE.Color()
+    if (moonRef.current) {
+      moons.forEach((_, i) => {
+        col.set(i % 2 === 0 ? '#fde047' : '#fef08a')
+        moonRef.current!.setColorAt(i, col)
+      })
+      if (moonRef.current.instanceColor) moonRef.current.instanceColor.needsUpdate = true
+    }
+    if (starRef.current) {
+      stars.forEach((s, i) => {
+        col.set(s.colorHex)
+        starRef.current!.setColorAt(i, col)
+      })
+      if (starRef.current.instanceColor) starRef.current.instanceColor.needsUpdate = true
+    }
+  }, [moons, stars])
+
+  useFrame((state) => {
+    const ring = ringRef.current
+    const moonInst = moonRef.current
+    const starInst = starRef.current
+    if (!ring || !moonInst || !starInst) return
+    if (!active) {
+      ring.visible = false
+      moonInst.visible = false
+      starInst.visible = false
+      return
+    }
+    ring.visible = true
+    moonInst.visible = true
+    starInst.visible = true
+
+    const t = state.clock.elapsedTime
+    const targetObj = targetRef?.current
+    const ox = targetObj ? targetObj.position.x : origin[0]
+    const oy = targetObj ? targetObj.position.y : origin[1]
+    const oz = targetObj ? targetObj.position.z : origin[2]
+
+    // Tilted celestial lunar ring
+    ring.position.set(ox, oy + 0.04 * scaleFactor, oz)
+    ring.rotation.set(Math.PI / 2 + 0.32 * Math.sin(t * 0.8), 0.28 * Math.cos(t * 0.8), t * 0.55)
+    ring.scale.setScalar(scaleFactor * (0.96 + Math.sin(t * 2.2) * 0.06))
+
+    // 4 Golden Crescent Moons orbiting around the die
+    for (let i = 0; i < moons.length; i += 1) {
+      const m = moons[i]
+      const ang = m.angle + t * m.speed
+      const rad = m.radius * scaleFactor
+      const y = oy + (Math.sin(ang) * m.yTilt + 0.08) * scaleFactor
+      const sc = 0.056 * scaleFactor * (0.9 + Math.sin(t * 2.6 + i) * 0.14)
+      dummy.position.set(ox + Math.cos(ang) * rad, y, oz + Math.sin(ang) * rad)
+      dummy.rotation.set(0.2, -ang + Math.PI / 2, Math.sin(t * 1.5 + i) * 0.35)
+      dummy.scale.setScalar(sc)
+      dummy.updateMatrix()
+      moonInst.setMatrixAt(i, dummy.matrix)
+    }
+    moonInst.instanceMatrix.needsUpdate = true
+
+    // Twinkling golden & violet galaxy stars
+    for (let i = 0; i < stars.length; i += 1) {
+      const s = stars[i]
+      const ang = s.angle + t * s.speed
+      const twinkle = 0.3 + 0.85 * Math.pow(Math.max(0, Math.sin(t * s.twinkleFreq + s.phase)), 2)
+      const rad = s.radius * scaleFactor
+      const sc = s.size * scaleFactor * twinkle
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (s.yLane + Math.sin(t * 1.8 + s.phase) * 0.05) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(t * 1.6 + i, ang, t * 1.2)
+      dummy.scale.set(sc * 0.8, sc * 1.6, sc * 0.8)
+      dummy.updateMatrix()
+      starInst.setMatrixAt(i, dummy.matrix)
+    }
+    starInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <mesh ref={ringRef} geometry={SHARED_LUNAR_ORBIT_GEO} dispose={null}>
+        <meshBasicMaterial
+          color="#c4b5fd"
+          transparent
+          opacity={0.62}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <instancedMesh
+        ref={moonRef}
+        args={[SHARED_CRESCENT_MOON_GEO, SHARED_MAGIC_MOON_MAT, moons.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={starRef}
+        args={[SHARED_CHAMPION_STAR_GEO, SHARED_MAGIC_MOON_MAT, stars.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
  * Shared aura dispatcher for animated dice skins (board dice, preview cards, and lobby hero).
  */
 export function DiceSkinAuraFX({
@@ -2416,6 +3506,18 @@ export function DiceSkinAuraFX({
         scaleFactor={scaleFactor}
         count={scaleCount(12)}
         seed={seedOffset + 1}
+      />
+    )
+  }
+  if (skinId === 'magic_moon') {
+    return (
+      <MagicMoonGalaxyFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(16)}
+        seed={seedOffset + 5}
       />
     )
   }
@@ -2524,6 +3626,78 @@ export function DiceSkinAuraFX({
         scaleFactor={scaleFactor}
         count={scaleCount(14)}
         seed={seedOffset + 91}
+      />
+    )
+  }
+  if (skinId === 'strawberry_milk') {
+    return (
+      <StrawberryMilkFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(16)}
+        seed={seedOffset + 101}
+      />
+    )
+  }
+  if (skinId === 'boba_bear') {
+    return (
+      <BobaBearFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(12)}
+        seed={seedOffset + 111}
+      />
+    )
+  }
+  if (skinId === 'matcha_frog') {
+    return (
+      <MatchaFrogFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(12)}
+        seed={seedOffset + 121}
+      />
+    )
+  }
+  if (skinId === 'peach_bunny') {
+    return (
+      <PeachBunnyFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(14)}
+        seed={seedOffset + 131}
+      />
+    )
+  }
+  if (skinId === 'star_cloud') {
+    return (
+      <StarCloudFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(12)}
+        seed={seedOffset + 141}
+      />
+    )
+  }
+  if (skinId === 'hisoka') {
+    return (
+      <HisokaBungeeGumFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(10)}
+        seed={seedOffset + 151}
       />
     )
   }
@@ -2841,6 +4015,493 @@ function SimulatedDie({
   )
 }
 
+/**
+ * Board-wide Hisoka Bungee Gum Nen burst triggered on EVERY roll by a Hisoka-dice player:
+ * - Expanding neon-magenta Nen shockwave ring across the whole 3D board
+ * - Elastic glowing Bungee Gum Nen tethers latching onto every other active player's 3D token
+ * - 16 razor playing cards fanning out across the board
+ */
+function HisokaBoardBurstFX({
+  activeSkinId,
+}: {
+  activeSkinId: DiceSkinId
+}) {
+  const rollNonce = useGameStore((s) => s.rollNonce)
+  const players = useGameStore((s) => s.game.players)
+  const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
+  const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
+  const visualPositions = useGameStore((s) => s.visualPositions)
+
+  const ringRef = useRef<THREE.Mesh>(null)
+  const tetherRef = useRef<THREE.InstancedMesh>(null)
+  const slashCardRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const burstStartRef = useRef<number>(-9999)
+  const lastNonceRef = useRef<number>(rollNonce)
+  const targetsRef = useRef<[number, number][]>([])
+
+  const slashCards = useMemo(
+    () =>
+      Array.from({ length: 16 }, (_, i) => ({
+        angle: (i / 16) * Math.PI * 2 + (i % 2) * 0.12,
+        speed: 5.8 + (i % 4) * 1.4,
+        lift: 1.1 + (i % 3) * 0.55,
+        spin: 7 + (i % 3) * 2.5,
+        colorHex: HISOKA_CARD_COLORS[i % HISOKA_CARD_COLORS.length],
+      })),
+    [],
+  )
+
+  useEffect(() => {
+    const inst = slashCardRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    slashCards.forEach((c, i) => {
+      col.set(c.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [slashCards])
+
+  useEffect(() => {
+    if (rollNonce <= 0 || rollNonce === lastNonceRef.current) return
+    lastNonceRef.current = rollNonce
+    if (activeSkinId !== 'hisoka') return
+
+    const boardSize = getBoardSize(boardPreset)
+    const activeTargets: [number, number][] = []
+    players.forEach((p, idx) => {
+      if (p.bankrupt || idx === currentPlayerIndex) return
+      const tileId = visualPositions[p.id] ?? p.position
+      activeTargets.push(getTokenWorldTarget(tileId, idx, boardSize))
+    })
+    targetsRef.current = activeTargets
+    burstStartRef.current = performance.now()
+  }, [rollNonce, activeSkinId, players, currentPlayerIndex, boardPreset, visualPositions])
+
+  const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), [])
+  const dirVec = useMemo(() => new THREE.Vector3(), [])
+  const quat = useMemo(() => new THREE.Quaternion(), [])
+
+  useFrame(() => {
+    const elapsed = (performance.now() - burstStartRef.current) / 1000
+    const active = elapsed >= 0 && elapsed < 1.85
+
+    // 1. Expanding neon-magenta Bungee Gum shockwave ring
+    const ring = ringRef.current
+    if (ring) {
+      if (active && elapsed < 1.35) {
+        const p = elapsed / 1.35
+        ring.visible = true
+        ring.scale.setScalar(0.8 + p * 22)
+        ;(ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p) * 0.85)
+      } else {
+        ring.visible = false
+      }
+    }
+
+    // 2. Elastic Bungee Gum Nen tethers stretching from center dice to every opponent token
+    const tInst = tetherRef.current
+    if (tInst) {
+      const targets = targetsRef.current
+      if (!active || targets.length === 0) {
+        tInst.visible = false
+      } else {
+        tInst.visible = true
+        const p = elapsed / 1.85
+        const fade = p < 0.15 ? p / 0.15 : Math.max(0, 1 - (p - 0.15) / 0.85)
+        const pulse = 0.75 + Math.sin(elapsed * 26) * 0.32
+        const maxSlots = 8
+        for (let i = 0; i < maxSlots; i += 1) {
+          if (i >= targets.length) {
+            dummy.position.set(0, -50, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            tInst.setMatrixAt(i, dummy.matrix)
+            continue
+          }
+          const [tx, tz] = targets[i]
+          const sx = 0
+          const sy = 0.72
+          const sz = 0
+          const ey = 0.62 + Math.sin(elapsed * 22 + i) * 0.12
+          const dx = tx - sx
+          const dy = ey - sy
+          const dz = tz - sz
+          const dist = Math.max(0.01, Math.hypot(dx, dy, dz))
+          dirVec.set(dx / dist, dy / dist, dz / dist)
+          quat.setFromUnitVectors(upVec, dirVec)
+
+          dummy.position.set((sx + tx) * 0.5, (sy + ey) * 0.5, (sz + tz) * 0.5)
+          dummy.quaternion.copy(quat)
+          const thick = 0.16 * pulse * fade
+          dummy.scale.set(thick, dist, thick)
+          dummy.updateMatrix()
+          tInst.setMatrixAt(i, dummy.matrix)
+        }
+        tInst.instanceMatrix.needsUpdate = true
+      }
+    }
+
+    // 3. 16 Razor Playing Cards slicing outward across the board
+    const cInst = slashCardRef.current
+    if (cInst) {
+      if (!active || elapsed > 1.45) {
+        cInst.visible = false
+      } else {
+        cInst.visible = true
+        const p = elapsed / 1.45
+        const fade = p < 0.15 ? p / 0.15 : Math.max(0, 1 - (p - 0.15) / 0.85)
+        for (let i = 0; i < slashCards.length; i += 1) {
+          const c = slashCards[i]
+          const r = 0.5 + c.speed * elapsed
+          const y = 0.65 + Math.sin(p * Math.PI) * c.lift
+          dummy.position.set(Math.cos(c.angle) * r, y, Math.sin(c.angle) * r)
+          dummy.rotation.set(0.45, -c.angle + elapsed * c.spin, 0.3)
+          dummy.scale.setScalar(Math.max(0.001, 2.2 * fade))
+          dummy.updateMatrix()
+          cInst.setMatrixAt(i, dummy.matrix)
+        }
+        cInst.instanceMatrix.needsUpdate = true
+      }
+    }
+  })
+
+  return (
+    <group>
+      <mesh
+        ref={ringRef}
+        geometry={SHARED_SWAP_RING_GEO}
+        position={[0, 0.34, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={false}
+        dispose={null}
+      >
+        <meshBasicMaterial
+          color="#ec4899"
+          transparent
+          opacity={0.85}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <instancedMesh
+        ref={tetherRef}
+        args={[SHARED_BUNGEE_GUM_GEO, SHARED_BUNGEE_GUM_MAT, 8]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={slashCardRef}
+        args={[SHARED_MINI_CARD_GEO, SHARED_HISOKA_CARD_MAT, slashCards.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </group>
+  )
+}
+
+/**
+ * Board-wide Mythic Magic Moon Lunar Eclipse & Meteor Shower (distinct from Hisoka!):
+ * - Glowing Celestial Lunar Eclipse Halo + vertical Golden Moonlight Pillar shining from the sky
+ * - 20 Falling Shooting Stars & Crescent Meteors streaking diagonally DOWN from the sky onto the board
+ */
+function MagicMoonBoardBurstFX({ activeSkinId }: { activeSkinId: DiceSkinId }) {
+  const rollNonce = useGameStore((s) => s.rollNonce)
+
+  const beamRef = useRef<THREE.Mesh>(null)
+  const haloRef = useRef<THREE.Mesh>(null)
+  const meteorRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const burstStartRef = useRef<number>(-9999)
+  const lastNonceRef = useRef<number>(rollNonce)
+
+  const meteors = useMemo(
+    () =>
+      Array.from({ length: 20 }, (_, i) => {
+        const r1 = hash01((i + 1) * 19.3 + 7.1)
+        const r2 = hash01((i + 1) * 43.7 + 13.9)
+        const r3 = hash01((i + 1) * 71.1 + 29.3)
+        return {
+          startX: (r1 - 0.5) * 18 + 5.5,
+          startZ: (r2 - 0.5) * 18 - 4.5,
+          delay: r3 * 0.45,
+          dur: 0.72 + r1 * 0.35,
+          scale: 0.18 + r2 * 0.14,
+          colorHex: MAGIC_MOON_STAR_COLORS[i % MAGIC_MOON_STAR_COLORS.length],
+        }
+      }),
+    [],
+  )
+
+  useEffect(() => {
+    const inst = meteorRef.current
+    if (!inst) return
+    const col = new THREE.Color()
+    meteors.forEach((m, i) => {
+      col.set(m.colorHex)
+      inst.setColorAt(i, col)
+    })
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+  }, [meteors])
+
+  useEffect(() => {
+    if (rollNonce <= 0 || rollNonce === lastNonceRef.current) return
+    lastNonceRef.current = rollNonce
+    if (activeSkinId !== 'magic_moon') return
+    burstStartRef.current = performance.now()
+  }, [rollNonce, activeSkinId])
+
+  useFrame(() => {
+    const elapsed = (performance.now() - burstStartRef.current) / 1000
+    const active = elapsed >= 0 && elapsed < 1.9
+
+    // 1. Vertical Golden-Violet Moonlight Pillar shining down from sky
+    const beam = beamRef.current
+    if (beam) {
+      if (active && elapsed < 1.6) {
+        const p = elapsed / 1.6
+        const fade = p < 0.2 ? p / 0.2 : Math.max(0, 1 - (p - 0.2) / 0.8)
+        beam.visible = true
+        beam.scale.set(0.85 + p * 0.55, 1, 0.85 + p * 0.55)
+        ;(beam.material as THREE.MeshBasicMaterial).opacity = fade * 0.28
+      } else {
+        beam.visible = false
+      }
+    }
+
+    // 2. Floating Celestial Lunar Eclipse Ring hovering high above board
+    const halo = haloRef.current
+    if (halo) {
+      if (active && elapsed < 1.75) {
+        const p = elapsed / 1.75
+        const fade = p < 0.2 ? p / 0.2 : Math.max(0, 1 - (p - 0.2) / 0.8)
+        halo.visible = true
+        halo.position.set(0, 2.8 + p * 1.4, 0)
+        halo.rotation.set(Math.PI / 2, 0, elapsed * 2.2)
+        halo.scale.setScalar(2.6 + p * 2.4)
+        ;(halo.material as THREE.MeshBasicMaterial).opacity = fade * 0.82
+      } else {
+        halo.visible = false
+      }
+    }
+
+    // 3. 20 Shooting Stars / Crescent Meteors streaking diagonally DOWN from sky onto the board
+    const mInst = meteorRef.current
+    if (mInst) {
+      if (!active) {
+        mInst.visible = false
+      } else {
+        mInst.visible = true
+        for (let i = 0; i < meteors.length; i += 1) {
+          const m = meteors[i]
+          const local = elapsed - m.delay
+          if (local <= 0 || local >= m.dur) {
+            dummy.position.set(0, -50, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            mInst.setMatrixAt(i, dummy.matrix)
+            continue
+          }
+          const p = local / m.dur
+          const fade = p < 0.15 ? p / 0.15 : Math.max(0, 1 - (p - 0.15) / 0.85)
+          const x = m.startX - p * 8.5
+          const y = 9.2 - p * 8.8
+          const z = m.startZ + p * 5.2
+          dummy.position.set(x, y, z)
+          dummy.rotation.set(0.4, elapsed * 5 + i, -0.65)
+          dummy.scale.set(m.scale * fade, m.scale * 1.7 * fade, m.scale * fade)
+          dummy.updateMatrix()
+          mInst.setMatrixAt(i, dummy.matrix)
+        }
+        mInst.instanceMatrix.needsUpdate = true
+      }
+    }
+  })
+
+  return (
+    <group>
+      <mesh
+        ref={beamRef}
+        geometry={SHARED_MOON_BEAM_GEO}
+        position={[0, 2.85, 0]}
+        visible={false}
+        dispose={null}
+      >
+        <meshBasicMaterial
+          color="#c4b5fd"
+          transparent
+          opacity={0.25}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <mesh ref={haloRef} geometry={SHARED_LUNAR_ORBIT_GEO} visible={false} dispose={null}>
+        <meshBasicMaterial
+          color="#fde047"
+          transparent
+          opacity={0.82}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <instancedMesh
+        ref={meteorRef}
+        args={[SHARED_CRESCENT_MOON_GEO, SHARED_MAGIC_MOON_MAT, meteors.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </group>
+  )
+}
+
+/**
+ * Board-wide Mythic Card (VIP Casino) Jackpot Fountain & Royal Flush Fan:
+ * - 24 Spinning Gold/Crimson Casino Chips erupting upward in a parabolic fountain across the board
+ * - 5 Giant Royal Flush Cards fanning out in an arc above the center dice
+ */
+function CardCasinoBoardBurstFX({ activeSkinId }: { activeSkinId: DiceSkinId }) {
+  const rollNonce = useGameStore((s) => s.rollNonce)
+
+  const chipRef = useRef<THREE.InstancedMesh>(null)
+  const fanRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const burstStartRef = useRef<number>(-9999)
+  const lastNonceRef = useRef<number>(rollNonce)
+
+  const chips = useMemo(
+    () =>
+      Array.from({ length: 24 }, (_, i) => {
+        const r1 = hash01((i + 1) * 23.1 + 5.7)
+        const r2 = hash01((i + 1) * 53.9 + 11.3)
+        return {
+          angle: (i / 24) * Math.PI * 2 + (r1 - 0.5) * 0.25,
+          horizSpeed: 2.4 + r1 * 4.2,
+          vUp: 5.4 + r2 * 2.8,
+          spinX: 6 + r1 * 8,
+          spinZ: 5 + r2 * 7,
+          delay: r2 * 0.16,
+          colorHex: CASINO_CHIP_COLORS[i % CASINO_CHIP_COLORS.length],
+        }
+      }),
+    [],
+  )
+
+  useEffect(() => {
+    const col = new THREE.Color()
+    if (chipRef.current) {
+      chips.forEach((c, i) => {
+        col.set(c.colorHex)
+        chipRef.current!.setColorAt(i, col)
+      })
+      if (chipRef.current.instanceColor) chipRef.current.instanceColor.needsUpdate = true
+    }
+    if (fanRef.current) {
+      const fanCols = ['#111827', '#dc2626', '#facc15', '#dc2626', '#111827']
+      fanCols.forEach((hex, i) => {
+        col.set(hex)
+        fanRef.current!.setColorAt(i, col)
+      })
+      if (fanRef.current.instanceColor) fanRef.current.instanceColor.needsUpdate = true
+    }
+  }, [chips])
+
+  useEffect(() => {
+    if (rollNonce <= 0 || rollNonce === lastNonceRef.current) return
+    lastNonceRef.current = rollNonce
+    if (activeSkinId !== 'card') return
+    burstStartRef.current = performance.now()
+  }, [rollNonce, activeSkinId])
+
+  useFrame(() => {
+    const elapsed = (performance.now() - burstStartRef.current) / 1000
+    const active = elapsed >= 0 && elapsed < 1.85
+
+    // 1. Parabolic Casino Chip Jackpot Fountain
+    const cInst = chipRef.current
+    if (cInst) {
+      if (!active) {
+        cInst.visible = false
+      } else {
+        cInst.visible = true
+        const g = 9.8
+        for (let i = 0; i < chips.length; i += 1) {
+          const c = chips[i]
+          const local = elapsed - c.delay
+          if (local <= 0) {
+            dummy.position.set(0, -50, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            cInst.setMatrixAt(i, dummy.matrix)
+            continue
+          }
+          const y = 0.65 + c.vUp * local - 0.5 * g * local * local
+          const fade = local > 1.15 ? Math.max(0, 1 - (local - 1.15) / 0.5) : 1
+          if (y < 0.25 || fade <= 0.01) {
+            dummy.position.set(0, -50, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            cInst.setMatrixAt(i, dummy.matrix)
+            continue
+          }
+          const r = 0.25 + c.horizSpeed * local
+          dummy.position.set(Math.cos(c.angle) * r, y, Math.sin(c.angle) * r)
+          dummy.rotation.set(local * c.spinX, c.angle, local * c.spinZ)
+          dummy.scale.setScalar(1.25 * fade)
+          dummy.updateMatrix()
+          cInst.setMatrixAt(i, dummy.matrix)
+        }
+        cInst.instanceMatrix.needsUpdate = true
+      }
+    }
+
+    // 2. 5 Giant Royal Flush Cards fanning in a regal semicircle above the dice
+    const fInst = fanRef.current
+    if (fInst) {
+      if (!active || elapsed > 1.55) {
+        fInst.visible = false
+      } else {
+        fInst.visible = true
+        const p = elapsed / 1.55
+        const open = Math.min(1, p / 0.22)
+        const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1
+        for (let i = 0; i < 5; i += 1) {
+          const offset = (i - 2) * open
+          const fanAngle = offset * 0.28
+          dummy.position.set(
+            offset * 0.72,
+            1.65 + Math.cos(fanAngle) * 0.45 + p * 0.35,
+            -0.35 + Math.abs(offset) * 0.14,
+          )
+          dummy.rotation.set(-0.22, elapsed * 1.4, -fanAngle)
+          dummy.scale.setScalar(Math.max(0.001, 5.4 * open * fade))
+          dummy.updateMatrix()
+          fInst.setMatrixAt(i, dummy.matrix)
+        }
+        fInst.instanceMatrix.needsUpdate = true
+      }
+    }
+  })
+
+  return (
+    <group>
+      <instancedMesh
+        ref={chipRef}
+        args={[SHARED_CASINO_CHIP_GEO, SHARED_CASINO_CHIP_MAT, chips.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={fanRef}
+        args={[SHARED_MINI_CARD_GEO, SHARED_MINI_CARD_MAT, 5]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </group>
+  )
+}
+
 export function Dice3D() {
   const displayDice = useGameStore((s) => s.displayDice)
   const activeDiceSim = useGameStore((s) => s.activeDiceSim)
@@ -2902,6 +4563,9 @@ export function Dice3D() {
         pos2={restPos2}
         accentColor={accentColor}
       />
+      <HisokaBoardBurstFX activeSkinId={activePlayerDiceSkin} />
+      <MagicMoonBoardBurstFX activeSkinId={activePlayerDiceSkin} />
+      <CardCasinoBoardBurstFX activeSkinId={activePlayerDiceSkin} />
     </group>
   )
 }

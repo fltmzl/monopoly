@@ -51,6 +51,8 @@ import {
   getTileHighlightTexture,
   getVignetteOverlayTexture,
   getWatArunTexture,
+  getJatengBatikCarvedFriezeTexture,
+  getJatengCarvedWoodTrimTexture,
   getJatengCourtyardTexture,
   getWorldMapTexture,
 } from './boardTextures'
@@ -2793,6 +2795,9 @@ export const Board3D = memo(function Board3D() {
   const oakTexV = useMemo(() => getOakFrameTexture(true), [])
   const bambooTexH = useMemo(() => getBambooCoralFrameTexture(false), [])
   const bambooTexV = useMemo(() => getBambooCoralFrameTexture(true), [])
+  const jatengTrimH = useMemo(() => getJatengCarvedWoodTrimTexture(false), [])
+  const jatengTrimV = useMemo(() => getJatengCarvedWoodTrimTexture(true), [])
+  const jatengBatikFriezeTex = useMemo(() => getJatengBatikCarvedFriezeTexture(), [])
 
   const playerColorById: Record<string, string> = {}
   const playerTokenById: Record<string, TokenShape> = {}
@@ -2872,10 +2877,11 @@ export const Board3D = memo(function Board3D() {
   }, [phase, currentPlayer, owners, players, houses, mortgaged, boardSize])
 
   const isMegaBoard = boardSize >= 56
-  const frameTexH = isMegaBoard ? bambooTexH : oakTexH
-  const frameTexV = isMegaBoard ? bambooTexV : oakTexV
-  const frameRoughness = isMegaBoard ? 0.44 : 0.54
-  const frameMetalness = isMegaBoard ? 0.08 : 0.05
+  const isJatengBoard = boardPreset === 'jateng_56'
+  const frameTexH = isJatengBoard ? jatengTrimH : isMegaBoard ? bambooTexH : oakTexH
+  const frameTexV = isJatengBoard ? jatengTrimV : isMegaBoard ? bambooTexV : oakTexV
+  const frameRoughness = isJatengBoard ? 0.42 : isMegaBoard ? 0.44 : 0.54
+  const frameMetalness = isJatengBoard ? 0.16 : isMegaBoard ? 0.08 : 0.05
   const railThickness = 0.36
   const railHeight = 0.405
   const railOffset = metrics.boardOuterHalf + 0.04 + railThickness / 2
@@ -2885,7 +2891,7 @@ export const Board3D = memo(function Board3D() {
   return (
     <group>
       <FlagWindClock />
-      {/* 4 Separate Outer Frame Rails: Honey Oak (Standard 40) vs Sunlit Bamboo & Turquoise (Mega 56) */}
+      {/* 4 Separate Outer Frame Rails: Carved Keraton Teak (Jateng) vs Bamboo (Mega 56) vs Honey Oak (40) */}
       <mesh position={[0, 0.0525, railOffset]} receiveShadow castShadow>
         <boxGeometry args={[railSpan, railHeight, railThickness]} />
         <meshStandardMaterial map={frameTexH} roughness={frameRoughness} metalness={frameMetalness} />
@@ -2903,7 +2909,7 @@ export const Board3D = memo(function Board3D() {
         <meshStandardMaterial map={frameTexV} roughness={frameRoughness} metalness={frameMetalness} />
       </mesh>
 
-      {/* Warm Teak & Brass Corner Caps for Mega 56 Tropical Board */}
+      {/* Warm Teak & Brass Corner Caps for Mega 56 Tropical / Jateng Board */}
       {isMegaBoard &&
         (
           [
@@ -2915,9 +2921,116 @@ export const Board3D = memo(function Board3D() {
         ).map(([cx, cz], idx) => (
           <mesh key={`tropical-corner-${idx}`} position={[cx, 0.06, cz]} castShadow receiveShadow>
             <boxGeometry args={[railThickness + 0.05, railHeight + 0.02, railThickness + 0.05]} />
-            <meshStandardMaterial color="#d97706" metalness={0.45} roughness={0.32} />
+            <meshStandardMaterial
+              color={isJatengBoard ? '#eab308' : '#d97706'}
+              metalness={isJatengBoard ? 0.58 : 0.45}
+              roughness={isJatengBoard ? 0.28 : 0.32}
+            />
           </mesh>
         ))}
+
+      {/* Elevated Multi-Tiered Carved Golden Batik Keraton Pedestal for Jawa Tengah Map */}
+      {isJatengBoard && (
+        <group>
+          {/* Upper Golden Carved Molding Lip right below board rail */}
+          <mesh position={[0, -0.14, 0]} castShadow receiveShadow>
+            <boxGeometry args={[railSpan + 0.12, 0.09, railSpan + 0.12]} />
+            <meshStandardMaterial color="#b45309" metalness={0.48} roughness={0.35} />
+          </mesh>
+
+          {/* Tall Main Pedestal Core */}
+          <mesh position={[0, -0.52, 0]} castShadow receiveShadow>
+            <boxGeometry args={[railSpan + 0.02, 0.68, railSpan + 0.02]} />
+            <meshStandardMaterial color="#3b1b0a" roughness={0.62} />
+          </mesh>
+
+          {/* 4 Ornate Golden Carved Batik Frieze Panels wrapping all 4 sides */}
+          <mesh position={[0, -0.52, railSpan / 2 + 0.025]} castShadow receiveShadow>
+            <planeGeometry args={[railSpan, 0.66]} />
+            <meshStandardMaterial
+              map={jatengBatikFriezeTex}
+              roughness={0.42}
+              metalness={0.28}
+            />
+          </mesh>
+          <mesh
+            position={[0, -0.52, -(railSpan / 2 + 0.025)]}
+            rotation={[0, Math.PI, 0]}
+            castShadow
+            receiveShadow
+          >
+            <planeGeometry args={[railSpan, 0.66]} />
+            <meshStandardMaterial
+              map={jatengBatikFriezeTex}
+              roughness={0.42}
+              metalness={0.28}
+            />
+          </mesh>
+          <mesh
+            position={[railSpan / 2 + 0.025, -0.52, 0]}
+            rotation={[0, Math.PI / 2, 0]}
+            castShadow
+            receiveShadow
+          >
+            <planeGeometry args={[railSpan, 0.66]} />
+            <meshStandardMaterial
+              map={jatengBatikFriezeTex}
+              roughness={0.42}
+              metalness={0.28}
+            />
+          </mesh>
+          <mesh
+            position={[-(railSpan / 2 + 0.025), -0.52, 0]}
+            rotation={[0, -Math.PI / 2, 0]}
+            castShadow
+            receiveShadow
+          >
+            <planeGeometry args={[railSpan, 0.66]} />
+            <meshStandardMaterial
+              map={jatengBatikFriezeTex}
+              roughness={0.42}
+              metalness={0.28}
+            />
+          </mesh>
+
+          {/* 4 Carved Corner Pilasters framing the Batik Frieze */}
+          {(
+            [
+              [-railSpan / 2, -railSpan / 2],
+              [railSpan / 2, -railSpan / 2],
+              [-railSpan / 2, railSpan / 2],
+              [railSpan / 2, railSpan / 2],
+            ] as [number, number][]
+          ).map(([px, pz], idx) => (
+            <group key={`jateng-pilaster-${idx}`} position={[px, -0.52, pz]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[0.38, 0.72, 0.38]} />
+                <meshStandardMaterial color="#592e14" roughness={0.5} />
+              </mesh>
+              <mesh position={[0, 0, 0]}>
+                <boxGeometry args={[0.42, 0.12, 0.42]} />
+                <meshStandardMaterial color="#eab308" metalness={0.58} roughness={0.28} />
+              </mesh>
+            </group>
+          ))}
+
+          {/* Stepped Tier 1: Golden Accent Cornice + Carved Mahogany Step Ledge */}
+          <mesh position={[0, -0.87, 0]} castShadow receiveShadow>
+            <boxGeometry args={[railSpan + 0.36, 0.07, railSpan + 0.36]} />
+            <meshStandardMaterial color="#d97706" metalness={0.52} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, -0.99, 0]} castShadow receiveShadow>
+            <boxGeometry args={[railSpan + 0.68, 0.18, railSpan + 0.68]} />
+            <meshStandardMaterial color="#5c2f15" roughness={0.62} />
+          </mesh>
+
+          {/* Stepped Tier 2: Wide Keraton Foundation Step resting on Teak Courtyard (bottom y = -1.25) */}
+          <mesh position={[0, -1.165, 0]} castShadow receiveShadow>
+            <boxGeometry args={[railSpan + 1.18, 0.17, railSpan + 1.18]} />
+            <meshStandardMaterial color="#42200c" roughness={0.72} />
+          </mesh>
+        </group>
+      )}
 
       {/* Dark midnight board tray cleanly below tiles (top y = 0.168 < tile bottom 0.170) */}
       <mesh position={[0, 0.018, 0]} receiveShadow>

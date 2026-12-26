@@ -257,31 +257,33 @@ export function SkillDraftModal() {
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-xs font-bold text-slate-300">
                 Pemain aktif:{' '}
                 <strong style={{ color: activeDraftPlayer.color }}>
                   {activeDraftPlayer.name}
                 </strong>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
                 <GameButton
                   variant="slate"
-                  size="md"
+                  size="sm"
                   disabled={isAnimating}
                   onClick={handleRandomPick}
+                  className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
                 >
-                  <Dices className="h-4 w-4" />
-                  ACAK &amp; KUNCI
+                  <Dices className="h-4 w-4 shrink-0" />
+                  <span className="truncate">ACAK &amp; KUNCI</span>
                 </GameButton>
                 <GameButton
                   variant="gold"
-                  size="md"
+                  size="sm"
                   disabled={isAnimating}
                   onClick={() => handleConfirm(pickedPassive, pickedActive)}
+                  className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  KUNCI SKILL &amp; LANJUT
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  <span className="truncate">KUNCI SKILL</span>
                 </GameButton>
               </div>
             </div>

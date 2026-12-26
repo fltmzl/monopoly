@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
+  Bell,
   Camera,
   Check,
   Eye,
@@ -19,6 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
+import { soundFX } from '../audio/soundEffects'
 import { useGameStore } from '../store/gameStore'
 import type { CameraMode, GraphicsQuality } from '../store/gameStore'
 import { GameButton, GameModal, GamePanel } from './components'
@@ -244,6 +246,26 @@ export function SettingsModal() {
                   <span>Efek SFX: {soundMuted ? 'Mati' : 'Nyala'}</span>
                 </button>
               </div>
+              {screen === 'lobby' && (
+                <div className="grid grid-cols-2 gap-2 pt-1 short:w-full">
+                  <button
+                    type="button"
+                    onClick={() => soundFX.playMentionPingPreview('default')}
+                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-500/25 active:scale-95"
+                  >
+                    <Bell className="h-3.5 w-3.5 shrink-0" />
+                    <span>Tes Notif Biasa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => soundFX.playMentionPingPreview('keraton')}
+                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 active:scale-95"
+                  >
+                    <Bell className="h-3.5 w-3.5 shrink-0" />
+                    <span>Tes Notif Jateng</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Account Security (Lobby Only) */}

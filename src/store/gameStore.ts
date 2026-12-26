@@ -1139,6 +1139,13 @@ interface GameStoreState {
   savedSessionsLoading: boolean
   sessionPausedNotice: RoomSessionPausedPayload | null
   onlineTradeComposingPlayerId: string | null
+  hisokaCharge: {
+    active: boolean
+    playerId: string
+    playerName: string
+    power: number
+    skinId: 'hisoka' | 'magic_moon' | 'card'
+  } | null
   handoffModalOpen: boolean
   handoffTokenInfo: RoomHandoffTokenPayload | null
   handoffLoading: boolean
@@ -1220,6 +1227,7 @@ interface GameStoreState {
   reclaimHandedOffSession: (roomIdOverride?: string) => Promise<void>
   dismissDeviceHandedOffNotice: () => void
   triggerVictoryGachaSpin: () => void
+  reportHisokaCharge: (active: boolean, power?: number) => void
 
   // Account, Gacha & Leaderboard actions
   restoreAccountSession: () => Promise<void>
@@ -1740,6 +1748,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       isRollingDice: false,
       onlinePendingAction: false,
       onlineTradeComposingPlayerId: null,
+      hisokaCharge: null,
       tradeModalOpen: canKeepTradeModalOpen ? curr.tradeModalOpen : false,
       amnestyModalOpen: canKeepAmnestyModalOpen ? curr.amnestyModalOpen : false,
       duelComposerOpen:
@@ -2240,6 +2249,34 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineTradeComposingPlayerId: nextComposingId,
           activeBanner: nextBanner,
         }
+      })
+    })
+
+    room.onMessage<{
+      active: boolean
+      playerId: string
+      playerName: string
+      power: number
+      skinId?: 'hisoka' | 'magic_moon' | 'card'
+    }>('hisoka_charge', (payload) => {
+      if (!payload?.active) {
+        set({ hisokaCharge: null })
+        return
+      }
+      const skinId: 'hisoka' | 'magic_moon' | 'card' =
+        payload.skinId === 'magic_moon'
+          ? 'magic_moon'
+          : payload.skinId === 'card'
+            ? 'card'
+            : 'hisoka'
+      set({
+        hisokaCharge: {
+          active: true,
+          playerId: payload.playerId,
+          playerName: payload.playerName,
+          power: Math.max(0, Math.min(1, Number(payload.power ?? 0.15))),
+          skinId,
+        },
       })
     })
 
@@ -3255,6 +3292,39 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       activeRoomInstance.send('trade_composing', { composing: nextOpen })
     }
   },
+  hisokaCharge: null,
+  reportHisokaCharge: (active, power = 0) => {
+    const state = get()
+    const currentPlayer = state.game.players[state.game.currentPlayerIndex]
+    if (!active) {
+      if (state.hisokaCharge) set({ hisokaCharge: null })
+      if (state.playMode === 'online' && activeRoomInstance) {
+        activeRoomInstance.send('hisoka_charge', { active: false, power: 0 })
+      }
+      return
+    }
+    if (
+      !currentPlayer ||
+      (currentPlayer.diceSkin !== 'hisoka' &&
+        currentPlayer.diceSkin !== 'magic_moon' &&
+        currentPlayer.diceSkin !== 'card')
+    ) {
+      return
+    }
+    const clampedPower = Math.max(0, Math.min(1, power))
+    set({
+      hisokaCharge: {
+        active: true,
+        playerId: currentPlayer.id,
+        playerName: currentPlayer.name,
+        power: clampedPower,
+        skinId: currentPlayer.diceSkin,
+      },
+    })
+    if (state.playMode === 'online' && activeRoomInstance) {
+      activeRoomInstance.send('hisoka_charge', { active: true, power: clampedPower })
+    }
+  },
   setAmnestyModalOpen: (open) => {
     const state = get()
     const currentPlayer = state.game.players[state.game.currentPlayerIndex]
@@ -3789,7 +3859,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           owners: nextOwners,
           mortgaged: nextMortgaged,
           logs: [
-            `[DEV] ${pName} sekarang memiliki semua ${airports.length} Bandara/Stasiun!`,
+            `[DEV] ${pName} sekarang memiliki semua ${airports.length} Bandara!`,
             ...s.game.logs,
           ].slice(0, 40),
         },

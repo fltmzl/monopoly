@@ -613,13 +613,19 @@ export function TradeModal() {
               />
             </div>
 
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <GameButton variant="slate" size="md" onClick={() => setCounterMode(false)}>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+              <GameButton
+                variant="slate"
+                size="sm"
+                className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
+                onClick={() => setCounterMode(false)}
+              >
                 KEMBALI
               </GameButton>
               <GameButton
                 variant="gold"
-                size="md"
+                size="sm"
+                className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
                 disabled={!hasCounterTerms}
                 onClick={() => {
                   void dispatchAction({
@@ -637,8 +643,8 @@ export function TradeModal() {
                   setCounterMode(false)
                 }}
               >
-                <RefreshCw className="h-4 w-4" />
-                KIRIM TAWARAN BALIK
+                <RefreshCw className="h-4 w-4 shrink-0" />
+                <span className="truncate">KIRIM BALIK</span>
               </GameButton>
             </div>
             </div>
@@ -1129,13 +1135,19 @@ export function TradeModal() {
             />
           </div>
 
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <GameButton variant="slate" size="md" onClick={() => setTradeModalOpen(false)}>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+            <GameButton
+              variant="slate"
+              size="sm"
+              className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
+              onClick={() => setTradeModalOpen(false)}
+            >
               BATAL
             </GameButton>
             <GameButton
               variant="gold"
-              size="md"
+              size="sm"
+              className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
               disabled={!hasOfferOrRequest}
               onClick={() => {
                 void dispatchAction({
@@ -1154,8 +1166,8 @@ export function TradeModal() {
                 setTradeModalOpen(false)
               }}
             >
-              <ArrowLeftRight className="h-4 w-4" />
-              KIRIM TAWARAN TRADE
+              <ArrowLeftRight className="h-4 w-4 shrink-0" />
+              <span className="truncate">KIRIM TRADE</span>
             </GameButton>
           </div>
             </div>

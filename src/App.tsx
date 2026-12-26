@@ -24,6 +24,7 @@ import { DuelRPSModal } from './ui/DuelRPSModal'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
 import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
+import { HisokaNenImpactOverlay } from './ui/HisokaNenImpactOverlay'
 import { InvestorOfferModal } from './ui/InvestorOfferModal'
 import { LeaderboardModal } from './ui/LeaderboardModal'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
@@ -402,6 +403,7 @@ export function App() {
       <ManualBookModal />
       <HandoffQRModal />
       <DeviceHandedOffOverlay />
+      <HisokaNenImpactOverlay />
 
       {pendingUpdateBuildId && (
         <div className="pointer-events-auto fixed bottom-4 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-amber-300/80 bg-slate-950/95 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xl backdrop-blur-sm">

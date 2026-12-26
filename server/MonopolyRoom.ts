@@ -1101,6 +1101,32 @@ export class MonopolyRoom extends Room {
       this.broadcast('trade_composing', { playerId: this.tradeComposingPlayerId })
     })
 
+    this.onMessage<{ active: boolean; power?: number }>('hisoka_charge', (client, payload) => {
+      if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
+      if (this.gameState.phase === 'game_over') return
+      const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!seat || seat.isBot || !seat.connected) return
+      const player = this.gameState.players.find((p) => p.id === seat.playerId)
+      if (
+        !player ||
+        player.bankrupt ||
+        (player.diceSkin !== 'hisoka' &&
+          player.diceSkin !== 'magic_moon' &&
+          player.diceSkin !== 'card')
+      ) {
+        return
+      }
+      const active = Boolean(payload?.active)
+      const power = active ? Math.max(0, Math.min(1, Number(payload?.power ?? 0.15))) : 0
+      this.broadcast('hisoka_charge', {
+        active,
+        playerId: player.id,
+        playerName: player.name,
+        power,
+        skinId: player.diceSkin,
+      })
+    })
+
     this.onMessage('player_activity', (client) => {
       if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
       if (this.gameState.phase === 'game_over') return

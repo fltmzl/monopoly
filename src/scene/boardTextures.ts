@@ -218,14 +218,14 @@ const JATENG_COLLAGE_SLOTS: {
   gy: number
   accent: string
 }[] = [
-  { image: '/landmarks/jateng/jt-55-baturraden.jpg', gx: 0, gy: 0, accent: '#2563eb' }, // Purwokerto
+  { image: '/landmarks/jateng/jt-55-baturraden.webp', gx: 0, gy: 0, accent: '#2563eb' }, // Purwokerto
   { image: '/landmarks/tile-18-borobudur.webp', gx: 1, gy: 0, accent: '#dc2626' },      // Borobudur
-  { image: '/landmarks/jateng/jt-50-prambanan.jpg', gx: 2, gy: 0, accent: '#f59e0b' },  // Prambanan
-  { image: '/landmarks/jateng/jt-38-lawangsewu.jpg', gx: 0, gy: 1, accent: '#eab308' }, // Semarang
-  { image: '/landmarks/jateng/jt-44-keraton.jpg', gx: 2, gy: 1, accent: '#10b981' },    // Solo
-  { image: '/landmarks/jateng/jt-48-jogja.jpg', gx: 0, gy: 2, accent: '#f97316' },      // Tugu Jogja
-  { image: '/landmarks/jateng/jt-32-dieng.jpg', gx: 1, gy: 2, accent: '#06b6d4' },      // Dieng
-  { image: '/landmarks/jateng/jt-25-menarakudus.jpg', gx: 2, gy: 2, accent: '#ea580c' }, // Kudus
+  { image: '/landmarks/jateng/jt-50-prambanan.webp', gx: 2, gy: 0, accent: '#f59e0b' },  // Prambanan
+  { image: '/landmarks/jateng/jt-38-lawangsewu.webp', gx: 0, gy: 1, accent: '#eab308' }, // Semarang
+  { image: '/landmarks/jateng/jt-44-keraton.webp', gx: 2, gy: 1, accent: '#10b981' },    // Solo
+  { image: '/landmarks/jateng/jt-48-jogja.webp', gx: 0, gy: 2, accent: '#f97316' },      // Tugu Jogja
+  { image: '/landmarks/jateng/jt-32-dieng.webp', gx: 1, gy: 2, accent: '#06b6d4' },      // Dieng
+  { image: '/landmarks/jateng/jt-25-menarakudus.webp', gx: 2, gy: 2, accent: '#ea580c' }, // Kudus
 ]
 
 export function getJatengCourtyardTexture(): THREE.CanvasTexture {
@@ -614,7 +614,7 @@ export function getFlagTexture(code: AsianCountryCode): THREE.CanvasTexture {
           ctx.strokeRect(0, 0, w, h)
           tex.needsUpdate = true
         }
-        img.src = `/logos/jateng/${code}.png`
+        img.src = `/logos/jateng/${code}.webp`
         return tex
       }
       break
@@ -1758,5 +1758,216 @@ export function getWatArunTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   cachedWatArunMosaic = tex
+  return tex
+}
+
+let cachedJatengBatikFrieze: THREE.CanvasTexture | null = null
+let cachedJatengCarvedWoodH: THREE.CanvasTexture | null = null
+let cachedJatengCarvedWoodV: THREE.CanvasTexture | null = null
+
+export function getJatengBatikCarvedFriezeTexture(): THREE.CanvasTexture {
+  if (cachedJatengBatikFrieze) return cachedJatengBatikFrieze
+
+  const W = 1024
+  const H = 192
+  const [canvas, ctx] = createCanvas(W, H)
+
+  // Deep carved Keraton mahogany / sogan-teak recessed background
+  const bg = ctx.createLinearGradient(0, 0, 0, H)
+  bg.addColorStop(0, '#2a1307')
+  bg.addColorStop(0.18, '#4a230e')
+  bg.addColorStop(0.5, '#3b1b0a')
+  bg.addColorStop(0.84, '#47210d')
+  bg.addColorStop(1, '#241005')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, W, H)
+
+  // Subtle wood grain horizontal streaks
+  for (let i = 0; i < 48; i += 1) {
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 200, 120, 0.04)' : 'rgba(15, 6, 2, 0.12)'
+    ctx.lineWidth = 1.5
+    const y = (i / 48) * H
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.bezierCurveTo(W * 0.33, y + 3, W * 0.66, y - 3, W, y)
+    ctx.stroke()
+  }
+
+  // Top & Bottom ornate golden carved border moldings
+  const drawGoldBorder = (yTop: number, height: number) => {
+    const g = ctx.createLinearGradient(0, yTop, 0, yTop + height)
+    g.addColorStop(0, '#fef08a')
+    g.addColorStop(0.4, '#d97706')
+    g.addColorStop(0.8, '#92400e')
+    g.addColorStop(1, '#451a03')
+    ctx.fillStyle = g
+    ctx.fillRect(0, yTop, W, height)
+  }
+  drawGoldBorder(4, 14)
+  drawGoldBorder(H - 18, 14)
+
+  // Inner thin golden bead lines
+  ctx.fillStyle = '#f59e0b'
+  ctx.fillRect(0, 24, W, 3)
+  ctx.fillRect(0, H - 27, W, 3)
+
+  // Repeating Javanese Ukiran Jepara / Batik Sulur golden scrollwork
+  const drawScrollMotif = (cx: number, cy: number, flipX: number) => {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(flipX, 1)
+
+    // Recessed drop shadow for carved 3D relief
+    ctx.strokeStyle = 'rgba(18, 7, 2, 0.85)'
+    ctx.lineWidth = 10
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(-58, 22)
+    ctx.bezierCurveTo(-36, -38, 14, -40, 42, -8)
+    ctx.bezierCurveTo(60, 14, 34, 42, 12, 24)
+    ctx.bezierCurveTo(-4, 10, 12, -12, 26, -2)
+    ctx.stroke()
+
+    // Golden embossed vine body
+    const vineGrad = ctx.createLinearGradient(0, -40, 0, 40)
+    vineGrad.addColorStop(0, '#fef08a')
+    vineGrad.addColorStop(0.45, '#f59e0b')
+    vineGrad.addColorStop(1, '#b45309')
+    ctx.strokeStyle = vineGrad
+    ctx.lineWidth = 6.5
+    ctx.beginPath()
+    ctx.moveTo(-58, 20)
+    ctx.bezierCurveTo(-36, -40, 14, -42, 42, -10)
+    ctx.bezierCurveTo(60, 12, 34, 40, 12, 22)
+    ctx.bezierCurveTo(-4, 8, 12, -14, 26, -4)
+    ctx.stroke()
+
+    // Secondary lower leaf flourish
+    ctx.lineWidth = 4.5
+    ctx.beginPath()
+    ctx.moveTo(-42, 28)
+    ctx.quadraticCurveTo(-12, 44, 16, 26)
+    ctx.stroke()
+
+    // Carved petal buds (Kawung accents)
+    ctx.fillStyle = '#fde047'
+    for (const [px, py, rx, ry, rot] of [
+      [-14, -22, 10, 5, -0.5],
+      [8, -28, 9, 4.5, 0.3],
+      [-26, 8, 9, 4.5, 0.4],
+      [44, 14, 8, 4, -0.4],
+    ] as [number, number, number, number, number][]) {
+      ctx.beginPath()
+      ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  // Draw 6 symmetrical scroll pairs along the frieze
+  const pairs = [92, 232, 372, 652, 792, 932]
+  pairs.forEach((px, idx) => {
+    drawScrollMotif(px, H / 2, idx % 2 === 0 ? 1 : -1)
+  })
+
+  // Prominent Central Golden Keraton Lotus / Gunungan Crest Medallion
+  ctx.save()
+  ctx.translate(W / 2, H / 2)
+  // Dark carved recess halo
+  ctx.fillStyle = 'rgba(20, 8, 2, 0.85)'
+  ctx.beginPath()
+  ctx.ellipse(0, 2, 68, 52, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  const medGrad = ctx.createRadialGradient(0, -8, 6, 0, 0, 62)
+  medGrad.addColorStop(0, '#fef9c3')
+  medGrad.addColorStop(0.45, '#f59e0b')
+  medGrad.addColorStop(1, '#92400e')
+  ctx.fillStyle = medGrad
+  ctx.strokeStyle = '#fef08a'
+  ctx.lineWidth = 3.5
+
+  // 8-petal Javanese lotus medallion
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2
+    ctx.save()
+    ctx.rotate(a)
+    ctx.beginPath()
+    ctx.ellipse(28, 0, 22, 10, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.beginPath()
+  ctx.arc(0, 0, 16, 0, Math.PI * 2)
+  ctx.fillStyle = '#fde047'
+  ctx.fill()
+  ctx.strokeStyle = '#78350f'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  ctx.restore()
+
+  // Corner carved diamond studs
+  for (const sx of [16, W - 16]) {
+    ctx.fillStyle = '#fbbf24'
+    ctx.beginPath()
+    ctx.moveTo(sx, H / 2 - 22)
+    ctx.lineTo(sx + 12, H / 2)
+    ctx.lineTo(sx, H / 2 + 22)
+    ctx.lineTo(sx - 12, H / 2)
+    ctx.closePath()
+    ctx.fill()
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.ClampToEdgeWrapping
+  tex.repeat.set(2, 1)
+  cachedJatengBatikFrieze = tex
+  return tex
+}
+
+export function getJatengCarvedWoodTrimTexture(vertical = false): THREE.CanvasTexture {
+  if (!vertical && cachedJatengCarvedWoodH) return cachedJatengCarvedWoodH
+  if (vertical && cachedJatengCarvedWoodV) return cachedJatengCarvedWoodV
+
+  const [canvas, ctx] = createCanvas(512, 128)
+  const g = ctx.createLinearGradient(0, 0, 0, 128)
+  g.addColorStop(0, '#6e3a1a')
+  g.addColorStop(0.5, '#542a11')
+  g.addColorStop(1, '#3b1c0a')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 512, 128)
+
+  // Warm golden batik accent pinstripe along both edges
+  ctx.fillStyle = '#f59e0b'
+  ctx.fillRect(0, 10, 512, 5)
+  ctx.fillRect(0, 113, 512, 5)
+
+  // Subtle carved gold kawung dots down the center
+  for (let x = 24; x < 512; x += 48) {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.55)'
+    ctx.beginPath()
+    ctx.arc(x, 64, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(x, 64, 14, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+
+  const tex = finalizeTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  if (vertical) {
+    tex.center.set(0.5, 0.5)
+    tex.rotation = Math.PI / 2
+    tex.repeat.set(3, 1)
+    cachedJatengCarvedWoodV = tex
+    return tex
+  }
+  tex.repeat.set(3, 1)
+  cachedJatengCarvedWoodH = tex
   return tex
 }

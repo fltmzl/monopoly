@@ -227,13 +227,19 @@ class SoundManager {
         { freq: 880, endFreq: 1180, start: 0.06, duration: 0.1, wave: 'sine', volume: 0.2 },
       ]),
       mentionPing: makeHowl(
-        0.52,
+        0.72,
         [
-          { freq: 880, start: 0, duration: 0.14, wave: 'sine', volume: 0.3 },
-          { freq: 1318.51, start: 0.11, duration: 0.28, wave: 'sine', volume: 0.34 },
-          { freq: 1760, start: 0.12, duration: 0.22, wave: 'triangle', volume: 0.14 },
+          // Crisp, unmistakable high-clarity modern triple-chime (cuts right through upbeat BGM!)
+          { freq: 1567.98, start: 0.0, duration: 0.09, wave: 'triangle', volume: 0.36 },
+          { freq: 3135.96, start: 0.0, duration: 0.07, wave: 'sine', volume: 0.16 },
+          { freq: 2093.0, start: 0.09, duration: 0.11, wave: 'triangle', volume: 0.4 },
+          { freq: 1046.5, start: 0.09, duration: 0.11, wave: 'square', volume: 0.09 },
+          { freq: 2637.02, start: 0.21, duration: 0.12, wave: 'triangle', volume: 0.42 },
+          { freq: 2637.02, start: 0.35, duration: 0.32, wave: 'sine', volume: 0.38 },
+          { freq: 1975.53, start: 0.35, duration: 0.28, wave: 'triangle', volume: 0.22 },
+          { freq: 3951.07, start: 0.36, duration: 0.2, wave: 'sine', volume: 0.14 },
         ],
-        0.85,
+        1.0,
       ),
       taunt: makeHowl(0.28, [
         { freq: 520, endFreq: 780, start: 0, duration: 0.08, wave: 'triangle', volume: 0.24 },
@@ -378,12 +384,20 @@ class SoundManager {
         ...buildGamelanNote(622.25, 0, 0.18, 0.18),
       ]),
       mentionPing: makeHowl(
-        0.55,
+        0.82,
         [
-          ...buildGamelanNote(659.25, 0, 0.16, 0.28),
-          ...buildGamelanNote(987.77, 0.12, 0.35, 0.32),
+          // Distinct Javanese Keraton royal bell / Kemanak-Bonang high metallic call + wooden keprak knock!
+          // Cuts clearly above the low-mid ambient gamelan BGM
+          { freq: 920, endFreq: 380, start: 0.0, duration: 0.045, wave: 'square', volume: 0.22 },
+          ...buildGamelanNote(1174.66, 0.04, 0.14, 0.32),
+          { freq: 2349.32, start: 0.04, duration: 0.11, wave: 'triangle', volume: 0.18 },
+          ...buildGamelanNote(1567.98, 0.16, 0.15, 0.34),
+          { freq: 3135.96, start: 0.16, duration: 0.12, wave: 'sine', volume: 0.16 },
+          ...buildGamelanNote(1760.0, 0.3, 0.16, 0.34),
+          ...buildGamelanNote(2349.32, 0.43, 0.36, 0.36),
+          { freq: 1174.66, start: 0.43, duration: 0.34, wave: 'triangle', volume: 0.22 },
         ],
-        0.85,
+        1.0,
       ),
       taunt: makeHowl(0.35, [
         ...buildGamelanNote(440.0, 0, 0.12, 0.2),
@@ -645,8 +659,53 @@ class SoundManager {
     this.playKey('chatPop')
   }
 
+  private duckBgmBriefly(durationMs = 820) {
+    const active = this.getActiveBgm()
+    if (!active || this.bgmMuted || !active.playing()) return
+    const baseVol = this.theme === 'keraton' ? 0.44 : 0.28
+    active.volume(baseVol * 0.22)
+    window.setTimeout(() => {
+      if (!this.bgmMuted && active.playing()) {
+        active.volume(baseVol)
+      }
+    }, durationMs)
+  }
+
   playMentionPing() {
-    this.playKey('mentionPing')
+    if (this.muted) return
+    this.ensureInit()
+    this.duckBgmBriefly(850)
+    const bank = this.theme === 'keraton' ? this.keratonSfx : this.sfx
+    ;(bank.mentionPing ?? this.sfx.mentionPing)?.play()
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([75, 40, 110])
+      } catch {
+        // Ignore vibrate permission errors
+      }
+    }
+  }
+
+  playMentionPingPreview(previewTheme: SoundTheme) {
+    this.ensureInit()
+    const bank = previewTheme === 'keraton' ? this.keratonSfx : this.sfx
+    const h = bank.mentionPing ?? this.sfx.mentionPing
+    if (!h) return
+    const wasGloballyMuted = this.muted && this.bgmMuted
+    if (wasGloballyMuted) {
+      Howler.mute(false)
+    }
+    h.mute(false)
+    this.duckBgmBriefly(850)
+    h.stop()
+    h.play()
+    if (wasGloballyMuted) {
+      window.setTimeout(() => {
+        if (this.muted && this.bgmMuted) {
+          Howler.mute(true)
+        }
+      }, 900)
+    }
   }
 
   playTaunt() {
@@ -670,6 +729,240 @@ class SoundManager {
 
   playPlaneTouchdown() {
     this.playKey('planeTouchdown')
+  }
+
+  /**
+   * Signature Hisoka Bungee Gum elastic snap + Shu razor playing-card slice SFX.
+   */
+  playHisokaBungeeGum() {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+
+      // 1. Elastic Bungee Gum stretch-snap (rubber + gum twang)
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(175, now)
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.14)
+      osc.frequency.exponentialRampToValueAtTime(260, now + 0.34)
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.5)
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.04)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.6)
+
+      // 2. Razor playing-card "SHING!" metallic harmonic
+      const slice = ctx.createOscillator()
+      const sliceGain = ctx.createGain()
+      slice.type = 'sawtooth'
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(2400, now + 0.08)
+      filter.frequency.exponentialRampToValueAtTime(5200, now + 0.24)
+      filter.Q.value = 5
+      slice.frequency.setValueAtTime(1180, now + 0.08)
+      slice.frequency.exponentialRampToValueAtTime(2760, now + 0.25)
+      sliceGain.gain.setValueAtTime(0.001, now + 0.08)
+      sliceGain.gain.linearRampToValueAtTime(0.14, now + 0.12)
+      sliceGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
+      slice.connect(filter)
+      filter.connect(sliceGain)
+      sliceGain.connect(ctx.destination)
+      slice.start(now + 0.08)
+      slice.stop(now + 0.38)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 800)
+    } catch {
+      // Ignore Web Audio errors on restricted autoplay contexts
+    }
+  }
+
+  /**
+   * Subtle ascending Nen energy pulse played while Hisoka player is holding roll power.
+   */
+  playHisokaChargePulse(power: number) {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const p = Math.max(0, Math.min(1, power))
+
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      const baseFreq = 120 + p * 260
+      osc.frequency.setValueAtTime(baseFreq, now)
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, now + 0.14)
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.linearRampToValueAtTime(0.08 + p * 0.08, now + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.18)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 320)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
+   * Shimmering celestial harp & starlight chime burst for Mythic Magic Moon dice.
+   */
+  playMagicMoonBurst() {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const notes = [587.33, 739.99, 880, 1174.66, 1479.98] // D5 F#5 A5 D6 F#6 celestial arpeggio
+
+      notes.forEach((freq, idx) => {
+        const start = now + idx * 0.055
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, start)
+        gain.gain.setValueAtTime(0.001, start)
+        gain.gain.linearRampToValueAtTime(0.14, start + 0.025)
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.55)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(start)
+        osc.stop(start + 0.58)
+      })
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 1000)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
+   * Ethereal lunar resonance pulse while Magic Moon player is holding roll power.
+   */
+  playMagicMoonChargePulse(power: number) {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const p = Math.max(0, Math.min(1, power))
+
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      const freq = 330 + p * 440
+      osc.frequency.setValueAtTime(freq, now)
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.25, now + 0.16)
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.linearRampToValueAtTime(0.065 + p * 0.075, now + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.2)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 340)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
+   * VIP Casino Card dice burst: crisp poker-chip clink cascade + golden jackpot chord.
+   */
+  playCardCasinoBurst() {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+
+      // Crisp metallic poker chip clinks + royal chord
+      const clinks = [1318.5, 1568, 1975.5, 2093, 2637]
+      clinks.forEach((freq, idx) => {
+        const start = now + idx * 0.048
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = idx % 2 === 0 ? 'triangle' : 'sine'
+        osc.frequency.setValueAtTime(freq, start)
+        gain.gain.setValueAtTime(0.001, start)
+        gain.gain.linearRampToValueAtTime(0.13, start + 0.012)
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(start)
+        osc.stop(start + 0.35)
+      })
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 850)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
+   * Crisp roulette / card-riffle tick while Card (Casino VIP) player holds roll power.
+   */
+  playCardCasinoChargePulse(power: number) {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const p = Math.max(0, Math.min(1, power))
+
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'square'
+      const freq = 520 + p * 680
+      osc.frequency.setValueAtTime(freq, now)
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.4, now + 0.05)
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.linearRampToValueAtTime(0.05 + p * 0.05, now + 0.008)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.07)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 220)
+    } catch {
+      // Ignore Web Audio errors
+    }
   }
 }
 

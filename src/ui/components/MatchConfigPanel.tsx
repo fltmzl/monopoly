@@ -160,7 +160,7 @@ const BOARD_PRESET_CARDS: {
     preset: 'jateng_56',
     title: 'Jawa Tengah',
     shortBadge: 'JATENG',
-    previewSrc: '/maps/jateng-56-map.png',
+    previewSrc: '/maps/jateng-56-map.webp',
     subtitle: '$2.000',
     startBonusLabel: 'Start $400',
     activeBorderClass:

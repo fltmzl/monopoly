@@ -116,28 +116,28 @@ export function MonopolyScene() {
       >
         <color
           attach="background"
-          args={[isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10']}
+          args={[isJateng ? '#f2d9a2' : isMegaTropical ? '#f4bc8e' : '#2b1b10']}
         />
         <fog
           attach="fog"
           args={[
-            isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10',
-            isLargeBoard ? 56 : 28,
-            isLargeBoard ? 168 : 60,
+            isJateng ? '#f0d8a4' : isMegaTropical ? '#f4bc8e' : '#2b1b10',
+            isJateng ? 62 : isLargeBoard ? 56 : 28,
+            isJateng ? 185 : isLargeBoard ? 168 : 60,
           ]}
         />
 
         <hemisphereLight
           args={[
-            isJateng ? '#fff2cc' : '#fff7ed',
-            isJateng ? '#3f6236' : isMegaTropical ? '#0ea5e9' : '#2a180d',
-            isJateng ? 1.4 : isMegaTropical ? 1.38 : 1.05,
+            isJateng ? '#fff9e6' : '#fff7ed',
+            isJateng ? '#5d8a42' : isMegaTropical ? '#0ea5e9' : '#2a180d',
+            isJateng ? 1.55 : isMegaTropical ? 1.38 : 1.05,
           ]}
         />
         <directionalLight
           position={isLargeBoard ? [14, 16, -10] : [10, 18, 12]}
-          intensity={isJateng ? 1.85 : isMegaTropical ? 1.8 : 1.65}
-          color={isJateng ? '#fff0cf' : isMegaTropical ? '#fff2d6' : '#fffbeb'}
+          intensity={isJateng ? 1.95 : isMegaTropical ? 1.8 : 1.65}
+          color={isJateng ? '#fff4d4' : isMegaTropical ? '#fff2d6' : '#fffbeb'}
           castShadow={enableShadows}
           shadow-mapSize-width={shadowMapSize}
           shadow-mapSize-height={shadowMapSize}
