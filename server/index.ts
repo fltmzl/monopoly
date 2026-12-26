@@ -736,4 +736,9 @@ gameServer.define('monopoly', MonopolyRoom)
 
 void gameServer.listen(PORT).then(() => {
   console.log(`[Polyville Server] Colyseus listening on ws://localhost:${PORT}`)
+  console.log(
+    `[Polyville Server] Hidden admin portal: ${
+      ADMIN_PORTAL_PATH && SUPERADMIN_USERNAME ? 'ENABLED' : 'DISABLED (env not set)'
+    }`,
+  )
 })

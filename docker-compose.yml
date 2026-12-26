@@ -11,6 +11,9 @@ services:
       SERVER_PORT: ${SERVER_PORT:-}
       VITE_SERVER_PORT: ${VITE_SERVER_PORT:-2567}
       SAVE_DIR: /app/data/saves
+      SUPERADMIN_USERNAME: ${SUPERADMIN_USERNAME:-}
+      SUPERADMIN_INITIAL_PASSWORD: ${SUPERADMIN_INITIAL_PASSWORD:-}
+      ADMIN_PORTAL_PATH: ${ADMIN_PORTAL_PATH:-}
     volumes:
       - ./data:/app/data
     ports:
@@ -33,5 +36,6 @@ services:
       VITE_PORT: ${VITE_PORT:-5173}
       VITE_SERVER_PORT: ${VITE_SERVER_PORT:-2567}
       VITE_SERVER_INTERNAL_URL: http://server:${VITE_SERVER_PORT:-2567}
+      ADMIN_PORTAL_PATH: ${ADMIN_PORTAL_PATH:-}
     ports:
       - "${VITE_PORT:-5173}:${VITE_PORT:-5173}"
