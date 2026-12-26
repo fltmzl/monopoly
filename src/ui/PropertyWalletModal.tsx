@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Ban,
   Bomb,
@@ -221,6 +221,7 @@ export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [confirmKickPlayerId, setConfirmKickPlayerId] = useState<string | null>(null)
+  const islandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const game = useGameStore((s) => s.game)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const isAnimating = useGameStore((s) => s.isAnimating)
@@ -291,6 +292,16 @@ export function PropertyWalletModal() {
       phase !== 'game_over',
   )
 
+  useEffect(() => {
+    if (!walletPlayerId || inspectTile) return
+    const tabEl = islandTabRefs.current[walletPlayerId]
+    if (!tabEl) return
+    const id = window.requestAnimationFrame(() => {
+      tabEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [walletPlayerId, inspectTile])
+
   const closeModal = () => {
     setInspectTile(null)
     setSearchQuery('')
@@ -307,29 +318,39 @@ export function PropertyWalletModal() {
         onBackdropClick={closeModal}
       >
         {player && (
-          <GamePanel className="overflow-hidden p-5 short:p-3.5">
-            {/* Player Switcher Tabs */}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            {/* Floating Dynamic Island Player Switcher + Pinned Close Button */}
+            <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/20 bg-slate-950/92 px-2 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:px-2.5">
+              <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto scroll-smooth px-0.5 py-0.5">
                 {players.map((p) => {
                   const count = boardTiles.filter((t) => owners[t.id] === p.id).length
                   const active = p.id === player.id
                   return (
                     <button
                       key={p.id}
+                      ref={(el) => {
+                        islandTabRefs.current[p.id] = el
+                      }}
                       type="button"
-                      onClick={() => setWalletPlayerId(p.id)}
-                      className={`flex cursor-pointer items-center gap-1.5 rounded-xl border-2 px-2.5 py-1 font-display text-xs font-bold transition ${
+                      onClick={(e) => {
+                        setWalletPlayerId(p.id)
+                        e.currentTarget.scrollIntoView({
+                          behavior: 'smooth',
+                          inline: 'center',
+                          block: 'nearest',
+                        })
+                      }}
+                      className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-display text-[11px] font-bold transition sm:px-3 sm:text-xs ${
                         active
-                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
-                          : 'border-white/15 bg-slate-900/80 text-slate-200 hover:bg-slate-800'
+                          ? 'border-amber-200 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
+                          : 'border-white/15 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
                       }`}
                     >
                       <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/60"
+                        className="h-2 w-2 shrink-0 rounded-full border border-white/60"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span className="max-w-[120px] truncate">{p.name}</span>
+                      <span className="max-w-[96px] truncate sm:max-w-[120px]">{p.name}</span>
                       <span className="shrink-0 opacity-75">({count})</span>
                     </button>
                   )
@@ -339,11 +360,14 @@ export function PropertyWalletModal() {
               <button
                 type="button"
                 onClick={closeModal}
-                className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                aria-label="Tutup dompet kartu"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-slate-800/95 text-slate-200 transition hover:bg-rose-500/80 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            <GamePanel className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3.5 sm:p-5 short:p-3">
 
             {/* Active Player Wallet Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-4 py-3">
@@ -711,7 +735,7 @@ export function PropertyWalletModal() {
             })()}
 
             {/* Owned Cards Grid */}
-            <div className="mt-4 max-h-[55vh] overflow-y-auto pr-1">
+            <div className="mt-4">
               {ownedTiles.length > 0 && (
                 <ModalSearchInput
                   value={searchQuery}
@@ -892,7 +916,8 @@ export function PropertyWalletModal() {
                 )
               })()}
             </div>
-          </GamePanel>
+            </GamePanel>
+          </div>
         )}
       </GameModal>
 

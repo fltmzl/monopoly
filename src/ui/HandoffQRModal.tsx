@@ -93,17 +93,17 @@ export function HandoffQRModal() {
       zIndexClass="z-50"
       onBackdropClick={closeHandoffQrModal}
     >
-      <GamePanel glow="gold" className="border-2 border-amber-300/75 p-4 text-center text-white sm:p-5">
-        <div className="mb-3 flex items-center justify-between gap-2 text-left">
-          <div className="flex items-center gap-2">
+      <GamePanel glow="gold" className="flex min-h-0 flex-1 flex-col overflow-hidden border-2 border-amber-300/75 p-0 text-center text-white">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950/85 px-4 py-3 text-left sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
               <QrCode className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="font-display text-base font-extrabold text-amber-300 sm:text-lg">
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-base font-extrabold text-amber-300 sm:text-lg">
                 Pindah Bermain ke HP
               </h2>
-              <p className="text-[11px] font-semibold text-slate-300">
+              <p className="truncate text-[11px] font-semibold text-slate-300">
                 Scan QR untuk lanjut pakai kursi{' '}
                 <strong style={{ color: seatColor }}>{seatName}</strong>
               </p>
@@ -113,12 +113,13 @@ export function HandoffQRModal() {
             type="button"
             onClick={closeHandoffQrModal}
             aria-label="Tutup popup QR"
-            className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
+            className="shrink-0 cursor-pointer rounded-xl border border-white/15 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-5">
         {/* QR Code Box */}
         <div className="mx-auto flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-white p-2 shadow-xl">
           {handoffLoading ? (
@@ -201,6 +202,7 @@ export function HandoffQRModal() {
             <RefreshCw className="h-3.5 w-3.5" />
             QR BARU
           </GameButton>
+        </div>
         </div>
       </GamePanel>
     </GameModal>

@@ -31,14 +31,14 @@ export function GameModal({
               onBackdropClick()
             }
           }}
-          className={`fixed inset-0 ${zIndexClass} flex justify-center overflow-x-hidden overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-xs short:p-2 sm:p-5 ${
+          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center overflow-hidden bg-slate-950/60 p-3 backdrop-blur-xs short:p-2 sm:p-5 ${
             isLeftThird
               ? 'desk:lg:pointer-events-none desk:lg:justify-start desk:lg:bg-transparent desk:lg:backdrop-blur-none'
               : ''
           }`}
         >
           <div
-            className={`pointer-events-none my-auto flex min-w-0 w-full max-w-full justify-center ${
+            className={`pointer-events-none flex max-h-full min-w-0 w-full max-w-full justify-center ${
               isLeftThird ? 'desk:lg:w-8/12' : ''
             }`}
           >
@@ -47,7 +47,7 @@ export function GameModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 12 }}
               transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className={`pointer-events-auto min-w-0 w-full ${maxWidthClass} ${
+              className={`pointer-events-auto flex max-h-[84dvh] min-w-0 w-full flex-col short:max-h-[90dvh] sm:max-h-[82dvh] ${maxWidthClass} ${
                 isLeftThird
                   ? 'desk:lg:rounded-[30px] desk:lg:border desk:lg:border-slate-700/75 desk:lg:bg-slate-950/80 desk:lg:p-3.5 desk:lg:shadow-[0_24px_60px_rgba(2,6,23,0.85)] desk:lg:backdrop-blur-md'
                   : ''

@@ -238,17 +238,17 @@ export function DuelRPSModal() {
         zIndexClass="z-50"
         onBackdropClick={() => setDuelComposerOpen(false)}
       >
-        <GamePanel glow="gold" className="max-h-[90dvh] overflow-y-auto p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+        <GamePanel glow="gold" className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-white/10 bg-slate-950/85 px-4 py-3 sm:px-5 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
                 <Swords className="h-5 w-5" />
               </div>
-              <div>
-                <h3 className="font-display text-lg font-extrabold text-white">
+              <div className="min-w-0">
+                <h3 className="truncate font-display text-base font-extrabold text-white sm:text-lg">
                   Tantang Suit Batu-Gunting-Kertas!
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-300">
+                <p className="truncate text-[11px] font-semibold text-slate-300">
                   Butuh kesepakatan bersama — jika Seri, duel batal aman!
                 </p>
               </div>
@@ -256,13 +256,13 @@ export function DuelRPSModal() {
             <button
               type="button"
               onClick={() => setDuelComposerOpen(false)}
-              className="cursor-pointer rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+              className="shrink-0 cursor-pointer rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-3 space-y-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-5">
             {codingEnabled && (
               <div>
                 <div className="mb-1 text-[11px] font-extrabold text-slate-300 uppercase">

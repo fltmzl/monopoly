@@ -1,14 +1,11 @@
+import { useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bot, Crown, Flame, User } from 'lucide-react'
+import { Crown } from 'lucide-react'
 import {
-  COLOR_GROUP_HEX,
   TEAM_IDS,
   TEAM_LABELS,
-  getActiveSkill,
   getBoardTiles,
-  getPassiveSkill,
   getPlayerTitleMeta,
-  teamOwnsFullColorGroup,
 } from '../engine'
 import type { TeamId } from '../engine'
 import { useGameStore } from '../store/gameStore'
@@ -24,14 +21,9 @@ export function PlayerHUD() {
   const mortgaged = useGameStore((s) => s.game.mortgaged)
   const phase = useGameStore((s) => s.game.phase)
   const pendingDebt = useGameStore((s) => s.game.pendingDebt)
-  const rentBoostByPlayer = useGameStore((s) => s.game.rentBoostByPlayer ?? {})
-  const skillRentBoostByPlayer = useGameStore((s) => s.game.skillRentBoostByPlayer ?? {})
-  const embargoedGroups = useGameStore((s) => s.game.embargoedGroups ?? {})
   const complexInvestors = useGameStore((s) => s.game.complexInvestors ?? {})
   const reverseRentCasterId = useGameStore((s) => s.game.reverseRentCasterId ?? null)
-  const bonusRolls = useGameStore((s) => s.game.bonusRolls ?? 0)
   const orderRoll = useGameStore((s) => s.game.orderRoll)
-  const firstRoundSafe = useGameStore((s) => s.game?.config?.firstRoundSafe ?? false)
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const cashPopups = useGameStore((s) => s.cashPopups)
@@ -41,6 +33,18 @@ export function PlayerHUD() {
 
   const compact = players.length > 4
   const boardTiles = getBoardTiles(config)
+  const mobileCardRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const activeTurnPlayerId = phase !== 'game_over' ? players[currentPlayerIndex]?.id : null
+
+  useEffect(() => {
+    if (!activeTurnPlayerId) return
+    const el = mobileCardRefs.current[activeTurnPlayerId]
+    if (!el) return
+    const id = window.requestAnimationFrame(() => {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [activeTurnPlayerId])
 
   const rankedPlayers = players
     .map((player, origIndex) => {
@@ -86,13 +90,10 @@ export function PlayerHUD() {
   return (
     <>
       {/* Mobile & Short-Landscape Compact Horizontal Strip so 3D board & top/bottom controls never overlap */}
-      <div className="pointer-events-auto fixed top-[3.25rem] right-1.5 left-1.5 z-20 flex flex-nowrap gap-1 overflow-x-auto pt-0.5 pb-1 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-0.5 desk:hidden">
+      <div className="no-scrollbar pointer-events-auto fixed top-[3.25rem] right-1.5 left-1.5 z-20 flex flex-nowrap gap-1 overflow-x-auto scroll-smooth pt-0.5 pb-1 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-0.5 desk:hidden">
         {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
           const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
-          const investorSharesCount = Object.values(complexInvestors).filter(
-            (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
-          ).length
           const popups = cashPopups.filter((p) => p.playerId === player.id)
           const emote = playerEmotes[player.id]
           const isInDebt =
@@ -108,8 +109,18 @@ export function PlayerHUD() {
               className="relative shrink-0"
             >
               <button
+                ref={(el) => {
+                  mobileCardRefs.current[player.id] = el
+                }}
                 type="button"
-                onClick={() => setWalletPlayerId(player.id)}
+                onClick={(e) => {
+                  e.currentTarget.scrollIntoView({
+                    behavior: 'smooth',
+                    inline: 'center',
+                    block: 'nearest',
+                  })
+                  setWalletPlayerId(player.id)
+                }}
                 title={`Peringkat #${rank} • Total Kekayaan: $${Math.max(0, netWorth).toLocaleString()}`}
                 className="block cursor-pointer text-left active:scale-95"
               >
@@ -191,33 +202,6 @@ export function PlayerHUD() {
                       <span className="rounded bg-sky-500/20 px-1 text-[9px] leading-tight font-extrabold text-sky-200">
                         🏠{ownedTiles.length}
                       </span>
-                      {investorSharesCount > 0 && !player.bankrupt && (
-                        <span
-                          className="rounded bg-amber-500/25 px-1 text-[9px] leading-tight font-extrabold text-amber-200"
-                          title={`Memegang saham investor di ${investorSharesCount} komplek`}
-                        >
-                          💼{investorSharesCount}
-                        </span>
-                      )}
-                      {(player.angelCards ?? 0) > 0 && (
-                        <span className="text-[9px] leading-none">😇{player.angelCards}</span>
-                      )}
-                      {(player.buildDiscountCards ?? 0) > 0 && (
-                        <span className="text-[9px] leading-none">🏷️{player.buildDiscountCards}</span>
-                      )}
-                      {(player.takeoverShieldCards ?? 0) > 0 && (
-                        <span className="text-[9px] leading-none">🛡️{player.takeoverShieldCards}</span>
-                      )}
-                      {isTurn && bonusRolls > 0 && !player.bankrupt && (
-                        <span className="rounded bg-cyan-500/30 px-0.5 text-[8px] font-black text-cyan-200">
-                          +1⚡
-                        </span>
-                      )}
-                      {reverseRentCasterId === player.id && !player.bankrupt && (
-                        <span className="rounded bg-purple-500/40 px-0.5 text-[8px] font-black text-purple-100">
-                          🔁
-                        </span>
-                      )}
                     </div>
                   </div>
                 </GamePanel>
@@ -255,18 +239,15 @@ export function PlayerHUD() {
 
       {/* Desktop Full Side HUD (requires both >=768px wide and >=540px tall) */}
       <div
-        className={`pointer-events-none fixed top-3 left-3 z-20 hidden ${
+        className={`pointer-events-none fixed top-2.5 left-2.5 z-20 hidden ${
           compact
-            ? 'desk:grid desk:w-[396px] desk:max-w-[calc(100vw-2rem)] desk:grid-cols-2 desk:items-start desk:gap-1'
-            : 'desk:flex desk:w-[268px] desk:max-w-[calc(100vw-2rem)] desk:flex-col desk:gap-1.5'
+            ? 'desk:grid desk:w-[356px] desk:max-w-[calc(100vw-2rem)] desk:grid-cols-2 desk:items-start desk:gap-1'
+            : 'desk:flex desk:w-[228px] desk:max-w-[calc(100vw-2rem)] desk:flex-col desk:gap-1'
         }`}
       >
       {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
         const isTurn = index === currentPlayerIndex && phase !== 'game_over'
         const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
-        const investorSharesCount = Object.values(complexInvestors).filter(
-          (inv) => inv && inv.investorId === player.id && inv.sharePercent > 0,
-        ).length
         const popups = cashPopups.filter((p) => p.playerId === player.id)
         const emote = playerEmotes[player.id]
         const isInDebt =
@@ -291,24 +272,24 @@ export function PlayerHUD() {
             >
               <GamePanel
                 glow={isTurn && !player.bankrupt ? 'gold' : 'none'}
-                className={`relative flex items-start rounded-xl transition-all duration-200 ${
-                  compact ? 'gap-1.5 px-1.5 py-1' : 'gap-2 px-2 py-1.5'
+                className={`relative flex items-center rounded-xl transition-all duration-200 ${
+                  compact ? 'gap-1.5 px-1.5 py-1' : 'gap-2 px-2 py-1'
                 } ${
                   player.bankrupt
                     ? 'opacity-50 grayscale'
                     : isImpactReceiver
-                      ? 'scale-[1.02] ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.7)]'
+                      ? 'scale-[1.02] ring-2 ring-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.65)]'
                       : isImpactPayer
-                        ? 'ring-2 ring-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.65)]'
+                        ? 'ring-2 ring-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.6)]'
                         : isTurn
-                          ? 'scale-[1.02]'
+                          ? 'scale-[1.015]'
                           : ''
                 }`}
               >
-                {/* Left Column: Readable Title Badge on top + Rank Medal & Avatar underneath */}
+                {/* Left Column: Title Badge + Rank & Avatar */}
                 <div
                   className={`flex shrink-0 flex-col items-center ${
-                    compact ? 'w-[68px] gap-0.5' : 'w-[80px] gap-1'
+                    compact ? 'w-[58px] gap-0.5' : 'w-[68px] gap-0.5'
                   }`}
                 >
                   {(() => {
@@ -316,11 +297,11 @@ export function PlayerHUD() {
                     return tMeta ? (
                       <span
                         title={`Gelar Tetap: ${tMeta.label} — ${tMeta.tagline}`}
-                        className={`inline-flex w-full items-center justify-center gap-0.5 rounded-md border px-1.5 py-[2px] leading-none font-black tracking-wide ${
-                          compact ? 'text-[8px]' : 'text-[8.5px]'
+                        className={`inline-flex w-full items-center justify-center gap-0.5 rounded-md border px-1 py-[1px] leading-none font-black tracking-wide ${
+                          compact ? 'text-[7.5px]' : 'text-[8px]'
                         } ${tMeta.badgeClass}`}
                       >
-                        <span className="inline-flex shrink-0 items-center justify-center text-[9.5px] leading-none">
+                        <span className="inline-flex shrink-0 items-center justify-center text-[8.5px] leading-none">
                           {tMeta.emoji}
                         </span>
                         <span className="truncate leading-tight">{tMeta.label}</span>
@@ -328,17 +309,14 @@ export function PlayerHUD() {
                     ) : (
                       <span
                         title="Belum punya gelar tetap — selesaikan 1 game untuk dapat gelar!"
-                        className={`inline-flex w-full items-center justify-center gap-0.5 rounded-md border px-1.5 py-[2px] leading-none font-black tracking-wide ${
-                          compact ? 'text-[8px]' : 'text-[8.5px]'
+                        className={`inline-flex w-full items-center justify-center gap-0.5 rounded-md border px-1 py-[1px] leading-none font-black tracking-wide ${
+                          compact ? 'text-[7.5px]' : 'text-[8px]'
                         } ${
                           player.isBot
-                            ? 'border-cyan-300/60 bg-gradient-to-r from-teal-600/90 to-cyan-700/90 text-cyan-50 shadow-[0_0_6px_rgba(6,182,212,0.28)]'
-                            : 'border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 text-white shadow-[0_0_6px_rgba(56,189,248,0.3)]'
+                            ? 'border-cyan-300/60 bg-gradient-to-r from-teal-600/90 to-cyan-700/90 text-cyan-50'
+                            : 'border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 text-white'
                         }`}
                       >
-                        <span className="inline-flex shrink-0 items-center justify-center text-[9.5px] leading-none">
-                          {player.isBot ? '🤖' : '✨'}
-                        </span>
                         <span className="truncate leading-tight">
                           {player.isBot ? 'Bot AI' : 'Rookie'}
                         </span>
@@ -346,34 +324,34 @@ export function PlayerHUD() {
                     )
                   })()}
 
-                  <div className={`flex items-center ${compact ? 'gap-1' : 'gap-1.5'}`}>
-                    {/* Clean integrated Rank Medal Column */}
+                  <div className="flex items-center gap-1">
+                    {/* Compact Rank Medal */}
                     <motion.div
                       key={`${player.id}-rank-${rank}`}
-                      initial={{ scale: 1.25 }}
+                      initial={{ scale: 1.2 }}
                       animate={{ scale: 1 }}
                       transition={{ type: 'spring', stiffness: 480, damping: 22 }}
-                      className={`flex shrink-0 flex-col items-center justify-center rounded-lg border font-display leading-none font-black ${
-                        compact ? 'h-6 w-5 text-[9.5px]' : 'h-7 w-5 text-[10px]'
+                      className={`flex shrink-0 flex-col items-center justify-center rounded-md border font-display leading-none font-black ${
+                        compact ? 'h-5.5 w-4 text-[9px]' : 'h-6 w-4.5 text-[9.5px]'
                       } ${getRankBadgeStyle(rank, player.bankrupt)}`}
                     >
                       {!player.bankrupt && rank === 1 && (
-                        <Crown className="mb-0.5 h-2.5 w-2.5 fill-current stroke-[2.5]" />
+                        <Crown className="h-2 w-2 fill-current stroke-[2.5]" />
                       )}
                       <span>{player.bankrupt ? '–' : rank}</span>
                     </motion.div>
 
-                    {/* Avatar with circular animated active turn timer ring */}
+                    {/* Clean Avatar (no redundant bot/user corner badge) */}
                     <div
                       className={`relative flex shrink-0 items-center justify-center ${
-                        compact ? 'h-7 w-7' : 'h-8 w-8'
+                        compact ? 'h-6 w-6' : 'h-6.5 w-6.5'
                       }`}
                     >
                       {isTurn && !player.bankrupt && (
                         <svg
                           viewBox="0 0 48 48"
-                          className={`pointer-events-none absolute -inset-1 -rotate-90 ${
-                            compact ? 'h-[36px] w-[36px]' : 'h-[40px] w-[40px]'
+                          className={`pointer-events-none absolute -inset-0.5 -rotate-90 ${
+                            compact ? 'h-[28px] w-[28px]' : 'h-[30px] w-[30px]'
                           }`}
                         >
                           <circle
@@ -382,7 +360,7 @@ export function PlayerHUD() {
                             r="21"
                             fill="none"
                             stroke="rgba(250, 204, 21, 0.25)"
-                            strokeWidth="3"
+                            strokeWidth="3.5"
                           />
                           <motion.circle
                             cx="24"
@@ -390,7 +368,7 @@ export function PlayerHUD() {
                             r="21"
                             fill="none"
                             stroke="#fde047"
-                            strokeWidth="3"
+                            strokeWidth="3.5"
                             strokeLinecap="round"
                             strokeDasharray="132"
                             animate={{ strokeDashoffset: [132, 0, 132] }}
@@ -400,19 +378,12 @@ export function PlayerHUD() {
                       )}
 
                       <div
-                        className={`relative flex items-center justify-center rounded-lg border-2 border-white/50 text-white shadow-inner ${
-                          compact ? 'h-6 w-6' : 'h-7 w-7'
+                        className={`relative flex items-center justify-center rounded-md border border-white/50 text-white shadow-inner ${
+                          compact ? 'h-5.5 w-5.5' : 'h-6 w-6'
                         }`}
                         style={{ backgroundColor: player.color }}
                       >
-                        <TokenIcon shape={player.token} className={compact ? 'h-3.5 w-3.5 drop-shadow' : 'h-4 w-4 drop-shadow'} />
-                        <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[8px]">
-                          {player.isBot ? (
-                            <Bot className="h-2 w-2 text-sky-300" />
-                          ) : (
-                            <User className="h-2 w-2 text-amber-300" />
-                          )}
-                        </span>
+                        <TokenIcon shape={player.token} className="h-3.5 w-3.5 drop-shadow" />
                       </div>
                     </div>
                   </div>
@@ -421,8 +392,8 @@ export function PlayerHUD() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
                     <span
-                      className={`min-w-0 flex-1 truncate font-display font-bold text-white game-text-shadow ${
-                        compact ? 'text-[11px]' : 'text-xs'
+                      className={`min-w-0 flex-1 truncate font-display leading-tight font-bold text-white game-text-shadow ${
+                        compact ? 'text-[10.5px]' : 'text-[11.5px]'
                       }`}
                     >
                       {player.name}
@@ -430,199 +401,65 @@ export function PlayerHUD() {
                     {teamMode && player.teamId && (
                       <GameBadge
                         tone="dark"
-                        className="shrink-0 rounded-full px-1 py-[1px] text-[8px] text-amber-200 uppercase"
+                        className="shrink-0 rounded-full px-1 py-0 text-[7.5px] text-amber-200 uppercase"
                       >
                         {TEAM_LABELS[player.teamId]}
                       </GameBadge>
                     )}
                     {playMode === 'online' && player.id === localPlayerId && (
-                      <GameBadge tone="emerald" className="shrink-0 rounded-full px-1.5 py-[1px] text-[8px] uppercase">
+                      <GameBadge tone="emerald" className="shrink-0 rounded-full px-1 py-0 text-[7.5px] uppercase">
                         Kamu
                       </GameBadge>
                     )}
                     {isTurn && (
-                      <GameBadge tone="gold" className="shrink-0 rounded-full px-1.5 py-[1px] text-[8px] uppercase">
-                        <Flame className="h-2 w-2" />
+                      <GameBadge tone="gold" className="shrink-0 rounded-full px-1.5 py-0 text-[7.5px] uppercase">
                         Giliran
                       </GameBadge>
                     )}
                     {player.inJail && !player.bankrupt && (
-                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1 py-[1px] text-[8px] uppercase">
-                        🔒 Penjara
+                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1 py-0 text-[7.5px] uppercase">
+                        🔒
                       </GameBadge>
                     )}
                     {player.bankrupt && (
-                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1 py-[1px] text-[8px] uppercase">
+                      <GameBadge tone="rose" className="shrink-0 rounded-full px-1 py-0 text-[7.5px] uppercase">
                         Kalah
                       </GameBadge>
                     )}
                   </div>
 
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                  <div className="mt-0.5 flex items-center gap-1">
                     <motion.div
                       key={player.cash}
-                      initial={{ scale: 1.18 }}
+                      initial={{ scale: 1.15 }}
                       animate={{ scale: 1 }}
                       transition={{ type: 'spring', stiffness: 360, damping: 20 }}
                     >
                       <span
-                        className={`inline-flex items-center gap-1 rounded-lg border font-display font-black tracking-tight shadow-sm transition-colors ${
-                          compact ? 'px-1.5 py-[1px] text-[11px]' : 'px-2 py-[1px] text-xs'
+                        className={`inline-flex items-center rounded-md border font-display leading-none font-black tracking-tight shadow-sm transition-colors ${
+                          compact ? 'px-1.5 py-[2px] text-[10.5px]' : 'px-1.5 py-[2px] text-[11.5px]'
                         } ${
                           player.bankrupt
                             ? 'border-white/10 bg-slate-900/70 text-slate-400'
                             : isCriticalCash
-                              ? 'border-rose-300/80 bg-rose-600 text-white shadow-[0_0_10px_rgba(244,63,94,0.6)]'
+                              ? 'border-rose-300/80 bg-rose-600 text-white'
                               : isLowCash
                                 ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
                                 : 'border-amber-300/35 bg-slate-950/85 text-amber-300'
                         }`}
                       >
-                        <span
-                          className={`inline-block h-2 w-2 rounded-full ring-1 ${
-                            isCriticalCash
-                              ? 'animate-ping bg-rose-200 ring-white'
-                              : isLowCash
-                                ? 'bg-amber-300 ring-amber-100'
-                                : 'bg-amber-400 ring-amber-200'
-                          }`}
-                        />
                         ${player.cash.toLocaleString()}
                       </span>
                     </motion.div>
-                    <GameBadge tone="sky" className="rounded-md px-1 py-[1px] text-[9.5px]">
+                    <GameBadge tone="sky" className="rounded-md px-1 py-[1px] text-[9px]">
                       🏠{ownedTiles.length}
                     </GameBadge>
-                    {investorSharesCount > 0 && !player.bankrupt && (
-                      <GameBadge
-                        tone="gold"
-                        className="rounded-md px-1 py-[1px] text-[9.5px]"
-                        title={`Memegang saham investor di ${investorSharesCount} komplek`}
-                      >
-                        💼{investorSharesCount}
-                      </GameBadge>
-                    )}
                     {phase === 'determining_order' && orderRoll?.rolls[player.id] && (
-                      <GameBadge tone="gold" className="rounded-md px-1 py-[1px] text-[9.5px]">
+                      <GameBadge tone="gold" className="rounded-md px-1 py-[1px] text-[9px]">
                         🎲{orderRoll.rolls[player.id].total}
                       </GameBadge>
                     )}
-                    {phase !== 'determining_order' &&
-                      firstRoundSafe &&
-                      (player.laps ?? 0) < 1 &&
-                      !player.bankrupt && (
-                        <GameBadge tone="sky" className="rounded-md px-1 py-[1px] text-[8.5px]">
-                          Putaran 1
-                        </GameBadge>
-                      )}
-                    {player.jailCards > 0 && (
-                      <GameBadge tone="gold" className="rounded-md px-1 py-[1px] text-[9.5px]">
-                        🔑{player.jailCards}
-                      </GameBadge>
-                    )}
-                    {(player.angelCards ?? 0) > 0 && (
-                      <GameBadge tone="amber" className="rounded-md px-1 py-[1px] text-[9.5px]">
-                        😇{player.angelCards}
-                      </GameBadge>
-                    )}
-                    {(player.buildDiscountCards ?? 0) > 0 && (
-                      <GameBadge tone="emerald" className="rounded-md px-1 py-[1px] text-[9.5px]">
-                        🏷️{player.buildDiscountCards}
-                      </GameBadge>
-                    )}
-                    {(player.takeoverShieldCards ?? 0) > 0 && (
-                      <GameBadge tone="sky" className="rounded-md px-1 py-[1px] text-[9.5px]">
-                        🛡️{player.takeoverShieldCards}
-                      </GameBadge>
-                    )}
-                    {rentBoostByPlayer[player.id] && !player.bankrupt && (
-                      <GameBadge tone="gold" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                        2× Sewa
-                      </GameBadge>
-                    )}
-                    {!rentBoostByPlayer[player.id] &&
-                      skillRentBoostByPlayer[player.id] &&
-                      !player.bankrupt && (
-                        <GameBadge tone="gold" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                          1.5× Sewa
-                        </GameBadge>
-                      )}
-                    {isTurn && bonusRolls > 0 && !player.bankrupt && (
-                      <GameBadge tone="sky" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                        +{bonusRolls} Giliran
-                      </GameBadge>
-                    )}
-                    {reverseRentCasterId === player.id && !player.bankrupt && (
-                      <GameBadge tone="amber" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                        🔁 Sewa Terbalik
-                      </GameBadge>
-                    )}
-                    {player.rentImmunity && !player.bankrupt && (
-                      <GameBadge tone="emerald" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                        🕊️ Kebal
-                      </GameBadge>
-                    )}
-                    {(player.passiveSkill || player.activeSkill) && !player.bankrupt && (
-                      <GameBadge
-                        tone="dark"
-                        className="rounded-md px-1 py-[1px] text-[9.5px]"
-                        title={`Pasif: ${getPassiveSkill(player.passiveSkill)?.name ?? '-'} | Aktif: ${getActiveSkill(player.activeSkill)?.name ?? '-'}${(player.activeSkillCooldown ?? 0) > 0 ? ` (CD ${player.activeSkillCooldown}t)` : ' (Siap)'}`}
-                      >
-                        {getPassiveSkill(player.passiveSkill)?.emoji ?? ''}
-                        {getActiveSkill(player.activeSkill)?.emoji ?? ''}
-                        {(player.activeSkillCooldown ?? 0) > 0
-                          ? ` ${player.activeSkillCooldown}t`
-                          : ''}
-                      </GameBadge>
-                    )}
-                    {ownedTiles.some((t) => Boolean(t.group && embargoedGroups[t.group])) &&
-                      !player.bankrupt && (
-                        <GameBadge tone="rose" className="rounded-md px-1 py-[1px] text-[8.5px] uppercase">
-                          🚫 Embargo
-                        </GameBadge>
-                      )}
                   </div>
-
-                  {/* Mini Property Color Ownership Dots */}
-                  {ownedTiles.length > 0 && (
-                    <div
-                      className={
-                        compact
-                          ? 'mt-0.5 flex flex-wrap items-center gap-0.5'
-                          : 'mt-1 flex max-w-[140px] flex-wrap items-center gap-1'
-                      }
-                    >
-                      {ownedTiles.slice(0, compact ? 10 : 12).map((tile) => {
-                        const dotColor = tile.group
-                          ? COLOR_GROUP_HEX[tile.group]
-                          : tile.type === 'railroad'
-                            ? '#d694ff'
-                            : '#06b6d4'
-                        const complete = teamOwnsFullColorGroup(
-                          { owners, players, config },
-                          player.id,
-                          tile.group,
-                        )
-                        return (
-                          <span
-                            key={tile.id}
-                            title={tile.name}
-                            className={`${compact ? 'h-1.5 w-1.5 rounded-[2px]' : 'h-2 w-2 rounded-[3px]'} border ${
-                              complete
-                                ? 'border-yellow-300 ring-1 ring-yellow-300/70'
-                                : 'border-white/50'
-                            }`}
-                            style={{ backgroundColor: dotColor }}
-                          />
-                        )
-                      })}
-                      {ownedTiles.length > (compact ? 10 : 12) && (
-                        <span className="text-[8.5px] font-extrabold text-amber-200">
-                          +{ownedTiles.length - (compact ? 10 : 12)}
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
               </GamePanel>
             </button>
