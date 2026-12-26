@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Bot, Flame, User } from 'lucide-react'
+import { Bot, Crown, Flame, User } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
   TEAM_IDS,
@@ -73,18 +73,20 @@ export function PlayerHUD() {
     }))
 
   const getRankBadgeStyle = (rank: number, bankrupt: boolean) => {
-    if (bankrupt) return 'border-slate-600/60 bg-slate-900/90 text-slate-400'
+    if (bankrupt) return 'border-white/10 bg-slate-900/70 text-slate-500'
     if (rank === 1)
-      return 'border-amber-200 bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
-    if (rank === 2) return 'border-slate-200/80 bg-gradient-to-b from-slate-200 to-slate-400 text-slate-950'
-    if (rank === 3) return 'border-orange-200/80 bg-gradient-to-b from-orange-300 to-amber-700 text-white'
-    return 'border-white/20 bg-slate-900/90 text-slate-300'
+      return 'border-amber-200/90 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
+    if (rank === 2)
+      return 'border-slate-100/80 bg-gradient-to-b from-slate-100 to-slate-400 text-slate-950'
+    if (rank === 3)
+      return 'border-orange-200/75 bg-gradient-to-b from-orange-300 to-amber-700 text-white'
+    return 'border-white/15 bg-slate-900/80 text-slate-300'
   }
 
   return (
     <>
       {/* Mobile & Short-Landscape Compact Horizontal Strip so 3D board & top/bottom controls never overlap */}
-      <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex gap-1.5 overflow-x-auto pt-1 pb-1.5 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-1 desk:hidden">
+      <div className="pointer-events-auto fixed top-12 right-2 left-2 z-20 flex flex-nowrap gap-1.5 overflow-x-auto pt-1 pb-1.5 hud-short-strip-top hud-short-x short:pt-0.5 short:pb-1 desk:hidden">
         {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
           const isTurn = index === currentPlayerIndex && phase !== 'game_over'
           const ownedTiles = boardTiles.filter((t) => owners[t.id] === player.id)
@@ -121,19 +123,24 @@ export function PlayerHUD() {
                         : ''
                   }`}
                 >
-                  <div
-                    className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/50 text-white shadow-inner short:h-7 short:w-7"
-                    style={{ backgroundColor: player.color }}
-                  >
-                    <TokenIcon shape={player.token} className="h-4 w-4 short:h-3.5 short:w-3.5" />
-                    <span
-                      className={`absolute -top-1.5 -left-1.5 flex h-4 min-w-4 items-center justify-center rounded-full border px-0.5 font-display text-[0.55rem] leading-none font-black ${getRankBadgeStyle(rank, player.bankrupt)}`}
+                  <div className="flex shrink-0 items-center gap-1">
+                    <div
+                      className={`flex h-6 w-5 shrink-0 flex-col items-center justify-center rounded-md border font-display text-[0.625rem] leading-none font-black ${getRankBadgeStyle(rank, player.bankrupt)}`}
                     >
-                      {player.bankrupt ? '💀' : rank === 1 ? '👑' : `#${rank}`}
-                    </span>
-                    {isTurn && !player.bankrupt && (
-                      <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-amber-300 ring-2 ring-slate-950" />
-                    )}
+                      {!player.bankrupt && rank === 1 && (
+                        <Crown className="h-2.5 w-2.5 fill-current stroke-[2.5]" />
+                      )}
+                      <span>{player.bankrupt ? '–' : rank}</span>
+                    </div>
+                    <div
+                      className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/50 text-white shadow-inner short:h-6 short:w-6"
+                      style={{ backgroundColor: player.color }}
+                    >
+                      <TokenIcon shape={player.token} className="h-3.5 w-3.5 short:h-3 short:w-3" />
+                      {isTurn && !player.bankrupt && (
+                        <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-slate-950" />
+                      )}
+                    </div>
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
@@ -248,10 +255,10 @@ export function PlayerHUD() {
 
       {/* Desktop Full Side HUD (requires both >=768px wide and >=540px tall) */}
       <div
-        className={`pointer-events-none fixed top-4 left-4 z-20 hidden ${
+        className={`pointer-events-none fixed top-3.5 left-3.5 z-20 hidden ${
           compact
-            ? 'desk:grid desk:w-[392px] desk:grid-cols-2 desk:items-start desk:gap-2'
-            : 'desk:flex desk:flex-col desk:gap-2.5'
+            ? 'desk:grid desk:w-[464px] desk:max-w-[calc(100vw-2rem)] desk:grid-cols-2 desk:items-start desk:gap-1.5'
+            : 'desk:flex desk:w-[336px] desk:max-w-[calc(100vw-2rem)] desk:flex-col desk:gap-2'
         }`}
       >
       {rankedPlayers.map(({ player, origIndex: index, netWorth, rank }) => {
@@ -280,14 +287,12 @@ export function PlayerHUD() {
               type="button"
               onClick={() => setWalletPlayerId(player.id)}
               title={`Peringkat #${rank} • Total Kekayaan (Kas + Aset): $${Math.max(0, netWorth).toLocaleString()} — Klik untuk lihat kartu hak milik`}
-              className={`pointer-events-auto block cursor-pointer text-left transition hover:brightness-110 active:scale-[0.98] ${
-                compact ? 'w-full' : ''
-              }`}
+              className="pointer-events-auto block w-full cursor-pointer text-left transition hover:brightness-110 active:scale-[0.98]"
             >
               <GamePanel
                 glow={isTurn && !player.bankrupt ? 'gold' : 'none'}
-                className={`relative flex items-center rounded-2xl transition-all duration-200 ${
-                  compact ? 'gap-2 px-2.5 py-1.5' : 'gap-2.5 px-3 py-2'
+                className={`relative flex items-start rounded-2xl transition-all duration-200 ${
+                  compact ? 'gap-1.5 px-2 py-1.5' : 'gap-2.5 px-2.5 py-2'
                 } ${
                   player.bankrupt
                     ? 'opacity-50 grayscale'
@@ -302,73 +307,124 @@ export function PlayerHUD() {
                           : ''
                 }`}
               >
-                {/* Avatar with circular animated active turn timer ring */}
+                {/* Left Column: Readable Title Badge on top + Rank Medal & Avatar underneath */}
                 <div
-                  className={`relative flex shrink-0 items-center justify-center ${
-                    compact ? 'h-9 w-9' : 'h-11 w-11'
+                  className={`flex shrink-0 flex-col items-center ${
+                    compact ? 'w-[84px] gap-1' : 'w-[104px] gap-1.5'
                   }`}
                 >
-                  {isTurn && !player.bankrupt && (
-                    <svg
-                      viewBox="0 0 48 48"
-                      className={`pointer-events-none absolute -inset-1 -rotate-90 ${
-                        compact ? 'h-[44px] w-[44px]' : 'h-[52px] w-[52px]'
+                  {(() => {
+                    const tMeta = getPlayerTitleMeta(player.careerTitle)
+                    return tMeta ? (
+                      <span
+                        title={`Gelar Tetap: ${tMeta.label} — ${tMeta.tagline}`}
+                        className={`inline-flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-0.5 leading-none font-black tracking-wide ${
+                          compact ? 'text-[9px]' : 'text-[10px]'
+                        } ${tMeta.badgeClass}`}
+                      >
+                        <span className="inline-flex shrink-0 items-center justify-center text-[11px] leading-none">
+                          {tMeta.emoji}
+                        </span>
+                        <span className="truncate leading-tight">{tMeta.label}</span>
+                      </span>
+                    ) : (
+                      <span
+                        title="Belum punya gelar tetap — selesaikan 1 game untuk dapat gelar!"
+                        className={`inline-flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-0.5 leading-none font-black tracking-wide ${
+                          compact ? 'text-[9px]' : 'text-[10px]'
+                        } ${
+                          player.isBot
+                            ? 'border-cyan-300/60 bg-gradient-to-r from-teal-600/90 to-cyan-700/90 text-cyan-50 shadow-[0_0_8px_rgba(6,182,212,0.3)]'
+                            : 'border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 text-white shadow-[0_0_8px_rgba(56,189,248,0.35)]'
+                        }`}
+                      >
+                        <span className="inline-flex shrink-0 items-center justify-center text-[11px] leading-none">
+                          {player.isBot ? '🤖' : '✨'}
+                        </span>
+                        <span className="truncate leading-tight">
+                          {player.isBot ? 'Bot AI' : 'Rookie'}
+                        </span>
+                      </span>
+                    )
+                  })()}
+
+                  <div className={`flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
+                    {/* Clean integrated Rank Medal Column */}
+                    <motion.div
+                      key={`${player.id}-rank-${rank}`}
+                      initial={{ scale: 1.25 }}
+                      animate={{ scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+                      className={`flex shrink-0 flex-col items-center justify-center rounded-xl border font-display leading-none font-black ${
+                        compact ? 'h-8 w-6 text-[11px]' : 'h-10 w-7 text-xs'
+                      } ${getRankBadgeStyle(rank, player.bankrupt)}`}
+                    >
+                      {!player.bankrupt && rank === 1 && (
+                        <Crown className="mb-0.5 h-3 w-3 fill-current stroke-[2.5]" />
+                      )}
+                      <span>{player.bankrupt ? '–' : rank}</span>
+                    </motion.div>
+
+                    {/* Avatar with circular animated active turn timer ring */}
+                    <div
+                      className={`relative flex shrink-0 items-center justify-center ${
+                        compact ? 'h-9 w-9' : 'h-11 w-11'
                       }`}
                     >
-                      <circle
-                        cx="24"
-                        cy="24"
-                        r="21"
-                        fill="none"
-                        stroke="rgba(250, 204, 21, 0.25)"
-                        strokeWidth="3"
-                      />
-                      <motion.circle
-                        cx="24"
-                        cy="24"
-                        r="21"
-                        fill="none"
-                        stroke="#fde047"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeDasharray="132"
-                        animate={{ strokeDashoffset: [132, 0, 132] }}
-                        transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-                      />
-                    </svg>
-                  )}
-
-                  <div
-                    className={`relative flex items-center justify-center rounded-xl border-2 border-white/50 text-white shadow-inner ${
-                      compact ? 'h-8 w-8' : 'h-10 w-10'
-                    }`}
-                    style={{ backgroundColor: player.color }}
-                  >
-                    <TokenIcon shape={player.token} className={compact ? 'h-4 w-4 drop-shadow' : 'h-5 w-5 drop-shadow'} />
-                    <motion.span
-                      key={`${player.id}-rank-${rank}`}
-                      initial={{ scale: 1.35 }}
-                      animate={{ scale: 1 }}
-                      transition={{ type: 'spring', stiffness: 500, damping: 22 }}
-                      className={`absolute -top-2 -left-2 flex h-5 min-w-5 items-center justify-center rounded-full border px-1 font-display text-[9px] leading-none font-black ${getRankBadgeStyle(rank, player.bankrupt)}`}
-                    >
-                      {player.bankrupt ? '💀' : rank === 1 ? '👑#1' : `#${rank}`}
-                    </motion.span>
-                    <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
-                      {player.isBot ? (
-                        <Bot className="h-2.5 w-2.5 text-sky-300" />
-                      ) : (
-                        <User className="h-2.5 w-2.5 text-amber-300" />
+                      {isTurn && !player.bankrupt && (
+                        <svg
+                          viewBox="0 0 48 48"
+                          className={`pointer-events-none absolute -inset-1 -rotate-90 ${
+                            compact ? 'h-[44px] w-[44px]' : 'h-[52px] w-[52px]'
+                          }`}
+                        >
+                          <circle
+                            cx="24"
+                            cy="24"
+                            r="21"
+                            fill="none"
+                            stroke="rgba(250, 204, 21, 0.25)"
+                            strokeWidth="3"
+                          />
+                          <motion.circle
+                            cx="24"
+                            cy="24"
+                            r="21"
+                            fill="none"
+                            stroke="#fde047"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeDasharray="132"
+                            animate={{ strokeDashoffset: [132, 0, 132] }}
+                            transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+                          />
+                        </svg>
                       )}
-                    </span>
+
+                      <div
+                        className={`relative flex items-center justify-center rounded-xl border-2 border-white/50 text-white shadow-inner ${
+                          compact ? 'h-8 w-8' : 'h-10 w-10'
+                        }`}
+                        style={{ backgroundColor: player.color }}
+                      >
+                        <TokenIcon shape={player.token} className={compact ? 'h-4 w-4 drop-shadow' : 'h-5 w-5 drop-shadow'} />
+                        <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[9px]">
+                          {player.isBot ? (
+                            <Bot className="h-2.5 w-2.5 text-sky-300" />
+                          ) : (
+                            <User className="h-2.5 w-2.5 text-amber-300" />
+                          )}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className={compact ? 'min-w-0 flex-1' : 'min-w-[132px]'}>
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
                     <span
-                      className={`truncate font-display font-bold text-white game-text-shadow ${
-                        compact ? 'min-w-0 flex-1 text-xs' : 'max-w-[96px] text-sm'
+                      className={`min-w-0 flex-1 truncate font-display font-bold text-white game-text-shadow ${
+                        compact ? 'text-xs' : 'text-sm'
                       }`}
                     >
                       {player.name}
@@ -403,20 +459,6 @@ export function PlayerHUD() {
                       </GameBadge>
                     )}
                   </div>
-                  {(() => {
-                    const tMeta = getPlayerTitleMeta(player.careerTitle)
-                    return tMeta ? (
-                      <div className="mt-0.5 flex items-center">
-                        <span
-                          title={`Gelar Tetap: ${tMeta.tagline}`}
-                          className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] leading-none font-black ${tMeta.badgeClass}`}
-                        >
-                          <span>{tMeta.emoji}</span>
-                          <span className="max-w-[115px] truncate">{tMeta.label}</span>
-                        </span>
-                      </div>
-                    ) : null
-                  })()}
 
                   <div className={compact ? 'mt-0.5 flex flex-wrap items-center gap-1' : 'mt-1 flex flex-wrap items-center gap-1.5'}>
                     <motion.div

@@ -14,84 +14,96 @@ export const PLAYER_TITLES: readonly PlayerTitleDefinition[] = [
     label: 'Tukang Palak',
     emoji: '💸',
     tagline: 'Hobi malak sewa paling gede dari pemain lain',
-    badgeClass: 'border-amber-400/60 bg-amber-500/20 text-amber-200',
+    badgeClass:
+      'border-amber-200/80 bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]',
   },
   {
     id: 'penghuni_penjara',
     label: 'Penghuni Penjara',
     emoji: '⛓️',
     tagline: 'Langganan keluar-masuk sel penjara',
-    badgeClass: 'border-slate-400/60 bg-slate-500/25 text-slate-200',
+    badgeClass:
+      'border-slate-300/75 bg-gradient-to-r from-slate-700 via-zinc-800 to-slate-900 text-amber-200 shadow-inner',
   },
   {
     id: 'juragan_tanah',
     label: 'Juragan Tanah',
     emoji: '🏡',
     tagline: 'Kolektor properti terbanyak di papan',
-    badgeClass: 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200',
+    badgeClass:
+      'border-emerald-200/80 bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-[0_0_10px_rgba(16,185,129,0.45)]',
   },
   {
     id: 'raja_kontraktor',
     label: 'Raja Kontraktor',
     emoji: '🏗️',
     tagline: 'Paling rajin bangun rumah & hotel mewah',
-    badgeClass: 'border-orange-400/60 bg-orange-500/20 text-orange-200',
+    badgeClass:
+      'border-orange-200/80 bg-gradient-to-r from-orange-500 to-amber-600 text-white shadow-[0_0_8px_rgba(249,115,22,0.4)]',
   },
   {
     id: 'korban_palak',
     label: 'ATM Berjalan',
     emoji: '😭',
     tagline: 'Dompet jebol gara-gara sering bayar sewa',
-    badgeClass: 'border-rose-400/60 bg-rose-500/20 text-rose-200',
+    badgeClass:
+      'border-rose-200/80 bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-[0_0_8px_rgba(244,63,94,0.4)]',
   },
   {
     id: 'makelar_licik',
     label: 'Makelar Licik',
     emoji: '🤝',
     tagline: 'Paling jago nego & tukar properti',
-    badgeClass: 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200',
+    badgeClass:
+      'border-cyan-200/85 bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 shadow-[0_0_8px_rgba(34,211,238,0.4)]',
   },
   {
     id: 'anak_hoki',
     label: 'Anak Hoki',
     emoji: '🍀',
     tagline: 'Tangannya wangi, dadu kembar terus!',
-    badgeClass: 'border-lime-400/60 bg-lime-500/20 text-lime-200',
+    badgeClass:
+      'border-lime-100/90 bg-gradient-to-r from-lime-400 to-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(132,204,22,0.45)]',
   },
   {
     id: 'korban_bangkrut',
     label: 'Bangkrut Tercepat',
     emoji: '💀',
     tagline: 'Gugur paling awal sebelum sempat kaya',
-    badgeClass: 'border-red-400/60 bg-red-500/20 text-red-200',
+    badgeClass:
+      'border-red-300/80 bg-gradient-to-r from-red-700 to-rose-900 text-red-100 shadow-[0_0_8px_rgba(220,38,38,0.45)]',
   },
   {
     id: 'sultan_tajir',
     label: 'Sultan Tajir',
     emoji: '👑',
     tagline: 'Taipan terkaya yang mendominasi papan',
-    badgeClass: 'border-yellow-300/70 bg-yellow-400/25 text-yellow-200',
+    badgeClass:
+      'border-yellow-100 bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500 text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.55)]',
   },
   {
     id: 'bandar_lelang',
     label: 'Bandar Lelang',
     emoji: '🔨',
     tagline: 'Raja borong tanah di ruang lelang',
-    badgeClass: 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200',
+    badgeClass:
+      'border-indigo-200/80 bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-[0_0_8px_rgba(99,102,241,0.45)]',
   },
   {
     id: 'tukang_sabotase',
     label: 'Tukang Sabotase',
     emoji: '😈',
     tagline: 'Paling sering main skill licik ke lawan',
-    badgeClass: 'border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-200',
+    badgeClass:
+      'border-fuchsia-200/80 bg-gradient-to-r from-fuchsia-600 to-purple-700 text-white shadow-[0_0_10px_rgba(192,38,211,0.5)]',
   },
   {
     id: 'turis_abadi',
     label: 'Turis Abadi',
     emoji: '🧳',
     tagline: 'Cuma numpang jalan-jalan keliling papan',
-    badgeClass: 'border-sky-400/60 bg-sky-500/20 text-sky-200',
+    badgeClass:
+      'border-sky-200/80 bg-gradient-to-r from-sky-400 to-blue-600 text-white shadow-[0_0_8px_rgba(56,189,248,0.45)]',
   },
 ] as const
 

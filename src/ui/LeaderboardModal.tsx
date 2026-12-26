@@ -113,13 +113,25 @@ export function LeaderboardModal() {
                           @{entry.username}
                         </span>
                         {isMe && <GameBadge tone="emerald">KAMU</GameBadge>}
-                        {titleMeta && (
+                        {titleMeta ? (
                           <span
-                            title={titleMeta.tagline}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black ${titleMeta.badgeClass}`}
+                            title={`Gelar Tetap: ${titleMeta.label} — ${titleMeta.tagline}`}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide ${titleMeta.badgeClass}`}
                           >
-                            <span>{titleMeta.emoji}</span>
+                            <span className="inline-flex items-center text-[11px] leading-none">
+                              {titleMeta.emoji}
+                            </span>
                             <span>{titleMeta.label}</span>
+                          </span>
+                        ) : (
+                          <span
+                            title="Belum punya gelar tetap — selesaikan 1 match multiplayer untuk dapat gelar!"
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide text-white shadow-[0_0_8px_rgba(56,189,248,0.3)]"
+                          >
+                            <span className="inline-flex items-center text-[11px] leading-none">
+                              ✨
+                            </span>
+                            <span>Rookie</span>
                           </span>
                         )}
                       </div>
