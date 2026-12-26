@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   Check,
+  Dices,
   Eye,
   EyeOff,
   KeyRound,
@@ -56,55 +57,44 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
     const needsPasswordAction = !accountProfile.hasPassword || accountProfile.mustChangePassword
 
     return (
-      <div className="space-y-2.5 rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-              <span className="truncate font-display text-sm font-extrabold text-white">
-                @{accountProfile.username}
-              </span>
-              <GameBadge tone="emerald">TERDAFTAR</GameBadge>
-              {dominantTitleMeta ? (
-                <span
-                  title={recapTooltip ?? dominantTitleMeta.tagline}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide ${dominantTitleMeta.badgeClass}`}
-                >
-                  <span className="inline-flex items-center text-[11px] leading-none">
-                    {dominantTitleMeta.emoji}
-                  </span>
-                  <span>{dominantTitleMeta.label}</span>
-                </span>
-              ) : (
-                <span
-                  title="Belum punya gelar tetap — selesaikan 1 match multiplayer untuk dapat gelar!"
-                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide text-white shadow-[0_0_8px_rgba(56,189,248,0.3)]"
-                >
-                  <span className="inline-flex items-center text-[11px] leading-none">✨</span>
-                  <span>Rookie</span>
-                </span>
-              )}
+      <div className="space-y-2.5 rounded-2xl border border-emerald-400/40 bg-gradient-to-b from-emerald-950/45 to-slate-950/75 p-3 shadow-inner">
+        {/* Top Row: Avatar + Username/Title + Logout cleanly pinned right */}
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-400/45 bg-gradient-to-br from-emerald-500/25 to-teal-900/50 text-emerald-300 shadow-inner">
+              <Lock className="h-4 w-4" />
             </div>
-            {!compact && (
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-300">
-                <span className="inline-flex items-center gap-1 text-amber-300">
-                  <Trophy className="h-3 w-3" />
-                  {accountProfile.totalWins} Menang
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="min-w-0 truncate font-display text-sm font-extrabold text-white">
+                  @{accountProfile.username}
                 </span>
-                <span>•</span>
-                <span>{accountProfile.unlockedDice.length}/{DICE_SKINS.length} Dadu</span>
-                {accountProfile.availableGachaTickets > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDiceCollectionOpen(true)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow hover:bg-amber-300"
+                <GameBadge tone="emerald" className="shrink-0 px-1.5 py-[1px] text-[9px]">
+                  TERDAFTAR
+                </GameBadge>
+              </div>
+              <div className="mt-1 flex items-center gap-1.5">
+                {dominantTitleMeta ? (
+                  <span
+                    title={recapTooltip ?? dominantTitleMeta.tagline}
+                    className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide ${dominantTitleMeta.badgeClass}`}
                   >
-                    <Sparkles className="h-2.5 w-2.5" />
-                    {accountProfile.availableGachaTickets} Gacha Siap!
-                  </button>
+                    <span className="inline-flex shrink-0 items-center text-[11px] leading-none">
+                      {dominantTitleMeta.emoji}
+                    </span>
+                    <span className="truncate">{dominantTitleMeta.label}</span>
+                  </span>
+                ) : (
+                  <span
+                    title="Belum punya gelar tetap — selesaikan 1 match multiplayer untuk dapat gelar!"
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-200/75 bg-gradient-to-r from-sky-500/90 to-indigo-600/90 px-2 py-0.5 text-[10px] leading-tight font-black tracking-wide text-white shadow-[0_0_8px_rgba(56,189,248,0.3)]"
+                  >
+                    <span className="inline-flex items-center text-[11px] leading-none">✨</span>
+                    <span>Rookie</span>
+                  </span>
                 )}
               </div>
-            )}
+            </div>
           </div>
 
           <button
@@ -115,12 +105,57 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
               clearAccountError()
               void logoutAccountSession()
             }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-950/40 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/70 hover:bg-rose-500/25 hover:text-white active:scale-95"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Logout
+            <span>Logout</span>
           </button>
         </div>
+
+        {/* Bottom Row: Balanced 2-Column Stats Bar */}
+        {!compact && (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-950/65 px-2.5 py-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
+                <Trophy className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-xs leading-tight font-black text-amber-300">
+                  {accountProfile.totalWins}
+                </div>
+                <div className="text-[10px] leading-tight font-bold text-slate-400">Menang</div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDiceCollectionOpen(true)}
+              title="Buka Koleksi Dadu & Gacha"
+              className="flex cursor-pointer items-center gap-2 rounded-xl border border-sky-400/25 bg-slate-950/65 px-2.5 py-2 text-left transition hover:border-sky-300/60 hover:bg-sky-950/35 active:scale-[0.98]"
+            >
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-400/15 text-sky-300">
+                <Dices className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-xs leading-tight font-black text-white">
+                  {accountProfile.unlockedDice.length}/{DICE_SKINS.length}
+                </div>
+                <div className="text-[10px] leading-tight font-bold text-sky-300/85">Koleksi Dadu</div>
+              </div>
+            </button>
+          </div>
+        )}
+
+        {!compact && accountProfile.availableGachaTickets > 0 && (
+          <button
+            type="button"
+            onClick={() => setDiceCollectionOpen(true)}
+            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-1.5 font-display text-[11px] font-black tracking-wide text-slate-950 uppercase shadow-[0_0_14px_rgba(250,204,21,0.35)] transition hover:brightness-105 active:scale-[0.99]"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{accountProfile.availableGachaTickets} Tiket Gacha Siap Diputar!</span>
+          </button>
+        )}
 
         {passwordSuccessMsg && (
           <div className="flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-950/70 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
