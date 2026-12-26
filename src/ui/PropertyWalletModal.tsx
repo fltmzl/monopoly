@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import {
   Ban,
   Bomb,
@@ -220,8 +220,8 @@ function WalletInvestmentCard({
 export function PropertyWalletModal() {
   const [inspectTile, setInspectTile] = useState<Tile | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
   const [confirmKickPlayerId, setConfirmKickPlayerId] = useState<string | null>(null)
-  const islandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const game = useGameStore((s) => s.game)
   const dispatchAction = useGameStore((s) => s.dispatchAction)
   const isAnimating = useGameStore((s) => s.isAnimating)
@@ -267,18 +267,116 @@ export function PropertyWalletModal() {
         phase === 'awaiting_end_turn' ||
         phase === 'awaiting_debt_settlement'),
   )
-  const ownedTiles = player
-    ? boardTiles.filter((t) => owners[t.id] === player.id)
-    : []
+  const ownedTiles = useMemo(
+    () => (player ? boardTiles.filter((t) => owners[t.id] === player.id) : []),
+    [player, boardTiles, owners],
+  )
 
-  const completeGroups = new Set<ColorGroup>()
-  if (player) {
+  const completeGroups = useMemo(() => {
+    const set = new Set<ColorGroup>()
+    if (!player) return set
     for (const tile of ownedTiles) {
-      if (tile.group && isGroupComplete(owners, player.id, tile.group, config)) {
-        completeGroups.add(tile.group)
+      if (
+        tile.group &&
+        !set.has(tile.group) &&
+        isGroupComplete(owners, player.id, tile.group, config)
+      ) {
+        set.add(tile.group)
       }
     }
-  }
+    return set
+  }, [player, ownedTiles, owners, config])
+
+  const utilityCount = useMemo(
+    () => ownedTiles.filter((t) => t.type === 'utility').length,
+    [ownedTiles],
+  )
+
+  const ownedTileCards = useMemo(() => {
+    if (!player) return []
+    const filtered = deferredSearchQuery.trim()
+      ? ownedTiles.filter((tile) => matchesTileSearchQuery(tile, deferredSearchQuery))
+      : ownedTiles
+    return filtered.map((tile) => {
+      const color = tile.group
+        ? COLOR_GROUP_HEX[tile.group]
+        : tile.type === 'railroad'
+          ? '#d694ff'
+          : tile.type === 'toll_bridge'
+            ? '#0f766e'
+            : tile.type === 'commercial_hub'
+              ? '#be185d'
+              : tile.type === 'monument'
+                ? '#b45309'
+                : '#0ea5e9'
+      const fullSet = Boolean(tile.group && completeGroups.has(tile.group))
+      const level = houses[tile.id] ?? 0
+      const isMortgaged = Boolean(mortgaged[tile.id])
+      const isEmbargoed = Boolean(tile.group && embargoedGroups[tile.group])
+      const tileInv = tile.group
+        ? getComplexInvestment({ complexInvestors, owners }, tile.group)
+        : null
+      const activeRentLabel =
+        isMortgaged || isEmbargoed
+          ? '$0'
+          : tile.type === 'utility'
+            ? utilityCount >= 2
+              ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
+              : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
+            : `$${calculateTileRent(
+                tile,
+                owners,
+                7,
+                houses,
+                mortgaged,
+                rentBoostByPlayer,
+                embargoedGroups,
+                player.passiveSkill,
+                skillRentBoostByPlayer,
+                rentPhase,
+                complexInvestors,
+                Boolean(
+                  tile.group &&
+                    teamOwnsFullColorGroup(
+                      { owners, players, config },
+                      player.id,
+                      tile.group,
+                    ),
+                ),
+                { config, festivalTileId, districtEconomy, monumentPrices },
+              )}`
+      return {
+        tile,
+        color,
+        fullSet,
+        level,
+        isMortgaged,
+        isEmbargoed,
+        tileInv,
+        activeRentLabel,
+      }
+    })
+  }, [
+    player,
+    ownedTiles,
+    deferredSearchQuery,
+    completeGroups,
+    houses,
+    mortgaged,
+    embargoedGroups,
+    complexInvestors,
+    owners,
+    utilityCount,
+    phaseMultiplier,
+    rentBoostByPlayer,
+    skillRentBoostByPlayer,
+    rentPhase,
+    players,
+    config,
+    festivalTileId,
+    districtEconomy,
+    monumentPrices,
+  ])
 
   const isHostOnline = Boolean(
     playMode === 'online' && onlineSessionId && onlineHostSessionId === onlineSessionId,
@@ -291,16 +389,6 @@ export function PropertyWalletModal() {
       player.id !== localPlayerId &&
       phase !== 'game_over',
   )
-
-  useEffect(() => {
-    if (!walletPlayerId || inspectTile) return
-    const tabEl = islandTabRefs.current[walletPlayerId]
-    if (!tabEl) return
-    const id = window.requestAnimationFrame(() => {
-      tabEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
-    })
-    return () => window.cancelAnimationFrame(id)
-  }, [walletPlayerId, inspectTile])
 
   const closeModal = () => {
     setInspectTile(null)
@@ -318,39 +406,29 @@ export function PropertyWalletModal() {
         onBackdropClick={closeModal}
       >
         {player && (
-          <div className="flex min-h-0 flex-1 flex-col gap-2">
-            {/* Floating Dynamic Island Player Switcher + Pinned Close Button */}
-            <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/20 bg-slate-950/92 px-2 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:px-2.5">
-              <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto scroll-smooth px-0.5 py-0.5">
+          <GamePanel className="flex max-h-[88dvh] flex-col overflow-hidden p-4 short:max-h-[90dvh] short:p-3.5 sm:p-5">
+            {/* Player Switcher Tabs */}
+            <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {players.map((p) => {
                   const count = boardTiles.filter((t) => owners[t.id] === p.id).length
                   const active = p.id === player.id
                   return (
                     <button
                       key={p.id}
-                      ref={(el) => {
-                        islandTabRefs.current[p.id] = el
-                      }}
                       type="button"
-                      onClick={(e) => {
-                        setWalletPlayerId(p.id)
-                        e.currentTarget.scrollIntoView({
-                          behavior: 'smooth',
-                          inline: 'center',
-                          block: 'nearest',
-                        })
-                      }}
-                      className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-display text-[11px] font-bold transition sm:px-3 sm:text-xs ${
+                      onClick={() => setWalletPlayerId(p.id)}
+                      className={`flex cursor-pointer items-center gap-1.5 rounded-xl border-2 px-2.5 py-1 font-display text-xs font-bold transition ${
                         active
-                          ? 'border-amber-200 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
-                          : 'border-white/15 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
+                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
+                          : 'border-white/15 bg-slate-900/80 text-slate-200 hover:bg-slate-800'
                       }`}
                     >
                       <span
-                        className="h-2 w-2 shrink-0 rounded-full border border-white/60"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/60"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span className="max-w-[96px] truncate sm:max-w-[120px]">{p.name}</span>
+                      <span className="max-w-[120px] truncate">{p.name}</span>
                       <span className="shrink-0 opacity-75">({count})</span>
                     </button>
                   )
@@ -360,17 +438,14 @@ export function PropertyWalletModal() {
               <button
                 type="button"
                 onClick={closeModal}
-                aria-label="Tutup dompet kartu"
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-slate-800/95 text-slate-200 transition hover:bg-rose-500/80 hover:text-white"
+                className="cursor-pointer rounded-xl border border-white/20 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <GamePanel className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3.5 sm:p-5 short:p-3">
-
             {/* Active Player Wallet Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-4 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-4 py-2.5">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow"
@@ -456,6 +531,8 @@ export function PropertyWalletModal() {
                 )}
             </div>
 
+            {/* Scroll-safe Body: Holdable Cards & Investor Shares shown in full (Priority 1), Property List compact below (Priority 2) */}
+            <div className="mt-2.5 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 [contain:layout_paint]">
             {/* Holdable Cards & Active Buffs Showcase */}
             {(() => {
               const angelCount = player.angelCards ?? 0
@@ -523,7 +600,7 @@ export function PropertyWalletModal() {
               const shieldTitles = resolveHeldCardTitles(player.heldTakeoverShieldCards)
 
               return (
-                <div className="mt-3 rounded-2xl border border-amber-300/20 bg-slate-950/55 p-3">
+                <div className="rounded-2xl border border-amber-300/20 bg-slate-950/55 p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="font-display text-xs font-extrabold tracking-wide text-amber-200 uppercase">
                       Kartu Pegangan &amp; Efek Aktif
@@ -734,16 +811,24 @@ export function PropertyWalletModal() {
               )
             })()}
 
-            {/* Owned Cards Grid */}
-            <div className="mt-4">
+            {/* Compact Owned Property / Complex Section (Priority 2) */}
+            <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-2.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="font-display text-xs font-extrabold tracking-wide text-sky-200 uppercase">
+                  Properti &amp; Komplek ({ownedTiles.length})
+                </span>
+              </div>
               {ownedTiles.length > 0 && (
                 <ModalSearchInput
                   value={searchQuery}
                   onChange={setSearchQuery}
                   placeholder="Cari properti atau komplek/negara..."
-                  className="mb-3"
+                  className="mb-2"
                 />
               )}
+
+              {/* Owned Cards Grid */}
+              <div className="max-h-44 overflow-y-auto pr-1 [contain:layout_paint] sm:max-h-48">
               {ownedTiles.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/20 bg-slate-950/35 py-10 text-center">
                   <Wallet className="h-9 w-9 text-slate-500" />
@@ -754,72 +839,23 @@ export function PropertyWalletModal() {
                     Beli negara, tempat ikonik, atau bandara saat mendarat!
                   </p>
                 </div>
-              ) : (() => {
-                const filteredOwned = ownedTiles.filter((tile) =>
-                  matchesTileSearchQuery(tile, searchQuery),
-                )
-                if (filteredOwned.length === 0) {
-                  return (
-                    <div className="rounded-2xl border border-dashed border-white/20 bg-slate-950/35 py-8 text-center text-xs font-semibold text-slate-400">
-                      Tidak ada properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
-                    </div>
-                  )
-                }
-                return (
+              ) : ownedTileCards.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/20 bg-slate-950/35 py-8 text-center text-xs font-semibold text-slate-400">
+                  Tidak ada properti yang cocok dengan &ldquo;{deferredSearchQuery}&rdquo;.
+                </div>
+              ) : (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  {filteredOwned.map((tile) => {
-                    const color = tile.group
-                      ? COLOR_GROUP_HEX[tile.group]
-                      : tile.type === 'railroad'
-                        ? '#d694ff'
-                        : tile.type === 'toll_bridge'
-                          ? '#0f766e'
-                          : tile.type === 'commercial_hub'
-                            ? '#be185d'
-                            : tile.type === 'monument'
-                              ? '#b45309'
-                              : '#0ea5e9'
-                    const fullSet = isGroupComplete(owners, player.id, tile.group, config)
-                    const utilityCount = boardTiles.filter(
-                      (t) => t.type === 'utility' && owners[t.id] === player.id,
-                    ).length
-                    const level = houses[tile.id] ?? 0
-                    const isMortgaged = Boolean(mortgaged[tile.id])
-                    const isEmbargoed = Boolean(tile.group && embargoedGroups[tile.group])
-                    const tileInv = tile.group
-                      ? getComplexInvestment({ complexInvestors, owners }, tile.group)
-                      : null
-                    const activeRentLabel =
-                      isMortgaged || isEmbargoed
-                        ? '$0'
-                        : tile.type === 'utility'
-                          ? utilityCount >= 2
-                            ? `${Math.floor(UTILITY_DICE_MULTIPLIERS[1] * phaseMultiplier)}x Dadu`
-                            : `${Math.floor(UTILITY_DICE_MULTIPLIERS[0] * phaseMultiplier)}x Dadu`
-                          : `$${calculateTileRent(
-                              tile,
-                              owners,
-                              7,
-                              houses,
-                              mortgaged,
-                              rentBoostByPlayer,
-                              embargoedGroups,
-                              player.passiveSkill,
-                              skillRentBoostByPlayer,
-                              rentPhase,
-                              complexInvestors,
-                              Boolean(
-                                tile.group &&
-                                  teamOwnsFullColorGroup(
-                                    { owners, players, config },
-                                    player.id,
-                                    tile.group,
-                                  ),
-                              ),
-                              { config, festivalTileId, districtEconomy, monumentPrices },
-                            )}`
-
-                    return (
+                  {ownedTileCards.map(
+                    ({
+                      tile,
+                      color,
+                      fullSet,
+                      level,
+                      isMortgaged,
+                      isEmbargoed,
+                      tileInv,
+                      activeRentLabel,
+                    }) => (
                       <button
                         key={tile.id}
                         type="button"
@@ -827,7 +863,7 @@ export function PropertyWalletModal() {
                         className="group relative cursor-pointer overflow-hidden rounded-2xl border-2 border-white/80 bg-white p-1 text-left shadow-md transition hover:-translate-y-0.5 hover:border-yellow-300"
                       >
                         <div
-                          className="relative flex h-32 flex-col justify-between overflow-hidden rounded-xl p-2 text-white"
+                          className="relative flex h-24 flex-col justify-between overflow-hidden rounded-xl p-1.5 text-white"
                           style={{ backgroundColor: color }}
                         >
                           {tile.image && (
@@ -835,12 +871,14 @@ export function PropertyWalletModal() {
                               <img
                                 src={tile.image}
                                 alt={tile.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
+                              />
+                              <div
+                                className="pointer-events-none absolute inset-x-0 top-0 h-6"
                                 style={{
-                                  maskImage:
-                                    'linear-gradient(to bottom, transparent 0%, transparent 6%, black 52%)',
-                                  WebkitMaskImage:
-                                    'linear-gradient(to bottom, transparent 0%, transparent 6%, black 52%)',
+                                  background: `linear-gradient(to bottom, ${color} 8%, transparent 100%)`,
                                 }}
                               />
                             </div>
@@ -910,14 +948,14 @@ export function PropertyWalletModal() {
                           </div>
                         </div>
                       </button>
-                    )
-                  })}
+                    ),
+                  )}
                 </div>
-                )
-              })()}
+              )}
+              </div>
             </div>
-            </GamePanel>
-          </div>
+            </div>
+          </GamePanel>
         )}
       </GameModal>
 

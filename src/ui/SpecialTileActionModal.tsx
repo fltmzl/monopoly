@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Crown, Gavel, Maximize2, Minimize2, Plane, Sparkles, TrendingDown, TrendingUp } from 'lucide-react'
 import {
   COLOR_GROUP_HEX,
@@ -40,6 +40,7 @@ export function SpecialTileActionModal() {
   const [selectedSide, setSelectedSide] = useState<0 | 1 | 2 | 3>(0)
   const [economyMode, setEconomyMode] = useState<'boom' | 'recession'>('boom')
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
   const [minimized, setMinimized] = useState(false)
 
   const pending = game.pendingSpecialAction
@@ -64,9 +65,9 @@ export function SpecialTileActionModal() {
       if (!oid) return false
       if (oid !== actor.id && !isTeammate(game, actor.id, oid)) return false
       const ownerName = game.players.find((p) => p.id === oid)?.name
-      return matchesTileSearchQuery(t, searchQuery, ownerName)
+      return matchesTileSearchQuery(t, deferredSearchQuery, ownerName)
     })
-  }, [actor, boardTiles, game, pending?.kind, searchQuery])
+  }, [actor, boardTiles, game, pending?.kind, deferredSearchQuery])
 
   const auctionCandidates = useMemo(() => {
     if (!actor || pending?.kind !== 'global_auction') return []
@@ -75,9 +76,9 @@ export function SpecialTileActionModal() {
       if (isTileLockedByCountryBuyFirst(t, game.owners, config.countryBuyFirst, config)) {
         return false
       }
-      return matchesTileSearchQuery(t, searchQuery)
+      return matchesTileSearchQuery(t, deferredSearchQuery)
     })
-  }, [actor, boardTiles, config, game.owners, pending?.kind, searchQuery])
+  }, [actor, boardTiles, config, game.owners, pending?.kind, deferredSearchQuery])
 
   const airportCandidates = useMemo(() => {
     if (!actor || pending?.kind !== 'airport_teleport') return []
@@ -165,7 +166,7 @@ export function SpecialTileActionModal() {
 
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel glow="gold" className="max-h-[88vh] overflow-y-auto p-5 short:p-3.5 text-white">
+      <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto p-4 short:max-h-[90dvh] short:p-3.5 text-white sm:p-5">
         <div className="mb-4 short:mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 short:h-8 short:w-8 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
@@ -243,7 +244,7 @@ export function SpecialTileActionModal() {
               }
 
               return (
-                <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto pr-1 [contain:layout_paint] sm:grid-cols-3">
                   {list.map((tile) => {
                     const selected = tile.id === activeSelectedId
                     const isCurrentFest = game.festivalTileId === tile.id

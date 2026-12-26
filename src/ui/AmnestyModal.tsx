@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
   Check,
   CheckCircle2,
@@ -68,9 +68,10 @@ function AmnestyOfferBuilder({
   debtorId: string
 }) {
   const [searchQuery, setSearchQuery] = useState('')
+  const deferredSearchQuery = useDeferredValue(searchQuery)
   const filteredDebtorTiles = useMemo(
-    () => debtorTiles.filter((tile) => matchesTileSearchQuery(tile, searchQuery)),
-    [debtorTiles, searchQuery],
+    () => debtorTiles.filter((tile) => matchesTileSearchQuery(tile, deferredSearchQuery)),
+    [debtorTiles, deferredSearchQuery],
   )
   const groupedComplexes = useMemo(() => {
     const boardTiles = getBoardTiles(game.config)
@@ -169,7 +170,7 @@ function AmnestyOfferBuilder({
             Tidak ada properti yang cocok dengan &ldquo;{searchQuery}&rdquo;.
           </div>
         ) : (
-          <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+          <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
             {filteredDebtorTiles.map((tile) => {
               const selected = selectedTileIds.includes(tile.id)
               const houseLvl = game.houses[tile.id] ?? 0
@@ -424,7 +425,7 @@ export function AmnestyModal() {
 
     return (
       <GameModal open maxWidthClass="max-w-lg" zIndexClass="z-40">
-        <GamePanel glow="gold" className="max-h-[90vh] overflow-y-auto border-2 border-amber-400/75 p-5 text-white">
+        <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto border-2 border-amber-400/75 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
           <div className="mb-3 flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-orange-600 text-slate-950 shadow">
@@ -630,7 +631,7 @@ export function AmnestyModal() {
 
   return (
     <GameModal open maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel className="max-h-[90vh] overflow-y-auto border-2 border-amber-400/70 p-5 text-white">
+      <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-400/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
         <div className="mb-3 flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-orange-600 text-slate-950 shadow">
