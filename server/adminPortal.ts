@@ -326,23 +326,50 @@ export function renderAdminPortalHtml(): string {
         <div class="stat"><div id="statTotal" class="num">0</div><div class="lbl">Total Akun</div></div>
         <div class="stat"><div id="statNoPass" class="num" style="color:var(--amber)">0</div><div class="lbl">Belum Ada Password</div></div>
         <div class="stat"><div id="statMustChange" class="num" style="color:var(--sky)">0</div><div class="lbl">Wajib Ganti Password</div></div>
+        <div class="stat"><div id="statSaves" class="num" style="color:var(--emerald)">0</div><div class="lbl">Sesi Tersimpan</div></div>
       </div>
 
-      <div class="row between">
-        <input id="searchInput" type="search" placeholder="Cari username..." style="flex:1;min-width:200px;" />
+      <div class="row" style="margin-bottom:14px;">
+        <button id="tabAccountsBtn" type="button" class="btn-primary">Akun (<span id="tabAccCount">0</span>)</button>
+        <button id="tabSavesBtn" type="button">Sesi Tersimpan (<span id="tabSaveCount">0</span>)</button>
       </div>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Username</th>
-            <th>Status Password</th>
-            <th>Statistik</th>
-            <th>Aksi</th>
-          </tr>
-        </thead>
-        <tbody id="accTbody"></tbody>
-      </table>
+      <div id="accountsPanel">
+        <div class="row between">
+          <input id="searchInput" type="search" placeholder="Cari username..." style="flex:1;min-width:200px;" />
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Status Password</th>
+              <th>Statistik</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="accTbody"></tbody>
+        </table>
+      </div>
+
+      <div id="savesPanel" class="hidden">
+        <div class="row between">
+          <input id="saveSearchInput" type="search" placeholder="Cari host, save ID, atau nama pemain..." style="flex:1;min-width:200px;" />
+          <button id="purgeSavesBtn" type="button" class="btn-rose">Hapus Semua Sesi Non-Aktif</button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Sesi &amp; Host</th>
+              <th>Detail Match</th>
+              <th>Status &amp; Update</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="savesTbody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -353,6 +380,8 @@ export function renderAdminPortalHtml(): string {
       let token = sessionStorage.getItem(STORAGE_KEY) || '';
       let adminUsername = '';
       let allAccounts = [];
+      let allSaves = [];
+      let activeTab = 'accounts';
 
       const $ = (id) => document.getElementById(id);
       const show = (el) => el.classList.remove('hidden');
@@ -410,19 +439,118 @@ export function renderAdminPortalHtml(): string {
         }).join('');
       }
 
+      function setTab(next) {
+        activeTab = next;
+        if (next === 'saves') {
+          hide($('accountsPanel'));
+          show($('savesPanel'));
+          $('tabAccountsBtn').className = '';
+          $('tabSavesBtn').className = 'btn-primary';
+        } else {
+          show($('accountsPanel'));
+          hide($('savesPanel'));
+          $('tabAccountsBtn').className = 'btn-primary';
+          $('tabSavesBtn').className = '';
+        }
+      }
+
+      function formatBoardPreset(preset) {
+        if (preset === 'jateng_56') return 'Jawa Tengah 56';
+        if (preset === 'mega_56') return 'Tropical 56';
+        return 'Klasik 40';
+      }
+
+      function formatTime(ms) {
+        if (!ms) return '-';
+        try {
+          return new Date(ms).toLocaleString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        } catch {
+          return String(ms);
+        }
+      }
+
+      function renderSavesTable() {
+        const q = ($('saveSearchInput').value || '').trim().toLowerCase();
+        const filtered = q
+          ? allSaves.filter((s) => {
+              const playersText = (s.players || []).map((p) => p.name || '').join(' ');
+              const hay = [s.saveId, s.hostUsername || '', s.roomCodeOrigin || '', playersText]
+                .join(' ')
+                .toLowerCase();
+              return hay.includes(q);
+            })
+          : allSaves;
+        const tbody = $('savesTbody');
+        if (filtered.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:20px;">Tidak ada sesi tersimpan.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = filtered
+          .map((s) => {
+            const hostLabel = s.hostUsername ? '@' + esc(s.hostUsername) : 'Tanpa Host';
+            const playerNames = (s.players || [])
+              .map((p) => esc(p.name) + (p.isBot ? ' (Bot)' : ''))
+              .join(', ');
+            const isLive = Boolean(s.hasConnectedClient);
+            const statusBadge = isLive
+              ? '<span class="badge b-ok">Aktif (' + esc(s.activeRoomId || '') + ')</span>'
+              : '<span class="badge b-warn">Dijeda / Tersimpan</span>';
+            const actionHtml = isLive
+              ? '<span style="color:var(--muted);font-size:12px;">Sedang main</span>'
+              : '<button type="button" class="btn-rose" data-del-save="' + esc(s.saveId) + '">Hapus Sesi</button>';
+            return (
+              '<tr>' +
+              '<td><strong class="mono">' +
+              esc(s.saveId) +
+              '</strong><div style="font-size:12px;color:var(--amber);margin-top:2px;">Host: ' +
+              hostLabel +
+              '</div></td>' +
+              '<td><div><strong>' +
+              esc(formatBoardPreset(s.boardPreset)) +
+              '</strong> &bull; Giliran #' +
+              (s.turnNumber || 1) +
+              '</div><div style="font-size:12px;color:var(--muted);margin-top:2px;">' +
+              (playerNames || '-') +
+              '</div></td>' +
+              '<td>' +
+              statusBadge +
+              '<div style="font-size:12px;color:var(--muted);margin-top:4px;">' +
+              esc(formatTime(s.updatedAt)) +
+              '</div></td>' +
+              '<td>' +
+              actionHtml +
+              '</td>' +
+              '</tr>'
+            );
+          })
+          .join('');
+      }
+
       async function loadAccounts() {
         showErr($('dashErr'), '');
         try {
-          const data = await api('/accounts');
-          adminUsername = data.adminUsername || adminUsername;
+          const [accData, saveData] = await Promise.all([api('/accounts'), api('/saves')]);
+          adminUsername = accData.adminUsername || adminUsername;
           $('adminName').textContent = '@' + adminUsername;
-          allAccounts = Array.isArray(data.accounts) ? data.accounts : [];
+          allAccounts = Array.isArray(accData.accounts) ? accData.accounts : [];
+          allSaves = Array.isArray(saveData.saves) ? saveData.saves : [];
           $('statTotal').textContent = String(allAccounts.length);
           $('statNoPass').textContent = String(allAccounts.filter((a) => !a.hasPassword).length);
           $('statMustChange').textContent = String(allAccounts.filter((a) => a.mustChangePassword).length);
+          $('statSaves').textContent = String(allSaves.length);
+          $('tabAccCount').textContent = String(allAccounts.length);
+          $('tabSaveCount').textContent = String(allSaves.length);
           hide($('loginView'));
           show($('dashView'));
           renderTable();
+          renderSavesTable();
+          setTab(activeTab);
         } catch (err) {
           token = '';
           sessionStorage.removeItem(STORAGE_KEY);
@@ -458,6 +586,51 @@ export function renderAdminPortalHtml(): string {
 
       $('refreshBtn').addEventListener('click', () => loadAccounts());
       $('searchInput').addEventListener('input', () => renderTable());
+      $('saveSearchInput').addEventListener('input', () => renderSavesTable());
+      $('tabAccountsBtn').addEventListener('click', () => setTab('accounts'));
+      $('tabSavesBtn').addEventListener('click', () => setTab('saves'));
+      $('purgeSavesBtn').addEventListener('click', async () => {
+        const nonActiveCount = allSaves.filter((s) => !s.hasConnectedClient).length;
+        if (nonActiveCount === 0) {
+          $('dashOk').textContent = 'Tidak ada sesi non-aktif yang perlu dibersihkan.';
+          show($('dashOk'));
+          return;
+        }
+        if (!window.confirm('Yakin hapus permanen ' + nonActiveCount + ' sesi tersimpan yang tidak sedang dimainkan?')) {
+          return;
+        }
+        showErr($('dashErr'), '');
+        hide($('dashOk'));
+        try {
+          const res = await api('/saves', { method: 'DELETE' });
+          $('dashOk').textContent =
+            'Berhasil menghapus ' +
+            res.deletedCount +
+            ' sesi tersimpan' +
+            (res.skippedActive > 0 ? ' (' + res.skippedActive + ' sesi aktif dilewati).' : '.');
+          show($('dashOk'));
+          await loadAccounts();
+        } catch (err) {
+          showErr($('dashErr'), err.message);
+        }
+      });
+      $('savesTbody').addEventListener('click', async (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        const delSaveId = target.getAttribute('data-del-save');
+        if (!delSaveId) return;
+        if (!window.confirm('Yakin hapus permanen sesi ' + delSaveId + '?')) return;
+        showErr($('dashErr'), '');
+        hide($('dashOk'));
+        try {
+          await api('/saves/' + encodeURIComponent(delSaveId), { method: 'DELETE' });
+          $('dashOk').textContent = 'Sesi ' + delSaveId + ' berhasil dihapus permanen.';
+          show($('dashOk'));
+          await loadAccounts();
+        } catch (err) {
+          showErr($('dashErr'), err.message);
+        }
+      });
       $('changeSelfPassBtn').addEventListener('click', () => show($('selfPassBox')));
       $('closeSelfPassBtn').addEventListener('click', () => hide($('selfPassBox')));
 

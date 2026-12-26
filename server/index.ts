@@ -770,6 +770,90 @@ const gameServer = new Server({
           }
         },
       )
+
+      app.get(
+        `${ADMIN_PORTAL_PATH}/api/saves`,
+        (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          const saves = defaultSaveStore.listSaves().map((summary) => {
+            const activeMeta = MonopolyRoom.getActiveRoomMeta(summary.saveId)
+            return {
+              ...summary,
+              activeRoomId: activeMeta?.roomId ?? null,
+              hasConnectedClient: Boolean(activeMeta?.hasConnectedClient),
+              activeStatus: activeMeta?.activeStatus ?? null,
+            }
+          })
+          res.json({ saves })
+        },
+      )
+
+      app.delete(
+        `${ADMIN_PORTAL_PATH}/api/saves/:saveId`,
+        (
+          req: IncomingMessage & { params: { saveId?: string } },
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          const saveId = decodeURIComponent(req.params?.saveId ?? '').trim()
+          if (!saveId) {
+            res.status(400).json({ error: 'ID sesi tidak valid.' })
+            return
+          }
+          const activeMeta = MonopolyRoom.getActiveRoomMeta(saveId)
+          if (activeMeta?.hasConnectedClient) {
+            res.status(409).json({
+              error: `Sesi ${saveId} sedang aktif dimainkan di room ${activeMeta.roomId}.`,
+            })
+            return
+          }
+          const deleted = defaultSaveStore.deleteSave(saveId)
+          if (!deleted) {
+            res.status(404).json({ error: 'Sesi tidak ditemukan.' })
+            return
+          }
+          res.json({ ok: true, saveId })
+        },
+      )
+
+      app.delete(
+        `${ADMIN_PORTAL_PATH}/api/saves`,
+        (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          const saves = defaultSaveStore.listSaves()
+          let deletedCount = 0
+          let skippedActive = 0
+          for (const s of saves) {
+            const activeMeta = MonopolyRoom.getActiveRoomMeta(s.saveId)
+            if (activeMeta?.hasConnectedClient) {
+              skippedActive += 1
+              continue
+            }
+            if (defaultSaveStore.deleteSave(s.saveId)) {
+              deletedCount += 1
+            }
+          }
+          res.json({ ok: true, deletedCount, skippedActive })
+        },
+      )
     }
   },
 })
