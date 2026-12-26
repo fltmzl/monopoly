@@ -1,5 +1,20 @@
 import { useState } from 'react'
-import { AlertTriangle, Loader2, Lock, LogIn, LogOut, Sparkles, Trash2, Trophy, UserPlus } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogIn,
+  LogOut,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Trophy,
+  UserPlus,
+} from 'lucide-react'
 import { DICE_SKINS, getPlayerTitleMeta, getTitleRecapSummary } from '../../engine'
 import { useGameStore } from '../../store/gameStore'
 import { GameBadge } from './GameBadge'
@@ -11,6 +26,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
   const accountError = useGameStore((s) => s.accountError)
   const registerAccountByUsername = useGameStore((s) => s.registerAccountByUsername)
   const loginAccountByUsername = useGameStore((s) => s.loginAccountByUsername)
+  const updateAccountPassword = useGameStore((s) => s.updateAccountPassword)
   const logoutAccountSession = useGameStore((s) => s.logoutAccountSession)
   const deleteAccountSession = useGameStore((s) => s.deleteAccountSession)
   const clearAccountError = useGameStore((s) => s.clearAccountError)
@@ -18,6 +34,17 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [usernameInput, setUsernameInput] = useState('')
+  const [passwordInput, setPasswordInput] = useState('')
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
+
+  const [passwordFormOpen, setPasswordFormOpen] = useState(false)
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('')
+  const [newPasswordInput, setNewPasswordInput] = useState('')
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('')
+  const [passwordSuccessMsg, setPasswordSuccessMsg] = useState<string | null>(null)
+
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('')
 
@@ -36,6 +63,10 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
         : undefined
     const deleteUsernameMatches =
       deleteConfirmInput.trim().toLowerCase() === accountProfile.username.toLowerCase()
+    const needsPasswordAction = !accountProfile.hasPassword || accountProfile.mustChangePassword
+    const showPasswordPanel = needsPasswordAction || passwordFormOpen
+    const requiresCurrentPassword =
+      accountProfile.hasPassword && !accountProfile.mustChangePassword
 
     return (
       <div className="space-y-2.5 rounded-2xl border border-emerald-400/45 bg-emerald-950/30 p-3">
@@ -89,12 +120,32 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!needsPasswordAction && (
+              <button
+                type="button"
+                title="Ganti password akun"
+                onClick={() => {
+                  clearAccountError()
+                  setLocalError(null)
+                  setPasswordSuccessMsg(null)
+                  setDeleteConfirmOpen(false)
+                  setPasswordFormOpen((prev) => !prev)
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-200 transition hover:border-sky-400/70 hover:bg-sky-900/80"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                Password
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 setDeleteConfirmOpen(false)
                 setDeleteConfirmInput('')
+                setPasswordFormOpen(false)
+                setPasswordSuccessMsg(null)
+                setLocalError(null)
                 clearAccountError()
                 void logoutAccountSession()
               }}
@@ -108,6 +159,9 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
               title="Hapus akun ini secara permanen"
               onClick={() => {
                 clearAccountError()
+                setLocalError(null)
+                setPasswordSuccessMsg(null)
+                setPasswordFormOpen(false)
                 setDeleteConfirmInput('')
                 setDeleteConfirmOpen((prev) => !prev)
               }}
@@ -118,6 +172,143 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             </button>
           </div>
         </div>
+
+        {passwordSuccessMsg && (
+          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-950/70 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>{passwordSuccessMsg}</span>
+          </div>
+        )}
+
+        {showPasswordPanel && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setLocalError(null)
+              setPasswordSuccessMsg(null)
+              clearAccountError()
+              if (newPasswordInput.trim().length < 6) {
+                setLocalError('Password baru minimal 6 karakter.')
+                return
+              }
+              if (newPasswordInput !== confirmNewPasswordInput) {
+                setLocalError('Konfirmasi password baru tidak cocok.')
+                return
+              }
+              const ok = await updateAccountPassword({
+                currentPassword: requiresCurrentPassword ? currentPasswordInput : undefined,
+                newPassword: newPasswordInput,
+              })
+              if (ok) {
+                setCurrentPasswordInput('')
+                setNewPasswordInput('')
+                setConfirmNewPasswordInput('')
+                setPasswordFormOpen(false)
+                setPasswordSuccessMsg('Password berhasil disimpan! Akunmu sekarang aman.')
+              }
+            }}
+            className="space-y-2 rounded-xl border border-amber-400/45 bg-slate-950/75 p-2.5"
+          >
+            <div className="flex items-start gap-2 text-[11px] font-bold text-amber-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                {!accountProfile.hasPassword
+                  ? 'Akun lamamu belum punya password. Pasang password sekarang supaya tidak bisa dipakai orang lain!'
+                  : accountProfile.mustChangePassword
+                    ? 'Kamu masuk pakai password sementara dari admin. Wajib buat password barumu sendiri sekarang!'
+                    : 'Ganti password akun kamu (minimal 6 karakter).'}
+              </span>
+            </div>
+
+            {(localError || accountError) && (
+              <div className="rounded-lg border border-rose-300/40 bg-rose-950/80 px-2.5 py-1 text-[11px] font-bold text-rose-200">
+                {localError ?? accountError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {requiresCurrentPassword && (
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={currentPasswordInput}
+                  onChange={(e) => {
+                    setLocalError(null)
+                    if (accountError) clearAccountError()
+                    setCurrentPasswordInput(e.target.value)
+                  }}
+                  placeholder="Password saat ini..."
+                  required
+                  className="rounded-xl border border-white/20 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-amber-300 sm:col-span-2"
+                />
+              )}
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={newPasswordInput}
+                onChange={(e) => {
+                  setLocalError(null)
+                  if (accountError) clearAccountError()
+                  setNewPasswordInput(e.target.value)
+                }}
+                placeholder="Password baru (min 6)..."
+                minLength={6}
+                required
+                className="rounded-xl border border-white/20 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-amber-300"
+              />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={confirmNewPasswordInput}
+                onChange={(e) => {
+                  setLocalError(null)
+                  if (accountError) clearAccountError()
+                  setConfirmNewPasswordInput(e.target.value)
+                }}
+                placeholder="Ulangi password baru..."
+                minLength={6}
+                required
+                className="rounded-xl border border-white/20 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-amber-300"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-white"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showPassword ? 'Sembunyikan' : 'Lihat password'}
+              </button>
+              <div className="flex items-center gap-1.5">
+                {!needsPasswordAction && (
+                  <button
+                    type="button"
+                    disabled={accountLoading}
+                    onClick={() => {
+                      setPasswordFormOpen(false)
+                      setLocalError(null)
+                      clearAccountError()
+                    }}
+                    className="cursor-pointer rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={accountLoading || !newPasswordInput || !confirmNewPasswordInput}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-emerald-300/60 bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {accountLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <KeyRound className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Password
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         {deleteConfirmOpen && (
           <form
@@ -197,7 +388,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             Akun Leaderboard &amp; Dadu
           </div>
           <p className="text-[11px] font-semibold text-slate-300">
-            Username bersifat tetap untuk Leaderboard &amp; otomatis tersimpan di perangkat ini.
+            Dilindungi password agar akunmu tidak bisa dipakai sembarang orang.
           </p>
         </div>
 
@@ -206,6 +397,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             type="button"
             onClick={() => {
               clearAccountError()
+              setLocalError(null)
               setAuthMode('login')
             }}
             className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
@@ -220,6 +412,7 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
             type="button"
             onClick={() => {
               clearAccountError()
+              setLocalError(null)
               setAuthMode('register')
             }}
             className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
@@ -233,54 +426,124 @@ export function AuthAccountCard({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
 
-      {accountError && (
+      {(localError || accountError) && (
         <div className="rounded-xl border border-rose-400/50 bg-rose-950/55 px-3 py-1.5 text-xs font-bold text-rose-200">
-          {accountError}
+          {localError ?? accountError}
         </div>
       )}
 
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault()
-          if (!usernameInput.trim() || accountLoading) return
+          setLocalError(null)
+          clearAccountError()
+          if (!usernameInput.trim() || !passwordInput.trim() || accountLoading) return
           if (authMode === 'register') {
-            void registerAccountByUsername(usernameInput)
+            if (passwordInput.trim().length < 6) {
+              setLocalError('Password minimal 6 karakter.')
+              return
+            }
+            if (passwordInput !== confirmPasswordInput) {
+              setLocalError('Konfirmasi password tidak cocok.')
+              return
+            }
+            const ok = await registerAccountByUsername(usernameInput, passwordInput)
+            if (ok) {
+              setPasswordInput('')
+              setConfirmPasswordInput('')
+            }
           } else {
-            void loginAccountByUsername(usernameInput)
+            const ok = await loginAccountByUsername(usernameInput, passwordInput)
+            if (ok) {
+              setPasswordInput('')
+            }
           }
         }}
-        className="flex flex-wrap items-center gap-2"
+        className="space-y-2"
       >
-        <input
-          type="text"
-          maxLength={20}
-          value={usernameInput}
-          onChange={(e) => {
-            if (accountError) clearAccountError()
-            setUsernameInput(e.target.value)
-          }}
-          placeholder={
-            authMode === 'register'
-              ? 'Buat username permanen (3-20 huruf)...'
-              : 'Masukkan username kamu...'
-          }
-          className="min-w-[180px] flex-1 rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 font-display text-sm font-bold text-white outline-none focus:border-amber-300"
-        />
-        <GameButton
-          type="submit"
-          variant={authMode === 'register' ? 'green' : 'blue'}
-          size="md"
-          disabled={!usernameInput.trim() || accountLoading}
-        >
-          {accountLoading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : authMode === 'register' ? (
-            <UserPlus className="h-4 w-4" />
-          ) : (
-            <LogIn className="h-4 w-4" />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            maxLength={20}
+            autoComplete="username"
+            value={usernameInput}
+            onChange={(e) => {
+              setLocalError(null)
+              if (accountError) clearAccountError()
+              setUsernameInput(e.target.value)
+            }}
+            placeholder={
+              authMode === 'register'
+                ? 'Username baru (3-20 huruf)...'
+                : 'Username kamu...'
+            }
+            className="rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 font-display text-sm font-bold text-white outline-none focus:border-amber-300"
+          />
+
+          <div className="relative flex items-center">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              maxLength={128}
+              autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+              value={passwordInput}
+              onChange={(e) => {
+                setLocalError(null)
+                if (accountError) clearAccountError()
+                setPasswordInput(e.target.value)
+              }}
+              placeholder={authMode === 'register' ? 'Buat password (min 6)...' : 'Password...'}
+              className="w-full rounded-xl border border-white/20 bg-slate-950/85 py-2 pr-9 pl-3 font-display text-sm font-bold text-white outline-none focus:border-amber-300"
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute right-2.5 cursor-pointer text-slate-400 hover:text-white"
+              title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+
+          {authMode === 'register' && (
+            <input
+              type={showPassword ? 'text' : 'password'}
+              maxLength={128}
+              autoComplete="new-password"
+              value={confirmPasswordInput}
+              onChange={(e) => {
+                setLocalError(null)
+                if (accountError) clearAccountError()
+                setConfirmPasswordInput(e.target.value)
+              }}
+              placeholder="Ulangi password..."
+              className="rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 font-display text-sm font-bold text-white outline-none focus:border-amber-300 sm:col-span-2"
+            />
           )}
-          {authMode === 'register' ? 'DAFTAR' : 'MASUK'}
-        </GameButton>
+        </div>
+
+        <div className="flex items-center justify-end">
+          <GameButton
+            type="submit"
+            variant={authMode === 'register' ? 'green' : 'blue'}
+            size="md"
+            disabled={
+              !usernameInput.trim() ||
+              !passwordInput.trim() ||
+              (authMode === 'register' && !confirmPasswordInput.trim()) ||
+              accountLoading
+            }
+          >
+            {accountLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : authMode === 'register' ? (
+              <UserPlus className="h-4 w-4" />
+            ) : (
+              <LogIn className="h-4 w-4" />
+            )}
+            {authMode === 'register' ? 'DAFTAR' : 'MASUK'}
+          </GameButton>
+        </div>
       </form>
     </div>
   )

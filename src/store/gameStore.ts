@@ -24,6 +24,7 @@ import {
   registerAccountApi,
   rollDiceGachaApi,
   saveHandedOffRoomInfo,
+  updateAccountPasswordApi,
   saveReconnectInfo,
   type HandedOffReturnInfo,
   type SavedReconnectInfo,
@@ -1221,8 +1222,9 @@ interface GameStoreState {
 
   // Account, Gacha & Leaderboard actions
   restoreAccountSession: () => Promise<void>
-  registerAccountByUsername: (username: string) => Promise<boolean>
-  loginAccountByUsername: (username: string) => Promise<boolean>
+  registerAccountByUsername: (username: string, password: string) => Promise<boolean>
+  loginAccountByUsername: (username: string, password: string) => Promise<boolean>
+  updateAccountPassword: (payload: { currentPassword?: string; newPassword: string }) => Promise<boolean>
   logoutAccountSession: () => Promise<void>
   deleteAccountSession: (confirmUsername: string) => Promise<boolean>
   clearAccountError: () => void
@@ -2757,10 +2759,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     },
 
-    registerAccountByUsername: async (username) => {
+    registerAccountByUsername: async (username, password) => {
       set({ accountLoading: true, accountError: null })
       try {
-        const res = await registerAccountApi(username)
+        const res = await registerAccountApi(username, password)
         set({
           accountProfile: res.profile,
           accountAuthToken: res.authToken,
@@ -2778,10 +2780,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     },
 
-    loginAccountByUsername: async (username) => {
+    loginAccountByUsername: async (username, password) => {
       set({ accountLoading: true, accountError: null })
       try {
-        const res = await loginAccountApi(username)
+        const res = await loginAccountApi(username, password)
         set({
           accountProfile: res.profile,
           accountAuthToken: res.authToken,
@@ -2794,6 +2796,30 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         set({
           accountLoading: false,
           accountError: err instanceof Error ? err.message : 'Gagal login username.',
+        })
+        return false
+      }
+    },
+
+    updateAccountPassword: async (payload) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ accountError: 'Login terlebih dahulu untuk mengatur password.' })
+        return false
+      }
+      set({ accountLoading: true, accountError: null })
+      try {
+        const profile = await updateAccountPasswordApi(token, payload)
+        set({
+          accountProfile: profile,
+          accountLoading: false,
+          accountError: null,
+        })
+        return true
+      } catch (err) {
+        set({
+          accountLoading: false,
+          accountError: err instanceof Error ? err.message : 'Gagal memperbarui password.',
         })
         return false
       }

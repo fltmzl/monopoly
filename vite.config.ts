@@ -60,13 +60,23 @@ export default defineConfig(({ command, mode }) => {
   const buildId =
     command === 'build' ? `${resolveGitShortSha()}-${Date.now().toString(36)}` : 'dev'
 
-  const proxyConfig = {
+  const proxyConfig: Record<
+    string,
+    { target: string; changeOrigin: boolean; ws?: boolean; rewrite?: (path: string) => string }
+  > = {
     '/colyseus': {
       target: serverTarget,
       changeOrigin: true,
       ws: true,
       rewrite: (path: string) => path.replace(/^\/colyseus/, ''),
     },
+  }
+  const rawAdminPath = (env.ADMIN_PORTAL_PATH || '').trim()
+  if (/^\/[a-zA-Z0-9_-]{8,64}$/.test(rawAdminPath)) {
+    proxyConfig[rawAdminPath] = {
+      target: serverTarget,
+      changeOrigin: true,
+    }
   }
 
   return {

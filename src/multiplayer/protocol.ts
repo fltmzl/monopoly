@@ -22,6 +22,8 @@ export interface PlayerAccountProfile {
   lastToken: TokenShape | null
   dominantTitle?: PlayerTitleId | null
   titleCounts?: Partial<Record<PlayerTitleId, number>>
+  hasPassword: boolean
+  mustChangePassword: boolean
   createdAt: number
   updatedAt: number
 }

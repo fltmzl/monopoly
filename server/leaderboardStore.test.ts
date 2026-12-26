@@ -3,29 +3,43 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_DICE_SKIN, DICE_SKINS, GACHA_DICE_SKINS } from '../src/engine'
-import { AccountStoreError, createLeaderboardStore } from './leaderboardStore'
+import {
+  isDecoyProbePath,
+  isSuspiciousCrawlerOrScanner,
+} from './adminPortal'
+import {
+  AccountStoreError,
+  createLeaderboardStore,
+  hashPassword,
+  verifyPassword,
+} from './leaderboardStore'
 
 describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
   it('registers unique usernames, supports multi-device username login, and rejects duplicates', () => {
     const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-auth-'))
     const store = createLeaderboardStore(join(dir, 'test.sqlite'))
     try {
-      const reg = store.registerUsername('  SuperAdmin  ')
+      const reg = store.registerUsername('  SuperAdmin  ', 'secret123')
       expect(reg.profile.username).toBe('SuperAdmin')
+      expect(reg.profile.hasPassword).toBe(true)
+      expect(reg.profile.mustChangePassword).toBe(false)
       expect(reg.profile.equippedDice).toBe(DEFAULT_DICE_SKIN)
       expect(reg.profile.unlockedDice).toEqual([DEFAULT_DICE_SKIN])
       expect(reg.profile.totalWins).toBe(0)
       expect(reg.profile.availableGachaTickets).toBe(0)
 
       // Duplicate username (case-insensitive) fails cleanly
-      expect(() => store.registerUsername('superadmin')).toThrowError(AccountStoreError)
+      expect(() => store.registerUsername('superadmin', 'other123')).toThrowError(AccountStoreError)
+
+      // Wrong password fails cleanly
+      expect(() => store.loginWithUsername('superadmin', 'wrongpass')).toThrowError(AccountStoreError)
 
       // Session auto-restores by token
       const restored = store.getProfileByToken(reg.authToken)
       expect(restored?.username).toBe('SuperAdmin')
 
       // Login from a second device issues another token without invalidating first device
-      const device2 = store.loginWithUsername('superadmin')
+      const device2 = store.loginWithUsername('superadmin', 'secret123')
       expect(device2.profile.username).toBe('SuperAdmin')
       expect(device2.authToken).not.toBe(reg.authToken)
       expect(store.getProfileByToken(reg.authToken)?.username).toBe('SuperAdmin')
@@ -45,8 +59,8 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
     const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-gacha-'))
     const store = createLeaderboardStore(join(dir, 'test.sqlite'))
     try {
-      const p1 = store.registerUsername('Aliye')
-      const p2 = store.registerUsername('Najla')
+      const p1 = store.registerUsername('Aliye', 'pass1234')
+      const p2 = store.registerUsername('Najla', 'pass1234')
 
       // Solo human vs bots -> NOT recorded on leaderboard or gacha
       const soloRes = store.recordMultiplayerMatchResult({
@@ -170,7 +184,7 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       expect(leaderboard[1].totalWins).toBe(2)
 
       // Team match: Aliye & Najla win together vs Budi -> BOTH gain win & roll individual victory gacha
-      store.registerUsername('Budi')
+      store.registerUsername('Budi', 'pass1234')
       const teamOutcome = store.recordMultiplayerMatchResult({
         matchId: 'match-team-1',
         roomCode: 'TEAM01',
@@ -206,8 +220,8 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
     const dir = mkdtempSync(join(tmpdir(), 'polyville-titles-'))
     const store = createLeaderboardStore(join(dir, 'test.sqlite'))
     try {
-      store.registerUsername('Raka')
-      store.registerUsername('Dina')
+      store.registerUsername('Raka', 'pass1234')
+      store.registerUsername('Dina', 'pass1234')
 
       store.recordMultiplayerMatchResult({
         matchId: 'title-match-1',
@@ -271,8 +285,8 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
     const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-del-'))
     const store = createLeaderboardStore(join(dir, 'test.sqlite'))
     try {
-      const acc = store.registerUsername('TempUser')
-      const device2 = store.loginWithUsername('tempuser')
+      const acc = store.registerUsername('TempUser', 'pass1234')
+      const device2 = store.loginWithUsername('tempuser', 'pass1234')
 
       // Must be logged in
       expect(() => store.deleteAccountByToken('', 'TempUser')).toThrowError(AccountStoreError)
@@ -295,8 +309,61 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       expect(store.getLeaderboard(20).some((e) => e.username === 'TempUser')).toBe(false)
 
       // Username can be registered again cleanly
-      const reReg = store.registerUsername('TempUser')
+      const reReg = store.registerUsername('TempUser', 'newpass123')
       expect(reReg.profile.username).toBe('TempUser')
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('hashes passwords with scrypt, supports superadmin temp password reset & forced password change, and blocks crawlers/scanners', () => {
+    const hashed = hashPassword('MyPass!2026')
+    expect(hashed.startsWith('scrypt$')).toBe(true)
+    expect(verifyPassword('MyPass!2026', hashed)).toBe(true)
+    expect(verifyPassword('WrongPass', hashed)).toBe(false)
+
+    // Anti-crawler & decoy probe checks
+    expect(isSuspiciousCrawlerOrScanner({ headers: { 'user-agent': 'sqlmap/1.7' } } as never)).toBe(true)
+    expect(isSuspiciousCrawlerOrScanner({ headers: { 'user-agent': 'Googlebot/2.1' } } as never)).toBe(true)
+    expect(
+      isSuspiciousCrawlerOrScanner({
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0' },
+      } as never),
+    ).toBe(false)
+    expect(isDecoyProbePath('/superadmin')).toBe(true)
+    expect(isDecoyProbePath('/wp-admin/login.php')).toBe(true)
+    expect(isDecoyProbePath('/.env')).toBe(true)
+    expect(isDecoyProbePath('/pv-a4cc29102997629aca19')).toBe(false)
+
+    const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-admin-'))
+    const store = createLeaderboardStore(join(dir, 'test.sqlite'))
+    try {
+      store.ensureSuperAdminAccount('sa_test999', 'AdminPass123')
+      const user = store.registerUsername('LegacyPlayer', 'oldpass123')
+
+      // Admin sets temporary password -> revokes old tokens & forces password change
+      const reset = store.adminSetTemporaryPassword('LegacyPlayer')
+      expect(reset.temporaryPassword.length).toBeGreaterThanOrEqual(8)
+      expect(store.getProfileByToken(user.authToken)).toBeNull()
+
+      // User logs in with temporary password -> mustChangePassword = true
+      const loggedIn = store.loginWithUsername('LegacyPlayer', reset.temporaryPassword)
+      expect(loggedIn.profile.mustChangePassword).toBe(true)
+      expect(loggedIn.profile.hasPassword).toBe(true)
+
+      // User sets new private password -> mustChangePassword cleared
+      const updated = store.setOrChangePassword(loggedIn.authToken, {
+        newPassword: 'BrandNewPassword99',
+      })
+      expect(updated.mustChangePassword).toBe(false)
+
+      // Old temp password no longer works; new password works
+      expect(() => store.loginWithUsername('LegacyPlayer', reset.temporaryPassword)).toThrowError(
+        AccountStoreError,
+      )
+      const relogin = store.loginWithUsername('LegacyPlayer', 'BrandNewPassword99')
+      expect(relogin.profile.username).toBe('LegacyPlayer')
     } finally {
       store.close()
       rmSync(dir, { recursive: true, force: true })

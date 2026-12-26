@@ -1126,7 +1126,9 @@ export function LobbyModal() {
                     </div>
                   )}
 
-                  {!accountProfile && <AuthAccountCard />}
+                  {(!accountProfile ||
+                    !accountProfile.hasPassword ||
+                    accountProfile.mustChangePassword) && <AuthAccountCard />}
 
                   <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md short:space-y-1.5 short:p-2.5">
                     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">

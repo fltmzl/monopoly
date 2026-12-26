@@ -177,14 +177,17 @@ async function readApiJson<T>(res: Response): Promise<Partial<T> & { error?: str
   }
 }
 
-export async function registerAccountApi(username: string): Promise<{
+export async function registerAccountApi(
+  username: string,
+  password: string,
+): Promise<{
   profile: PlayerAccountProfile
   authToken: string
 }> {
   const res = await fetch(`${getServerHttpUrl()}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ username, password }),
   })
   const data = await readApiJson<{
     profile: PlayerAccountProfile
@@ -197,14 +200,17 @@ export async function registerAccountApi(username: string): Promise<{
   return { profile: data.profile, authToken: data.authToken }
 }
 
-export async function loginAccountApi(username: string): Promise<{
+export async function loginAccountApi(
+  username: string,
+  password: string,
+): Promise<{
   profile: PlayerAccountProfile
   authToken: string
 }> {
   const res = await fetch(`${getServerHttpUrl()}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ username, password }),
   })
   const data = await readApiJson<{
     profile: PlayerAccountProfile
@@ -215,6 +221,25 @@ export async function loginAccountApi(username: string): Promise<{
   }
   saveStoredAccountSession({ username: data.profile.username, authToken: data.authToken })
   return { profile: data.profile, authToken: data.authToken }
+}
+
+export async function updateAccountPasswordApi(
+  authToken: string,
+  payload: { currentPassword?: string; newPassword: string },
+): Promise<PlayerAccountProfile> {
+  const res = await fetch(`${getServerHttpUrl()}/auth/password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await readApiJson<{ profile: PlayerAccountProfile }>(res)
+  if (!res.ok || !data.profile) {
+    throw new Error(data.error ?? 'Gagal memperbarui password.')
+  }
+  return data.profile
 }
 
 export async function fetchSessionAccountApi(

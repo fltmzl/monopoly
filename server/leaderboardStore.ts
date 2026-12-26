@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto'
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -33,6 +33,8 @@ export class AccountStoreError extends Error {
 interface RawProfileRow {
   username_lower: string
   username: string
+  password_hash: string | null
+  must_change_password: number
   last_color: string | null
   last_token: string | null
   equipped_dice: string
@@ -42,6 +44,17 @@ interface RawProfileRow {
   last_win_at: number | null
   created_at: number
   updated_at: number
+}
+
+export interface AdminAccountSummary {
+  username: string
+  hasPassword: boolean
+  mustChangePassword: boolean
+  totalWins: number
+  totalMatches: number
+  unlockedCount: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface ValidatedUsername {
@@ -73,6 +86,54 @@ export function validateUsername(raw: unknown): ValidatedUsername {
 
 function generateAuthToken(): string {
   return randomBytes(32).toString('hex')
+}
+
+const MIN_PASSWORD_LENGTH = 6
+const MAX_PASSWORD_LENGTH = 128
+const TEMP_PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+
+export function validatePassword(raw: unknown, label = 'Password'): string {
+  if (typeof raw !== 'string') {
+    throw new AccountStoreError(`${label} wajib diisi.`, 400)
+  }
+  const trimmed = raw.trim()
+  if (trimmed.length < MIN_PASSWORD_LENGTH) {
+    throw new AccountStoreError(`${label} minimal ${MIN_PASSWORD_LENGTH} karakter.`, 400)
+  }
+  if (trimmed.length > MAX_PASSWORD_LENGTH) {
+    throw new AccountStoreError(`${label} maksimal ${MAX_PASSWORD_LENGTH} karakter.`, 400)
+  }
+  return trimmed
+}
+
+export function hashPassword(plain: string): string {
+  const salt = randomBytes(16).toString('hex')
+  const derived = scryptSync(plain, salt, 64).toString('hex')
+  return `scrypt$${salt}$${derived}`
+}
+
+export function verifyPassword(plain: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || typeof storedHash !== 'string') return false
+  const parts = storedHash.split('$')
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false
+  const [, salt, hashHex] = parts
+  if (!salt || !hashHex) return false
+  try {
+    const expected = Buffer.from(hashHex, 'hex')
+    const actual = scryptSync(plain, salt, 64)
+    if (expected.length !== actual.length) return false
+    return timingSafeEqual(expected, actual)
+  } catch {
+    return false
+  }
+}
+
+export function generateTemporaryPassword(length = 8): string {
+  let out = ''
+  for (let i = 0; i < length; i += 1) {
+    out += TEMP_PASSWORD_CHARS[randomInt(0, TEMP_PASSWORD_CHARS.length)]
+  }
+  return out
 }
 
 function pickWeightedGachaSkin(pool: readonly DiceSkinDefinition[]): DiceSkinDefinition {
@@ -185,6 +246,21 @@ export function createLeaderboardStore(customDbPath?: string) {
       ON player_profiles(total_wins DESC, last_win_at ASC, created_at ASC);
   `)
 
+  // Safe schema migration for existing SQLite databases (preserves all legacy accounts & stats)
+  const existingCols = new Set(
+    (
+      db.prepare('PRAGMA table_info(player_profiles)').all() as { name: string }[]
+    ).map((c) => c.name),
+  )
+  if (!existingCols.has('password_hash')) {
+    db.exec('ALTER TABLE player_profiles ADD COLUMN password_hash TEXT;')
+  }
+  if (!existingCols.has('must_change_password')) {
+    db.exec(
+      'ALTER TABLE player_profiles ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;',
+    )
+  }
+
   function getUnlockedDice(usernameLower: string): DiceSkinId[] {
     const rows = db
       .prepare(
@@ -261,6 +337,8 @@ export function createLeaderboardStore(customDbPath?: string) {
       lastToken: (row.last_token as TokenShape | null) ?? null,
       dominantTitle,
       titleCounts,
+      hasPassword: Boolean(row.password_hash && row.password_hash.length > 0),
+      mustChangePassword: Boolean(row.must_change_password),
       createdAt: Number(row.created_at) || Date.now(),
       updatedAt: Number(row.updated_at) || Date.now(),
     }
@@ -289,11 +367,16 @@ export function createLeaderboardStore(customDbPath?: string) {
     }
   }
 
-  function registerUsername(rawUsername: unknown): {
+  function registerUsername(
+    rawUsername: unknown,
+    rawPassword: unknown,
+  ): {
     profile: PlayerAccountProfile
     authToken: string
   } {
     const { username, usernameLower } = validateUsername(rawUsername)
+    const password = validatePassword(rawPassword)
+    const passwordHash = hashPassword(password)
     return runInTransaction(() => {
       const existing = findRowByLower(usernameLower)
       if (existing) {
@@ -305,9 +388,9 @@ export function createLeaderboardStore(customDbPath?: string) {
       const now = Date.now()
       db.prepare(
         `INSERT INTO player_profiles (
-          username_lower, username, equipped_dice, total_wins, total_matches, gacha_draws_used, created_at, updated_at
-        ) VALUES (?, ?, ?, 0, 0, 0, ?, ?)`,
-      ).run(usernameLower, username, DEFAULT_DICE_SKIN, now, now)
+          username_lower, username, password_hash, must_change_password, equipped_dice, total_wins, total_matches, gacha_draws_used, created_at, updated_at
+        ) VALUES (?, ?, ?, 0, ?, 0, 0, 0, ?, ?)`,
+      ).run(usernameLower, username, passwordHash, DEFAULT_DICE_SKIN, now, now)
 
       db.prepare(
         `INSERT OR IGNORE INTO player_dice_unlocks (username_lower, dice_id, unlocked_at, source)
@@ -325,11 +408,18 @@ export function createLeaderboardStore(customDbPath?: string) {
     })
   }
 
-  function loginWithUsername(rawUsername: unknown): {
+  function loginWithUsername(
+    rawUsername: unknown,
+    rawPassword: unknown,
+  ): {
     profile: PlayerAccountProfile
     authToken: string
   } {
     const { usernameLower } = validateUsername(rawUsername)
+    const password = typeof rawPassword === 'string' ? rawPassword.trim() : ''
+    if (!password) {
+      throw new AccountStoreError('Password wajib diisi.', 400)
+    }
     return runInTransaction(() => {
       const existing = findRowByLower(usernameLower)
       if (!existing) {
@@ -337,6 +427,15 @@ export function createLeaderboardStore(customDbPath?: string) {
           'Username belum terdaftar. Silakan pilih Daftar Baru terlebih dahulu.',
           404,
         )
+      }
+      if (!existing.password_hash) {
+        throw new AccountStoreError(
+          'Akun lama ini belum punya password. Pasang password dari perangkat yang masih login, atau minta password sementara ke admin.',
+          403,
+        )
+      }
+      if (!verifyPassword(password, existing.password_hash)) {
+        throw new AccountStoreError('Username atau password salah.', 401)
       }
       const now = Date.now()
       const authToken = generateAuthToken()
@@ -346,6 +445,162 @@ export function createLeaderboardStore(customDbPath?: string) {
       ).run(authToken, usernameLower, now, now)
 
       return { profile: hydrateProfile(existing), authToken }
+    })
+  }
+
+  function setOrChangePassword(
+    token: unknown,
+    input: { currentPassword?: unknown; newPassword?: unknown },
+  ): PlayerAccountProfile {
+    const cleanToken = typeof token === 'string' ? token.trim() : ''
+    const profile = getProfileByToken(cleanToken)
+    if (!profile) {
+      throw new AccountStoreError('Sesi akun tidak valid. Silakan login ulang.', 401)
+    }
+    const newPassword = validatePassword(input.newPassword, 'Password baru')
+    const usernameLower = profile.username.toLowerCase()
+
+    return runInTransaction(() => {
+      const row = findRowByLower(usernameLower)
+      if (!row) {
+        throw new AccountStoreError('Akun tidak ditemukan.', 404)
+      }
+      const hasExistingPassword = Boolean(row.password_hash)
+      const mustChange = Boolean(row.must_change_password)
+
+      if (hasExistingPassword && !mustChange) {
+        const curr = typeof input.currentPassword === 'string' ? input.currentPassword.trim() : ''
+        if (!curr || !verifyPassword(curr, row.password_hash)) {
+          throw new AccountStoreError('Password saat ini salah.', 401)
+        }
+      }
+      if (hasExistingPassword && verifyPassword(newPassword, row.password_hash)) {
+        throw new AccountStoreError(
+          'Password baru harus berbeda dari password sebelumnya.',
+          400,
+        )
+      }
+
+      const now = Date.now()
+      const newHash = hashPassword(newPassword)
+      db.prepare(
+        `UPDATE player_profiles
+         SET password_hash = ?, must_change_password = 0, updated_at = ?
+         WHERE username_lower = ?`,
+      ).run(newHash, now, usernameLower)
+
+      // Revoke other old device sessions when password is set/changed
+      db.prepare(
+        'DELETE FROM auth_tokens WHERE username_lower = ? AND token != ?',
+      ).run(usernameLower, cleanToken)
+
+      return hydrateProfile(findRowByLower(usernameLower)!)
+    })
+  }
+
+  function ensureSuperAdminAccount(rawUsername: string, rawPassword: string): void {
+    const { username, usernameLower } = validateUsername(rawUsername)
+    const password = validatePassword(rawPassword)
+    runInTransaction(() => {
+      const existing = findRowByLower(usernameLower)
+      const now = Date.now()
+      if (!existing) {
+        db.prepare(
+          `INSERT INTO player_profiles (
+            username_lower, username, password_hash, must_change_password, equipped_dice, total_wins, total_matches, gacha_draws_used, created_at, updated_at
+          ) VALUES (?, ?, ?, 0, ?, 0, 0, 0, ?, ?)`,
+        ).run(usernameLower, username, hashPassword(password), DEFAULT_DICE_SKIN, now, now)
+        db.prepare(
+          `INSERT OR IGNORE INTO player_dice_unlocks (username_lower, dice_id, unlocked_at, source)
+           VALUES (?, ?, ?, 'starter')`,
+        ).run(usernameLower, DEFAULT_DICE_SKIN, now)
+      } else if (!existing.password_hash) {
+        db.prepare(
+          `UPDATE player_profiles
+           SET password_hash = ?, must_change_password = 0, updated_at = ?
+           WHERE username_lower = ?`,
+        ).run(hashPassword(password), now, usernameLower)
+      }
+    })
+  }
+
+  function listAllAccountsForAdmin(): AdminAccountSummary[] {
+    const rows = db
+      .prepare(
+        `SELECT
+           p.username,
+           p.password_hash,
+           p.must_change_password,
+           p.total_wins,
+           p.total_matches,
+           p.created_at,
+           p.updated_at,
+           (SELECT COUNT(*) FROM player_dice_unlocks u WHERE u.username_lower = p.username_lower) AS unlock_count
+         FROM player_profiles p
+         ORDER BY (CASE WHEN p.password_hash IS NULL OR p.password_hash = '' THEN 0 ELSE 1 END) ASC,
+                  p.must_change_password DESC,
+                  p.updated_at DESC`,
+      )
+      .all() as {
+      username: string
+      password_hash: string | null
+      must_change_password: number
+      total_wins: number
+      total_matches: number
+      created_at: number
+      updated_at: number
+      unlock_count: number
+    }[]
+
+    return rows.map((r) => ({
+      username: r.username,
+      hasPassword: Boolean(r.password_hash && r.password_hash.length > 0),
+      mustChangePassword: Boolean(r.must_change_password),
+      totalWins: Math.max(0, Number(r.total_wins) || 0),
+      totalMatches: Math.max(0, Number(r.total_matches) || 0),
+      unlockedCount: Math.max(1, Math.min(DICE_SKINS.length, Number(r.unlock_count) || 1)),
+      createdAt: Number(r.created_at) || 0,
+      updatedAt: Number(r.updated_at) || 0,
+    }))
+  }
+
+  function adminSetTemporaryPassword(
+    targetUsername: unknown,
+    customTempPassword?: unknown,
+  ): { username: string; temporaryPassword: string } {
+    const { usernameLower } = validateUsername(targetUsername)
+    const tempPassword =
+      typeof customTempPassword === 'string' && customTempPassword.trim().length > 0
+        ? validatePassword(customTempPassword, 'Password sementara')
+        : generateTemporaryPassword(8)
+
+    return runInTransaction(() => {
+      const existing = findRowByLower(usernameLower)
+      if (!existing) {
+        throw new AccountStoreError('Akun tidak ditemukan.', 404)
+      }
+      const now = Date.now()
+      db.prepare(
+        `UPDATE player_profiles
+         SET password_hash = ?, must_change_password = 1, updated_at = ?
+         WHERE username_lower = ?`,
+      ).run(hashPassword(tempPassword), now, usernameLower)
+      // Force fresh login using the temporary password
+      db.prepare('DELETE FROM auth_tokens WHERE username_lower = ?').run(usernameLower)
+      return { username: existing.username, temporaryPassword: tempPassword }
+    })
+  }
+
+  function adminDeleteAccount(targetUsername: unknown): { deletedUsername: string } {
+    const { usernameLower } = validateUsername(targetUsername)
+    return runInTransaction(() => {
+      const existing = findRowByLower(usernameLower)
+      if (!existing) {
+        throw new AccountStoreError('Akun tidak ditemukan.', 404)
+      }
+      db.prepare('DELETE FROM match_team_winners WHERE username_lower = ?').run(usernameLower)
+      db.prepare('DELETE FROM player_profiles WHERE username_lower = ?').run(usernameLower)
+      return { deletedUsername: existing.username }
     })
   }
 
@@ -739,6 +994,11 @@ export function createLeaderboardStore(customDbPath?: string) {
     dbPath,
     registerUsername,
     loginWithUsername,
+    setOrChangePassword,
+    ensureSuperAdminAccount,
+    listAllAccountsForAdmin,
+    adminSetTemporaryPassword,
+    adminDeleteAccount,
     getProfileByToken,
     getProfileByUsername,
     logoutToken,

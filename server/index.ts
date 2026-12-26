@@ -5,6 +5,15 @@ import { Server } from 'colyseus'
 import { WebSocketTransport } from '@colyseus/ws-transport'
 import { MonopolyRoom } from './MonopolyRoom'
 import {
+  applyAntiCrawlHeaders,
+  createSlidingRateLimiter,
+  getClientIp,
+  isDecoyProbePath,
+  isSuspiciousCrawlerOrScanner,
+  normalizeAdminPortalPath,
+  renderAdminPortalHtml,
+} from './adminPortal'
+import {
   AccountStoreError,
   defaultLeaderboardStore,
 } from './leaderboardStore'
@@ -106,6 +115,29 @@ const PORT = parsePort(
   process.env.SERVER_PORT || process.env.PORT || process.env.VITE_SERVER_PORT,
   2567,
 )
+const SUPERADMIN_USERNAME = (process.env.SUPERADMIN_USERNAME ?? '').trim()
+const SUPERADMIN_INITIAL_PASSWORD = (process.env.SUPERADMIN_INITIAL_PASSWORD ?? '').trim()
+const ADMIN_PORTAL_PATH = normalizeAdminPortalPath(process.env.ADMIN_PORTAL_PATH)
+
+if (SUPERADMIN_USERNAME && SUPERADMIN_INITIAL_PASSWORD) {
+  try {
+    defaultLeaderboardStore.ensureSuperAdminAccount(
+      SUPERADMIN_USERNAME,
+      SUPERADMIN_INITIAL_PASSWORD,
+    )
+  } catch (err) {
+    console.error('[Polyville Server] Gagal inisialisasi akun Superadmin:', err)
+  }
+}
+
+const authRateLimiter = createSlidingRateLimiter(25, 5 * 60 * 1000)
+const adminPortalFailLimiter = createSlidingRateLimiter(10, 15 * 60 * 1000)
+const decoyProbeLimiter = createSlidingRateLimiter(6, 30 * 60 * 1000)
+
+function isSuperAdminUser(username: string | null | undefined): boolean {
+  if (!SUPERADMIN_USERNAME || !username) return false
+  return username.trim().toLowerCase() === SUPERADMIN_USERNAME.toLowerCase()
+}
 
 const gameServer = new Server({
   transport: new WebSocketTransport({
@@ -113,6 +145,7 @@ const gameServer = new Server({
   }),
   express: (app) => {
     app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      applyAntiCrawlHeaders(res, false)
       res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Auth-Token')
@@ -121,8 +154,24 @@ const gameServer = new Server({
         res.end()
         return
       }
+      if (isDecoyProbePath(req.url)) {
+        decoyProbeLimiter.hit(getClientIp(req))
+        res.statusCode = 404
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('Not Found')
+        return
+      }
       next()
     })
+
+    app.get(
+      '/robots.txt',
+      (_req: unknown, res: ServerResponse) => {
+        applyAntiCrawlHeaders(res, false)
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end('User-agent: *\nDisallow: /\n')
+      },
+    )
 
     app.get('/health', (_req: unknown, res: { json: (body: unknown) => void }) => {
       res.json({ ok: true, service: 'polyville-colyseus', serverBootId: SERVER_BOOT_ID })
@@ -147,11 +196,19 @@ const gameServer = new Server({
       '/auth/register',
       async (
         req: IncomingMessage,
-        res: { status: (code: number) => { json: (body: unknown) => void } },
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void } },
       ) => {
+        applyAntiCrawlHeaders(res, true)
+        const limit = authRateLimiter.hit(getClientIp(req))
+        if (!limit.allowed) {
+          res.status(429).json({
+            error: `Terlalu banyak percobaan. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+          })
+          return
+        }
         try {
-          const body = (await readJsonBody(req)) as { username?: string }
-          const created = defaultLeaderboardStore.registerUsername(body?.username)
+          const body = (await readJsonBody(req)) as { username?: string; password?: string }
+          const created = defaultLeaderboardStore.registerUsername(body?.username, body?.password)
           res.status(201).json(created)
         } catch (err) {
           if (err instanceof AccountStoreError) {
@@ -169,11 +226,19 @@ const gameServer = new Server({
       '/auth/login',
       async (
         req: IncomingMessage,
-        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
       ) => {
+        applyAntiCrawlHeaders(res, true)
+        const limit = authRateLimiter.hit(getClientIp(req))
+        if (!limit.allowed) {
+          res.status(429).json({
+            error: `Terlalu banyak percobaan login. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+          })
+          return
+        }
         try {
-          const body = (await readJsonBody(req)) as { username?: string }
-          const session = defaultLeaderboardStore.loginWithUsername(body?.username)
+          const body = (await readJsonBody(req)) as { username?: string; password?: string }
+          const session = defaultLeaderboardStore.loginWithUsername(body?.username, body?.password)
           res.json(session)
         } catch (err) {
           if (err instanceof AccountStoreError) {
@@ -182,6 +247,33 @@ const gameServer = new Server({
           }
           res.status(400).json({
             error: err instanceof Error ? err.message : 'Gagal login akun.',
+          })
+        }
+      },
+    )
+
+    app.post(
+      '/auth/password',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as {
+            currentPassword?: string
+            newPassword?: string
+          }
+          const profile = defaultLeaderboardStore.setOrChangePassword(token, body ?? {})
+          res.json({ profile })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal memperbarui password.',
           })
         }
       },
@@ -441,6 +533,202 @@ const gameServer = new Server({
         res.json({ ok: true })
       },
     )
+
+    if (ADMIN_PORTAL_PATH && SUPERADMIN_USERNAME) {
+      const guardAdminPortal = (req: IncomingMessage, res: ServerResponse): boolean => {
+        applyAntiCrawlHeaders(res, true)
+        const ip = getClientIp(req)
+        if (
+          isSuspiciousCrawlerOrScanner(req) ||
+          !decoyProbeLimiter.check(ip) ||
+          !adminPortalFailLimiter.check(ip)
+        ) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Not Found')
+          return false
+        }
+        return true
+      }
+
+      const requireAdminToken = (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void } },
+      ) => {
+        if (!guardAdminPortal(req, res)) return null
+        const token = extractBearerToken(req)
+        const profile = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!profile || !isSuperAdminUser(profile.username)) {
+          adminPortalFailLimiter.hit(getClientIp(req))
+          res.status(401).json({ error: 'Akses ditolak. Login dengan akun Superadmin.' })
+          return null
+        }
+        return profile
+      }
+
+      app.get(ADMIN_PORTAL_PATH, (req: IncomingMessage, res: ServerResponse) => {
+        if (!guardAdminPortal(req, res)) return
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        res.end(renderAdminPortalHtml())
+      })
+
+      app.post(
+        `${ADMIN_PORTAL_PATH}/api/login`,
+        async (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          if (!guardAdminPortal(req, res)) return
+          const ip = getClientIp(req)
+          try {
+            const body = (await readJsonBody(req)) as { username?: string; password?: string }
+            if (!isSuperAdminUser(body?.username)) {
+              adminPortalFailLimiter.hit(ip)
+              res.status(401).json({ error: 'Username atau password salah.' })
+              return
+            }
+            const session = defaultLeaderboardStore.loginWithUsername(
+              body?.username,
+              body?.password,
+            )
+            adminPortalFailLimiter.reset(ip)
+            res.json(session)
+          } catch (err) {
+            adminPortalFailLimiter.hit(ip)
+            if (err instanceof AccountStoreError) {
+              res.status(err.statusCode).json({ error: err.message })
+              return
+            }
+            res.status(401).json({ error: 'Username atau password salah.' })
+          }
+        },
+      )
+
+      app.post(
+        `${ADMIN_PORTAL_PATH}/api/logout`,
+        (req: IncomingMessage, res: ServerResponse & { json: (body: unknown) => void }) => {
+          if (!guardAdminPortal(req, res)) return
+          const token = extractBearerToken(req)
+          defaultLeaderboardStore.logoutToken(token)
+          res.json({ ok: true })
+        },
+      )
+
+      app.post(
+        `${ADMIN_PORTAL_PATH}/api/change-password`,
+        async (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          try {
+            const token = extractBearerToken(req)
+            const body = (await readJsonBody(req)) as {
+              currentPassword?: string
+              newPassword?: string
+            }
+            const profile = defaultLeaderboardStore.setOrChangePassword(token, body ?? {})
+            res.json({ profile })
+          } catch (err) {
+            if (err instanceof AccountStoreError) {
+              res.status(err.statusCode).json({ error: err.message })
+              return
+            }
+            res.status(400).json({ error: 'Gagal mengubah password.' })
+          }
+        },
+      )
+
+      app.get(
+        `${ADMIN_PORTAL_PATH}/api/accounts`,
+        (
+          req: IncomingMessage,
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          const accounts = defaultLeaderboardStore.listAllAccountsForAdmin()
+          res.json({ adminUsername: admin.username, accounts })
+        },
+      )
+
+      app.post(
+        `${ADMIN_PORTAL_PATH}/api/accounts/:username/temp-password`,
+        async (
+          req: IncomingMessage & { params: { username?: string } },
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          try {
+            const target = decodeURIComponent(req.params?.username ?? '')
+            if (isSuperAdminUser(target)) {
+              res.status(400).json({ error: 'Gunakan tombol Ganti Password Admin untuk akun ini.' })
+              return
+            }
+            const body = (await readJsonBody(req)) as { tempPassword?: string }
+            const result = defaultLeaderboardStore.adminSetTemporaryPassword(
+              target,
+              body?.tempPassword,
+            )
+            res.json(result)
+          } catch (err) {
+            if (err instanceof AccountStoreError) {
+              res.status(err.statusCode).json({ error: err.message })
+              return
+            }
+            res.status(400).json({
+              error: err instanceof Error ? err.message : 'Gagal mengatur password sementara.',
+            })
+          }
+        },
+      )
+
+      app.delete(
+        `${ADMIN_PORTAL_PATH}/api/accounts/:username`,
+        (
+          req: IncomingMessage & { params: { username?: string } },
+          res: ServerResponse & {
+            status: (code: number) => { json: (body: unknown) => void }
+            json: (body: unknown) => void
+          },
+        ) => {
+          const admin = requireAdminToken(req, res)
+          if (!admin) return
+          try {
+            const target = decodeURIComponent(req.params?.username ?? '')
+            if (isSuperAdminUser(target)) {
+              res.status(400).json({ error: 'Akun Superadmin tidak dapat dihapus dari portal.' })
+              return
+            }
+            const result = defaultLeaderboardStore.adminDeleteAccount(target)
+            res.json({ ok: true, deletedUsername: result.deletedUsername })
+          } catch (err) {
+            if (err instanceof AccountStoreError) {
+              res.status(err.statusCode).json({ error: err.message })
+              return
+            }
+            res.status(400).json({
+              error: err instanceof Error ? err.message : 'Gagal menghapus akun.',
+            })
+          }
+        },
+      )
+    }
   },
 })
 
