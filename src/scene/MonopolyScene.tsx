@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
@@ -49,11 +49,23 @@ function SunsetBreezeParticles3D() {
     return items
   }, [])
 
+  useLayoutEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const c = new THREE.Color()
+    for (let i = 0; i < specs.length; i += 1) {
+      c.set(specs[i].color)
+      inst.setColorAt(i, c)
+    }
+    if (inst.instanceColor) {
+      inst.instanceColor.needsUpdate = true
+    }
+  }, [specs])
+
   useFrame(({ clock }) => {
     const inst = instRef.current
     if (!inst) return
     const t = clock.elapsedTime
-    const c = new THREE.Color()
     for (let i = 0; i < specs.length; i += 1) {
       const s = specs[i]
       const a = s.angle + t * 0.022
@@ -63,15 +75,8 @@ function SunsetBreezeParticles3D() {
       dummy.scale.setScalar(s.scale * (0.75 + 0.25 * Math.sin(t * 2.1 + s.phase)))
       dummy.updateMatrix()
       inst.setMatrixAt(i, dummy.matrix)
-      if (t < 0.2) {
-        c.set(s.color)
-        inst.setColorAt(i, c)
-      }
     }
     inst.instanceMatrix.needsUpdate = true
-    if (inst.instanceColor && t < 0.2) {
-      inst.instanceColor.needsUpdate = true
-    }
   })
 
   return (

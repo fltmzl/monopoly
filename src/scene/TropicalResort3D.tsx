@@ -7,23 +7,31 @@ import {
   getSunWaterReflectionTexture,
 } from './boardTextures'
 
+const SHARED_COCONUT_GEO = new THREE.SphereGeometry(0.1, 7, 6)
+const SHARED_FROND_BASE_GEO = new THREE.SphereGeometry(0.62, 7, 5)
+const SHARED_FROND_TIP_GEO = new THREE.SphereGeometry(0.52, 6, 4)
+
 function CoconutPalmTree3D({
   position = [0, 0, 0],
   scale = 1,
   leanAngle = 0.16,
   rotY = 0,
   swayPhase = 0,
+  castShadow = false,
+  sway = false,
 }: {
   position?: [number, number, number]
   scale?: number
   leanAngle?: number
   rotY?: number
   swayPhase?: number
+  castShadow?: boolean
+  sway?: boolean
 }) {
   const canopyRef = useRef<THREE.Group>(null)
 
   useFrame(({ clock }) => {
-    if (!canopyRef.current) return
+    if (!sway || !canopyRef.current) return
     const t = clock.elapsedTime + swayPhase
     canopyRef.current.rotation.z = Math.sin(t * 1.15) * 0.045
     canopyRef.current.rotation.x = Math.cos(t * 0.9) * 0.035
@@ -44,9 +52,9 @@ function CoconutPalmTree3D({
           key={`trunk-${idx}`}
           position={[seg.x, seg.y, 0]}
           rotation={[0, 0, seg.rz]}
-          castShadow
+          castShadow={castShadow}
         >
-          <cylinderGeometry args={[seg.rTop, seg.rBot, 0.68, 8]} />
+          <cylinderGeometry args={[seg.rTop, seg.rBot, 0.68, 7]} />
           <meshStandardMaterial color={idx % 2 === 0 ? '#92582c' : '#7c4722'} roughness={0.82} />
         </mesh>
       ))}
@@ -58,8 +66,7 @@ function CoconutPalmTree3D({
           [-0.1, -0.08, 0.1],
           [0.02, -0.07, -0.13],
         ].map(([cx, cy, cz], cIdx) => (
-          <mesh key={`coco-${cIdx}`} position={[cx, cy, cz]} castShadow>
-            <sphereGeometry args={[0.1, 8, 8]} />
+          <mesh key={`coco-${cIdx}`} position={[cx, cy, cz]} geometry={SHARED_COCONUT_GEO}>
             <meshStandardMaterial color="#5c3317" roughness={0.75} />
           </mesh>
         ))}
@@ -71,9 +78,8 @@ function CoconutPalmTree3D({
               position={[0.62, 0.14, 0]}
               rotation={[0, 0, -0.22]}
               scale={[1.1, 0.16, 0.36]}
-              castShadow
+              geometry={SHARED_FROND_BASE_GEO}
             >
-              <sphereGeometry args={[0.62, 8, 6]} />
               <meshStandardMaterial
                 color={fIdx % 2 === 0 ? '#16a34a' : '#22c55e'}
                 roughness={0.62}
@@ -83,9 +89,8 @@ function CoconutPalmTree3D({
               position={[1.12, -0.14, 0]}
               rotation={[0, 0, -0.62]}
               scale={[0.85, 0.12, 0.28]}
-              castShadow
+              geometry={SHARED_FROND_TIP_GEO}
             >
-              <sphereGeometry args={[0.52, 7, 5]} />
               <meshStandardMaterial color="#15803d" roughness={0.65} />
             </mesh>
           </group>
@@ -126,6 +131,8 @@ function PottedCornerPalm3D({
         leanAngle={0.14}
         rotY={rotY}
         swayPhase={swayPhase}
+        castShadow
+        sway
       />
     </group>
   )
@@ -594,7 +601,7 @@ function TropicalIsland3D({ spec, index }: { spec: IslandSpec; index: number }) 
         <meshBasicMaterial color="#e0f2fe" transparent opacity={0.58} depthWrite={false} />
       </mesh>
       {/* Golden sand beach mound */}
-      <mesh position={[0, 0.18, 0]} scale={[1, 0.28, 0.88]} receiveShadow castShadow>
+      <mesh position={[0, 0.18, 0]} scale={[1, 0.28, 0.88]}>
         <sphereGeometry args={[spec.radius, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
         <meshStandardMaterial color="#f5d08a" roughness={0.85} />
       </mesh>
@@ -602,14 +609,12 @@ function TropicalIsland3D({ spec, index }: { spec: IslandSpec; index: number }) 
       <mesh
         position={[spec.radius * 0.08, 0.42, 0]}
         scale={[1, 0.42, 0.85]}
-        receiveShadow
-        castShadow
       >
         <sphereGeometry args={[spec.radius * 0.66, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
         <meshStandardMaterial color="#22c55e" roughness={0.78} />
       </mesh>
       {/* Secondary boulder outcrop */}
-      <mesh position={[-spec.radius * 0.52, 0.32, spec.radius * 0.22]} castShadow>
+      <mesh position={[-spec.radius * 0.52, 0.32, spec.radius * 0.22]}>
         <dodecahedronGeometry args={[spec.radius * 0.22, 0]} />
         <meshStandardMaterial color="#78716c" roughness={0.85} />
       </mesh>
@@ -629,11 +634,11 @@ function TropicalIsland3D({ spec, index }: { spec: IslandSpec; index: number }) 
       {/* Cute Thatched Tiki Cabana */}
       {spec.hasTikiHut && (
         <group position={[0.4, 0.82, 0.3]}>
-          <mesh position={[0, 0.36, 0]} castShadow>
+          <mesh position={[0, 0.36, 0]}>
             <boxGeometry args={[1.1, 0.72, 1.0]} />
             <meshStandardMaterial color="#fde68a" roughness={0.75} />
           </mesh>
-          <mesh position={[0, 0.96, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+          <mesh position={[0, 0.96, 0]} rotation={[0, Math.PI / 4, 0]}>
             <coneGeometry args={[1.05, 0.75, 4]} />
             <meshStandardMaterial color="#b45309" roughness={0.82} />
           </mesh>
@@ -643,11 +648,11 @@ function TropicalIsland3D({ spec, index }: { spec: IslandSpec; index: number }) 
       {/* Coastal Red & White Lighthouse */}
       {spec.hasLighthouse && (
         <group position={[0.2, 0.92, -0.2]}>
-          <mesh position={[0, 0.6, 0]} castShadow>
+          <mesh position={[0, 0.6, 0]}>
             <cylinderGeometry args={[0.32, 0.48, 1.2, 12]} />
             <meshStandardMaterial color="#fffbeb" roughness={0.5} />
           </mesh>
-          <mesh position={[0, 1.4, 0]} castShadow>
+          <mesh position={[0, 1.4, 0]}>
             <cylinderGeometry args={[0.28, 0.32, 0.45, 12]} />
             <meshStandardMaterial color="#ef4444" roughness={0.45} />
           </mesh>
@@ -655,7 +660,7 @@ function TropicalIsland3D({ spec, index }: { spec: IslandSpec; index: number }) 
             <cylinderGeometry args={[0.24, 0.24, 0.32, 10]} />
             <meshBasicMaterial color="#fef08a" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 2.08, 0]} castShadow>
+          <mesh position={[0, 2.08, 0]}>
             <coneGeometry args={[0.34, 0.32, 12]} />
             <meshStandardMaterial color="#ef4444" roughness={0.45} />
           </mesh>
@@ -711,7 +716,7 @@ function CruisingSailboats3D() {
           </mesh>
 
           {/* Sculpted sailing hull + waterline trim + teak deck */}
-          <mesh geometry={SAIL_HULL_GEO} castShadow>
+          <mesh geometry={SAIL_HULL_GEO}>
             <meshStandardMaterial color={b.hull} roughness={0.26} metalness={0.06} />
           </mesh>
           <mesh geometry={SAIL_HULL_GEO} position={[0, 0.03, 0]} scale={[1.025, 0.28, 1.015]}>
@@ -722,13 +727,13 @@ function CruisingSailboats3D() {
           </mesh>
 
           {/* Raised cockpit cabin coachroof */}
-          <mesh position={[0, 0.28, 0.05]} castShadow>
+          <mesh position={[0, 0.28, 0.05]}>
             <boxGeometry args={[0.42, 0.16, 0.72]} />
             <meshStandardMaterial color="#ffffff" roughness={0.3} />
           </mesh>
 
           {/* Mast, horizontal boom & bowsprit */}
-          <mesh position={[0, 1.18, 0.15]} castShadow>
+          <mesh position={[0, 1.18, 0.15]}>
             <cylinderGeometry args={[0.024, 0.035, 1.98, 8]} />
             <meshStandardMaterial color="#9a6b3e" roughness={0.55} />
           </mesh>
@@ -738,10 +743,10 @@ function CruisingSailboats3D() {
           </mesh>
 
           {/* Wind-cambered Mainsail + Front Jib Sail */}
-          <mesh geometry={SAIL_MAIN_GEO} position={[0, 0.44, 0.15]} castShadow>
+          <mesh geometry={SAIL_MAIN_GEO} position={[0, 0.44, 0.15]}>
             <meshStandardMaterial color={b.sail} roughness={0.55} side={THREE.DoubleSide} />
           </mesh>
-          <mesh geometry={SAIL_JIB_GEO} position={[0, 0.38, 0.2]} castShadow>
+          <mesh geometry={SAIL_JIB_GEO} position={[0, 0.38, 0.2]}>
             <meshStandardMaterial color="#fffdf7" roughness={0.55} side={THREE.DoubleSide} />
           </mesh>
 
@@ -1100,11 +1105,21 @@ export const TropicalResort3D = memo(function TropicalResort3D({
       frustum: new THREE.Frustum(),
       camDir: new THREE.Vector3(),
       toIsland: new THREE.Vector3(),
+      lastCamPos: new THREE.Vector3(Infinity, Infinity, Infinity),
+      lastCamQuat: new THREE.Quaternion(),
     }),
     [],
   )
 
   useFrame(({ camera }) => {
+    if (
+      camera.position.distanceToSquared(scratch.lastCamPos) < 1e-4 &&
+      Math.abs(camera.quaternion.dot(scratch.lastCamQuat)) > 0.999995
+    ) {
+      return
+    }
+    scratch.lastCamPos.copy(camera.position)
+    scratch.lastCamQuat.copy(camera.quaternion)
     camera.updateMatrixWorld()
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert()
     scratch.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)

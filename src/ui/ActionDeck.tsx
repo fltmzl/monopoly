@@ -106,13 +106,51 @@ function ChargeRollButton({
   const spaceBlocked = useSpacebarBlocked(disabled || disableSpaceShortcut)
 
   const [isCharging, setIsCharging] = useState(false)
-  const [charge, setCharge] = useState(0)
+  const [highPower, setHighPower] = useState(false)
   const startTimeRef = useRef<number>(0)
   const chargeRef = useRef<number>(0)
+  const highPowerRef = useRef<boolean>(false)
   const chargingRef = useRef<boolean>(false)
   const rollSubmittedRef = useRef<boolean>(false)
   const chargeSourceRef = useRef<'pointer' | 'keyboard' | null>(null)
   const rafRef = useRef<number | null>(null)
+  const popupBarRef = useRef<HTMLDivElement | null>(null)
+  const popupPctRef = useRef<HTMLSpanElement | null>(null)
+  const popupTitleRef = useRef<HTMLSpanElement | null>(null)
+  const buttonFillRef = useRef<HTMLSpanElement | null>(null)
+  const buttonLabelRef = useRef<HTMLSpanElement | null>(null)
+
+  const syncChargeDom = useCallback((value: number) => {
+    const clamped = Math.max(0, Math.min(1, value))
+    const pct = Math.round(clamped * 100)
+    const scaleValue = `scaleX(${clamped})`
+    if (popupBarRef.current) {
+      popupBarRef.current.style.transform = scaleValue
+      popupBarRef.current.style.backgroundImage =
+        pct >= 80
+          ? 'linear-gradient(to right, #f43f5e, #fb923c, #fde047)'
+          : pct >= 45
+            ? 'linear-gradient(to right, #fbbf24, #fde047)'
+            : 'linear-gradient(to right, #34d399, #5eead4)'
+    }
+    if (buttonFillRef.current) {
+      buttonFillRef.current.style.transform = scaleValue
+    }
+    if (popupPctRef.current) {
+      popupPctRef.current.textContent = `${pct}%`
+    }
+    if (popupTitleRef.current) {
+      popupTitleRef.current.textContent = pct >= 98 ? 'MAX POWER!' : 'POWER LEMPARAN'
+    }
+    if (buttonLabelRef.current) {
+      buttonLabelRef.current.textContent = `TAHAN ${pct}%`
+    }
+    const nextHigh = pct >= 80
+    if (nextHigh !== highPowerRef.current) {
+      highPowerRef.current = nextHigh
+      setHighPower(nextHigh)
+    }
+  }, [])
 
   const stopRaf = useCallback(() => {
     if (rafRef.current !== null) {
@@ -127,8 +165,9 @@ function ChargeRollButton({
       chargeSourceRef.current = source
       startTimeRef.current = performance.now()
       chargeRef.current = 0.15
+      highPowerRef.current = false
       chargingRef.current = true
-      setCharge(0.15)
+      setHighPower(false)
       setIsCharging(true)
     },
     [disabled],
@@ -138,22 +177,24 @@ function ChargeRollButton({
     if (!chargingRef.current) return
     chargingRef.current = false
     chargeSourceRef.current = null
+    highPowerRef.current = false
+    setHighPower(false)
     setIsCharging(false)
     stopRaf()
     chargeRef.current = 0
-    setCharge(0)
   }, [stopRaf])
 
   const finishCharge = useCallback(() => {
     if (!chargingRef.current) return
     chargingRef.current = false
     chargeSourceRef.current = null
+    highPowerRef.current = false
+    setHighPower(false)
     setIsCharging(false)
     stopRaf()
     const elapsed = performance.now() - startTimeRef.current
     const power = elapsed < 140 ? 0.34 : Math.max(0.25, Math.min(1, chargeRef.current))
     chargeRef.current = 0
-    setCharge(0)
     if (disabled || rollSubmittedRef.current) return
     rollSubmittedRef.current = true
     onRoll(power)
@@ -173,12 +214,13 @@ function ChargeRollButton({
 
   useEffect(() => {
     if (!isCharging) return
+    syncChargeDom(chargeRef.current)
     const tick = () => {
       if (!chargingRef.current) return
       const elapsed = performance.now() - startTimeRef.current
       const next = Math.min(1, 0.15 + (elapsed / CHARGE_DURATION_MS) * 0.85)
       chargeRef.current = next
-      setCharge(next)
+      syncChargeDom(next)
       if (next < 1) {
         rafRef.current = requestAnimationFrame(tick)
       }
@@ -197,7 +239,7 @@ function ChargeRollButton({
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerUp)
     }
-  }, [isCharging, finishCharge, stopRaf])
+  }, [isCharging, finishCharge, stopRaf, syncChargeDom])
 
   // Global Spacebar hold-to-charge and release-to-roll
   useEffect(() => {
@@ -229,14 +271,6 @@ function ChargeRollButton({
     }
   }, [spaceBlocked, startCharge, finishCharge, cancelCharge])
 
-  const pct = Math.round(charge * 100)
-  const powerColor =
-    pct >= 80
-      ? 'from-rose-500 via-orange-400 to-yellow-300'
-      : pct >= 45
-        ? 'from-amber-400 to-yellow-300'
-        : 'from-emerald-400 to-teal-300'
-
   return (
     <div className="relative flex flex-col items-end">
       <AnimatePresence>
@@ -245,19 +279,25 @@ function ChargeRollButton({
             initial={{ opacity: 0, y: 6, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.92 }}
-            className="pointer-events-none absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/90 p-2 shadow-xl backdrop-blur-sm"
+            className="pointer-events-none absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/95 p-2 shadow-xl"
           >
             <div className="mb-1 flex items-center justify-between text-[0.625rem] font-black tracking-wider uppercase">
               <span className="flex items-center gap-1 text-amber-300">
                 <Flame className="h-3.5 w-3.5 text-orange-400" />
-                {pct >= 98 ? 'MAX POWER!' : 'POWER LEMPARAN'}
+                <span ref={popupTitleRef}>POWER LEMPARAN</span>
               </span>
-              <span className="font-display text-xs text-white">{pct}%</span>
+              <span ref={popupPctRef} className="font-display text-xs text-white">
+                15%
+              </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800 ring-1 ring-white/15">
               <div
-                className={`h-full rounded-full bg-gradient-to-r transition-none ${powerColor}`}
-                style={{ width: `${pct}%` }}
+                ref={popupBarRef}
+                className="h-full w-full origin-left rounded-full will-change-transform"
+                style={{
+                  transform: 'scaleX(0.15)',
+                  backgroundImage: 'linear-gradient(to right, #34d399, #5eead4)',
+                }}
               />
             </div>
           </motion.div>
@@ -290,12 +330,12 @@ function ChargeRollButton({
             ? {
                 scale: 0.96,
                 y: 2,
-                x: pct >= 80 ? [-1.5, 1.5, -1.5, 1.5, 0] : 0,
+                x: highPower ? [-1.5, 1.5, -1.5, 1.5, 0] : 0,
               }
             : { scale: 1, y: 0, x: 0 }
         }
         transition={
-          pct >= 80 && isCharging
+          highPower && isCharging
             ? { x: { duration: 0.16, repeat: Infinity } }
             : { duration: 0.1 }
         }
@@ -305,13 +345,14 @@ function ChargeRollButton({
         <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
         {isCharging && (
           <span
-            className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-orange-500/35 to-rose-500/45"
-            style={{ width: `${pct}%` }}
+            ref={buttonFillRef}
+            className="pointer-events-none absolute inset-0 origin-left bg-gradient-to-r from-orange-500/35 to-rose-500/45 will-change-transform"
+            style={{ transform: 'scaleX(0.15)' }}
           />
         )}
         <span className="relative z-10 flex items-center gap-2 text-base sm:text-lg short:text-sm">
           <Dices className="h-5 w-5 sm:h-6 sm:w-6 short:h-4 short:w-4" />
-          <span>{isCharging ? `TAHAN ${pct}%` : label}</span>
+          <span ref={buttonLabelRef}>{isCharging ? 'TAHAN 15%' : label}</span>
         </span>
         {!disabled && (
           <span

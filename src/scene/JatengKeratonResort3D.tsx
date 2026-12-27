@@ -403,11 +403,11 @@ function BeringinKeratonTree3D({
   return (
     <group position={position} scale={scale}>
       {/* Flared banyan roots & gnarled trunk */}
-      <mesh position={[0, 0.35, 0]} castShadow>
+      <mesh position={[0, 0.35, 0]}>
         <cylinderGeometry args={[0.38, 0.62, 0.8, 10]} />
         <meshStandardMaterial color="#5c3a21" roughness={0.9} />
       </mesh>
-      <mesh position={[0, 1.3, 0]} castShadow>
+      <mesh position={[0, 1.3, 0]}>
         <cylinderGeometry args={[0.3, 0.4, 1.4, 10]} />
         <meshStandardMaterial color="#6b4423" roughness={0.88} />
       </mesh>
@@ -429,7 +429,7 @@ function BeringinKeratonTree3D({
           [0.55, 0.65, 0.45, 0.82, '#43a047'],
           [-0.55, 0.6, -0.35, 0.78, '#2e7d32'],
         ].map(([cx, cy, cz, r, col], idx) => (
-          <mesh key={idx} position={[cx as number, cy as number, cz as number]} scale={[1.15, 0.78, 1.1]} castShadow>
+          <mesh key={idx} position={[cx as number, cy as number, cz as number]} scale={[1.15, 0.78, 1.1]}>
             <dodecahedronGeometry args={[r as number, 1]} />
             <meshStandardMaterial color={col as string} roughness={0.78} />
           </mesh>
@@ -479,7 +479,7 @@ function KambojaTree3D({
         [0.05, 1.88, 0.22],
       ].map(([bx, by, bz], idx) => (
         <group key={idx} position={[bx, by, bz]}>
-          <mesh scale={[1.25, 0.75, 1.15]} castShadow>
+          <mesh scale={[1.25, 0.75, 1.15]}>
             <dodecahedronGeometry args={[0.42, 1]} />
             <meshStandardMaterial color="#2e7d32" roughness={0.72} />
           </mesh>
