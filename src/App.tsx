@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { soundFX } from './audio/soundEffects'
 import { updateManagedTextureAnisotropy } from './scene/boardTextures'
-import { MonopolyScene } from './scene/MonopolyScene'
 import { getSavedReconnectInfo } from './multiplayer/client'
 import { isPlayerControlledLocally, runBotTurnStep, useGameStore } from './store/gameStore'
 import {
@@ -11,34 +10,75 @@ import {
   triggerVersionReload,
 } from './versionCheck'
 import { ActionDeck, TopControls } from './ui/ActionDeck'
-import { AmnestyModal } from './ui/AmnestyModal'
-import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
-import { CardDrawModal } from './ui/CardDrawModal'
-import { CardTargetModal } from './ui/CardTargetModal'
-import { CodingChallengeModal } from './ui/CodingChallengeModal'
 import { ChatEmoteDock } from './ui/ChatEmoteDock'
 import { DebtModal } from './ui/DebtModal'
-import { DevPanel } from './ui/DevPanel'
-import { DiceCollectionModal } from './ui/DiceCollectionModal'
-import { DuelRPSModal } from './ui/DuelRPSModal'
 import { EventBanner } from './ui/EventBanner'
-import { FreeParkingModal } from './ui/FreeParkingModal'
-import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
 import { HisokaNenImpactOverlay } from './ui/HisokaNenImpactOverlay'
-import { InvestorOfferModal } from './ui/InvestorOfferModal'
-import { LeaderboardModal } from './ui/LeaderboardModal'
 import { LobbyModal, VictoryModal } from './ui/LobbyModal'
-import { ManualBookModal } from './ui/ManualBookModal'
 import { PlayerHUD } from './ui/PlayerHUD'
 import { PropertyWalletModal } from './ui/PropertyWalletModal'
-import { RandomSkillRevealModal } from './ui/RandomSkillRevealModal'
 import { SettingsModal } from './ui/SettingsModal'
-import { SkillDraftModal } from './ui/SkillDraftModal'
-import { SpecialTileActionModal } from './ui/SpecialTileActionModal'
-import { TradeModal } from './ui/TradeModal'
 import { GameButton } from './ui/components'
 import { useAutoMobileLandscapeFullscreen } from './ui/useFullscreenControl'
+
+const MonopolyScene = lazy(() =>
+  import('./scene/MonopolyScene').then((m) => ({ default: m.MonopolyScene })),
+)
+const AmnestyModal = lazy(() =>
+  import('./ui/AmnestyModal').then((m) => ({ default: m.AmnestyModal })),
+)
+const AuctionModal = lazy(() =>
+  import('./ui/AuctionModal').then((m) => ({ default: m.AuctionModal })),
+)
+const CardDrawModal = lazy(() =>
+  import('./ui/CardDrawModal').then((m) => ({ default: m.CardDrawModal })),
+)
+const CardTargetModal = lazy(() =>
+  import('./ui/CardTargetModal').then((m) => ({ default: m.CardTargetModal })),
+)
+const CodingChallengeModal = lazy(() =>
+  import('./ui/CodingChallengeModal').then((m) => ({ default: m.CodingChallengeModal })),
+)
+const DevPanel = lazy(() =>
+  import('./ui/DevPanel').then((m) => ({ default: m.DevPanel })),
+)
+const DiceCollectionModal = lazy(() =>
+  import('./ui/DiceCollectionModal').then((m) => ({ default: m.DiceCollectionModal })),
+)
+const DuelRPSModal = lazy(() =>
+  import('./ui/DuelRPSModal').then((m) => ({ default: m.DuelRPSModal })),
+)
+const FreeParkingModal = lazy(() =>
+  import('./ui/FreeParkingModal').then((m) => ({ default: m.FreeParkingModal })),
+)
+const HandoffQRModal = lazy(() =>
+  import('./ui/HandoffQRModal').then((m) => ({ default: m.HandoffQRModal })),
+)
+const DeviceHandedOffOverlay = lazy(() =>
+  import('./ui/HandoffQRModal').then((m) => ({ default: m.DeviceHandedOffOverlay })),
+)
+const InvestorOfferModal = lazy(() =>
+  import('./ui/InvestorOfferModal').then((m) => ({ default: m.InvestorOfferModal })),
+)
+const LeaderboardModal = lazy(() =>
+  import('./ui/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })),
+)
+const ManualBookModal = lazy(() =>
+  import('./ui/ManualBookModal').then((m) => ({ default: m.ManualBookModal })),
+)
+const RandomSkillRevealModal = lazy(() =>
+  import('./ui/RandomSkillRevealModal').then((m) => ({ default: m.RandomSkillRevealModal })),
+)
+const SkillDraftModal = lazy(() =>
+  import('./ui/SkillDraftModal').then((m) => ({ default: m.SkillDraftModal })),
+)
+const SpecialTileActionModal = lazy(() =>
+  import('./ui/SpecialTileActionModal').then((m) => ({ default: m.SpecialTileActionModal })),
+)
+const TradeModal = lazy(() =>
+  import('./ui/TradeModal').then((m) => ({ default: m.TradeModal })),
+)
 
 export function App() {
   useAutoMobileLandscapeFullscreen()
@@ -58,6 +98,11 @@ export function App() {
   const players = useGameStore((s) => s.game.players)
   const auction = useGameStore((s) => s.game.auction)
   const pendingTrade = useGameStore((s) => s.game.pendingTrade)
+  const diceCollectionOpen = useGameStore((s) => s.diceCollectionOpen)
+  const leaderboardOpen = useGameStore((s) => s.leaderboardOpen)
+  const manualBookOpen = useGameStore((s) => s.manualBookOpen)
+  const handoffModalOpen = useGameStore((s) => s.handoffModalOpen)
+  const deviceHandedOffNotice = useGameStore((s) => s.deviceHandedOffNotice)
   const pendingAmnesty = useGameStore((s) => s.game.pendingAmnesty)
   const pendingDuel = useGameStore((s) => s.game.pendingDuel)
   const pendingCodingChallenge = useGameStore((s) => s.game.pendingCodingChallenge)
@@ -324,33 +369,39 @@ export function App() {
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#102036]">
-      {screen === 'playing' && <MonopolyScene />}
+      {screen === 'playing' && (
+        <Suspense fallback={null}>
+          <MonopolyScene />
+        </Suspense>
+      )}
 
       {screen === 'playing' && (
         <>
           <PlayerHUD />
           <TopControls />
-          {import.meta.env.DEV && <DevPanel />}
           {playMode === 'online' && <ChatEmoteDock />}
           <EventBanner />
           <TileInspector />
           <ActionDeck />
           <BuyPropertyModal />
-          <AuctionModal />
-          <FreeParkingModal />
-          <SpecialTileActionModal />
-          <TradeModal />
           <DebtModal />
-          <AmnestyModal />
-          <DuelRPSModal />
-          <CodingChallengeModal />
-          <CardDrawModal />
-          <CardTargetModal />
-          <InvestorOfferModal />
           <PropertyWalletModal />
-          <SkillDraftModal />
-          <RandomSkillRevealModal />
           <VictoryModal />
+          <Suspense fallback={null}>
+            {import.meta.env.DEV && <DevPanel />}
+            <AuctionModal />
+            <FreeParkingModal />
+            <SpecialTileActionModal />
+            <TradeModal />
+            <AmnestyModal />
+            <DuelRPSModal />
+            <CodingChallengeModal />
+            <CardDrawModal />
+            <CardTargetModal />
+            <InvestorOfferModal />
+            <SkillDraftModal />
+            <RandomSkillRevealModal />
+          </Suspense>
 
           {playMode === 'online' && onlineError && !sessionPausedNotice && (
             <div className="pointer-events-auto fixed top-16 left-1/2 z-50 flex w-[92vw] max-w-md -translate-x-1/2 flex-col items-center gap-2 rounded-2xl border-2 border-rose-400/70 bg-slate-950/95 p-4 text-center text-white shadow-2xl">
@@ -405,11 +456,13 @@ export function App() {
 
       <LobbyModal />
       <SettingsModal />
-      <DiceCollectionModal />
-      <LeaderboardModal />
-      <ManualBookModal />
-      <HandoffQRModal />
-      <DeviceHandedOffOverlay />
+      <Suspense fallback={null}>
+        {diceCollectionOpen && <DiceCollectionModal />}
+        {leaderboardOpen && <LeaderboardModal />}
+        {manualBookOpen && <ManualBookModal />}
+        {handoffModalOpen && <HandoffQRModal />}
+        {deviceHandedOffNotice && <DeviceHandedOffOverlay />}
+      </Suspense>
       <HisokaNenImpactOverlay />
 
       {pendingUpdateBuildId && (

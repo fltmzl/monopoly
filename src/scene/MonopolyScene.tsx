@@ -6,6 +6,7 @@ import { AirportFlight3DFX } from './AirportFlight3DFX'
 import { Board3D } from './Board3D'
 import { CameraRig } from './CameraRig'
 import { Dice3D } from './Dice3D'
+import { ensureRapierReady } from './dicePhysics'
 import { MoneyTransfer3DFX } from './MoneyTransfer3DFX'
 import { TableEnvironment3D } from './TableEnvironment3D'
 import { Token3D } from './Token3D'
@@ -115,6 +116,10 @@ export function MonopolyScene() {
   const isJateng = boardPreset === 'jateng_56'
   const isMegaTropical = boardPreset === 'mega_56'
   const isLargeBoard = isMegaTropical || isJateng
+
+  useEffect(() => {
+    void ensureRapierReady()
+  }, [])
 
   const enableShadows = !batterySaver && graphicsQuality !== 'low'
   const dpr: [number, number] = batterySaver

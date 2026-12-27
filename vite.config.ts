@@ -156,6 +156,42 @@ export default defineConfig(({ command, mode }) => {
       __APP_BUILD_ID__: JSON.stringify(buildId),
     },
     plugins: [react(), tailwindcss(), versionManifestPlugin(buildId, builtAt, validAdminPath)],
+    build: {
+      chunkSizeWarningLimit: 1200,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                priority: 40,
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+              {
+                name: 'rapier-physics',
+                priority: 35,
+                test: /[\\/]node_modules[\\/]@dimforge[\\/]/,
+              },
+              {
+                name: 'three-engine',
+                priority: 30,
+                test: /[\\/]node_modules[\\/](three|@react-three|three-stdlib|troika-|maath|camera-controls|suspend-react|its-fine|react-use-measure)[\\/]/,
+              },
+              {
+                name: 'ui-motion',
+                priority: 20,
+                test: /[\\/]node_modules[\\/](motion|framer-motion|lucide-react)[\\/]/,
+              },
+              {
+                name: 'net-audio',
+                priority: 15,
+                test: /[\\/]node_modules[\\/](@colyseus|howler|zustand)[\\/]/,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       host: true,
       port: devPort,

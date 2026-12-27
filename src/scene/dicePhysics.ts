@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-compat'
+import type RAPIER_NS from '@dimforge/rapier3d-compat'
 import * as THREE from 'three'
 
 export interface DiceFramePose {
@@ -36,20 +36,19 @@ const CARDINAL_AXES = [
 
 let rapierInitPromise: Promise<void> | null = null
 let rapierReady = false
+let rapierMod: typeof RAPIER_NS | null = null
 
 export function ensureRapierReady(): Promise<void> {
   if (rapierReady) return Promise.resolve()
   if (!rapierInitPromise) {
-    rapierInitPromise = RAPIER.init().then(() => {
+    rapierInitPromise = import('@dimforge/rapier3d-compat').then(async (mod) => {
+      const api = (mod.default ?? mod) as typeof RAPIER_NS
+      await api.init()
+      rapierMod = api
       rapierReady = true
     })
   }
   return rapierInitPromise
-}
-
-// Pre-warm WASM eagerly in browser environments
-if (typeof window !== 'undefined') {
-  void ensureRapierReady()
 }
 
 function seededRand(seed: number): () => number {
@@ -98,7 +97,8 @@ export function simulateRapierDiceRoll(
   rollPower: number,
   seed: number,
 ): DiceSimulationResult | null {
-  if (!rapierReady) return null
+  if (!rapierReady || !rapierMod) return null
+  const RAPIER = rapierMod
 
   const rand = seededRand(seed + targetDice[0] * 17 + targetDice[1] * 31)
   const power = Math.max(0.2, Math.min(1, rollPower))
@@ -194,7 +194,7 @@ export function simulateRapierDiceRoll(
   const tmpQuat = new THREE.Quaternion()
   const tmpVec = new THREE.Vector3()
 
-  const isFlatOnFloor = (body: RAPIER.RigidBody): boolean => {
+  const isFlatOnFloor = (body: RAPIER_NS.RigidBody): boolean => {
     const r = body.rotation()
     tmpQuat.set(r.x, r.y, r.z, r.w)
     tmpVec.set(0, 1, 0).applyQuaternion(tmpQuat.invert())

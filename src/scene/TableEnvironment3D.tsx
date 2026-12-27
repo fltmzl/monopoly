@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
@@ -11,8 +11,12 @@ import {
 } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { getBankVaultWorldPos } from './boardLayout'
-import { TropicalResort3D } from './TropicalResort3D'
-import { JatengKeratonResort3D } from './JatengKeratonResort3D'
+const TropicalResort3D = lazy(() =>
+  import('./TropicalResort3D').then((m) => ({ default: m.TropicalResort3D })),
+)
+const JatengKeratonResort3D = lazy(() =>
+  import('./JatengKeratonResort3D').then((m) => ({ default: m.JatengKeratonResort3D })),
+)
 import {
   getBoardAOShadowTexture,
   getFeltMatTexture,
@@ -674,7 +678,9 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
   return (
     <group>
       {isJateng ? (
-        <JatengKeratonResort3D deckHalf={15.5} />
+        <Suspense fallback={null}>
+          <JatengKeratonResort3D deckHalf={15.5} />
+        </Suspense>
       ) : isTropical ? (
         <>
           {/* Shimmering turquoise tropical lagoon extending continuously to the sunset horizon */}
@@ -693,7 +699,9 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
             <meshStandardMaterial color="#b4834e" roughness={0.62} />
           </mesh>
 
-          <TropicalResort3D deckHalf={15.5} />
+          <Suspense fallback={null}>
+            <TropicalResort3D deckHalf={15.5} />
+          </Suspense>
         </>
       ) : (
         <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
