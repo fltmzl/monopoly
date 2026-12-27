@@ -1298,16 +1298,16 @@ export function LobbyModal() {
               {inWaitingRoom && (
                 <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/78 p-3.5 shadow-2xl backdrop-blur-md">
                   {/* Room Code Card */}
-                  <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/60 bg-emerald-950/45 px-3 py-2.5">
-                    <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/60 bg-emerald-950/45 px-3 py-2.5">
+                    <div className="min-w-0">
                       <div className="text-[10px] font-extrabold tracking-widest text-emerald-300 uppercase">
                         Kode Room
                       </div>
-                      <div className="font-mono text-2xl font-black tracking-[0.18em] text-amber-300">
+                      <div className="font-mono text-xl font-black tracking-[0.12em] text-amber-300 sm:text-2xl">
                         {onlineRoomId}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <GamePillButton
                         tone="sky"
                         onClick={() => setFriendsOpen(true)}
@@ -1315,7 +1315,6 @@ export function LobbyModal() {
                         className="rounded-xl px-2.5 py-1.5"
                       >
                         <Users className="h-4 w-4" />
-                        <span className="hidden text-[11px] sm:inline">UNDANG</span>
                       </GamePillButton>
                       {Boolean(localPlayerId) && (
                         <GamePillButton
