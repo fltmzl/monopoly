@@ -1709,6 +1709,30 @@ export function getPendingHumanActorId(state: GameState): string | null {
 }
 
 /**
+ * Returns true when the acting player is resolving debt or facing a rent/bill
+ * that threatens immediate bankruptcy, so AFK timers must not pressure or rush them.
+ */
+export function isActorOnBrinkOfBankruptcy(state: GameState, actorId: string): boolean {
+  if (
+    state.phase === 'awaiting_debt_settlement' ||
+    Boolean(state.pendingDebt) ||
+    Boolean(state.pendingAmnesty)
+  ) {
+    return true
+  }
+  const actor = state.players.find((p) => p.id === actorId)
+  if (!actor || actor.bankrupt) return false
+  if (
+    state.phase === 'awaiting_rent_decision' &&
+    state.pendingRent?.playerId === actorId &&
+    state.pendingRent.amount >= actor.cash
+  ) {
+    return true
+  }
+  return false
+}
+
+/**
  * AFK 30-second auto-play policy:
  * Automatically rolls dice (and finishes any consecutive double re-rolls),
  * resolves mandatory cards/rent/debts, declines ALL purchases/bids/investments,

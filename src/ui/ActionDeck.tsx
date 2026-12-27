@@ -50,6 +50,7 @@ import {
   getRentPhaseMultiplier,
   getRentPhaseStartRound,
   getTileById,
+  isActorOnBrinkOfBankruptcy,
   isTeammate,
 } from '../engine'
 import { isPlayerControlledLocally, useGameStore, type CameraMode } from '../store/gameStore'
@@ -1246,6 +1247,10 @@ export function ActionDeck() {
   const afkPlayerObj = afkTurnPlayerId
     ? game.players.find((p) => p.id === afkTurnPlayerId) ?? null
     : null
+  const pendingHumanId = getPendingHumanActorId(game)
+  const isBrinkOfBankruptcy = Boolean(
+    pendingHumanId && isActorOnBrinkOfBankruptcy(game, pendingHumanId),
+  )
   const activeSkillCooldown = currentPlayer?.activeSkillCooldown ?? 0
   const activeSkillNeedsFirstLap = Boolean(currentPlayer && currentPlayer.laps < 1)
   const hasPickpocketTarget = Boolean(
@@ -1611,7 +1616,9 @@ export function ActionDeck() {
           <AfkCountdownPill
             deadlineAt={afkDeadlineAt}
             afkPlayerName={afkPlayerObj?.name ?? null}
-            hidden={playMode !== 'online' || isBusy || game.phase === 'game_over'}
+            hidden={
+              playMode !== 'online' || isBusy || game.phase === 'game_over' || isBrinkOfBankruptcy
+            }
           />
         </div>
 
@@ -1694,7 +1701,9 @@ export function ActionDeck() {
         <AfkCountdownPill
           deadlineAt={afkDeadlineAt}
           afkPlayerName={afkPlayerObj?.name ?? null}
-          hidden={playMode !== 'online' || isBusy || game.phase === 'game_over'}
+          hidden={
+            playMode !== 'online' || isBusy || game.phase === 'game_over' || isBrinkOfBankruptcy
+          }
         />
         {activeTurnPanel}
         <div className="pointer-events-auto">{actionControls}</div>

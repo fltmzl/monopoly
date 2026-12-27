@@ -200,7 +200,7 @@ export function SpecialTileActionModal() {
                   : pending.kind === 'global_auction'
                     ? 'Pilih 1 petak kosong di seluruh papan untuk langsung dilelang sekarang!'
                     : pending.kind === 'district_economy'
-                      ? 'Tentukan 1 sisi papan & efek ekonomi (+50% Boom atau -50% Resesi) selama 3 putaran.'
+                      ? 'Tentukan 1 sisi papan & efek ekonomi (+50% Boom atau -50% Resesi) selama 4 putaran.'
                       : pending.kind === 'airport_teleport'
                         ? `Kamu singgah di ${sourceTile.name}. Pilih tetap di sini atau terbang langsung ke bandara lain milikmu!`
                         : 'Kamu mendarat & sudah membayar sewa Monumen! Mau beli alih paksa seharga 1,5× harga sekarang?'}

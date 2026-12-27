@@ -3779,7 +3779,7 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
       sideIndex: 0,
       economyMode: 'boom',
     })
-    expect(setEcon.state.districtEconomy?.turnsRemaining).toBe(6)
+    expect(setEcon.state.districtEconomy?.turnsRemaining).toBe(8)
     const boomRent = calculateTileRent(
       propertyTile,
       setEcon.state.owners,
@@ -3798,7 +3798,7 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
     expect(boomRent).toBe(Math.round((propertyTile.baseRent ?? 4) * 1.5))
 
     let econState = setEcon.state
-    for (let t = 0; t < 5; t += 1) {
+    for (let t = 0; t < 7; t += 1) {
       const pid = econState.players[econState.currentPlayerIndex].id
       econState = gameReducer(
         { ...econState, phase: 'awaiting_end_turn' },

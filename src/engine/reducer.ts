@@ -7579,7 +7579,7 @@ function handleResolveSpecialAction(
       return { state, events: [] }
     }
     const activeCount = Math.max(1, state.players.filter((p) => !p.bankrupt).length)
-    const durationRounds = 3
+    const durationRounds = 4
     const sideLabel = `Sisi ${sideIndex + 1}`
     const modeLabel = mode === 'boom' ? 'Boom Wisata (+50% Sewa)' : 'Resesi Pasar (-50% Sewa)'
     return {

@@ -522,12 +522,12 @@ export function PropertyWalletModal() {
                   ) : (
                     <button
                       type="button"
-                      title="Keluarkan pemain AFK ini dari room dan ganti dengan Bot AI"
+                      title="Keluarkan pemain AFK agar sementara dimainkan Bot AI (pemain tetap bisa join kembali kapan saja)"
                       onClick={() => setConfirmKickPlayerId(player.id)}
                       className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/45 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/80 hover:bg-rose-900/80"
                     >
                       <UserX className="h-3.5 w-3.5" />
-                      Kick (AFK)
+                      Kick → Bot
                     </button>
                   )}
                 </div>

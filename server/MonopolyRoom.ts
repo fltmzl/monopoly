@@ -13,6 +13,7 @@ import {
   decideBotAction,
   gameReducer,
   getPendingHumanActorId,
+  isActorOnBrinkOfBankruptcy,
   normalizeDiceSkinId,
   normalizeGameConfig,
   normalizeGameState,
@@ -826,18 +827,23 @@ export class MonopolyRoom extends Room {
       if (targetSeat.isBot) return
 
       const kickedName = targetSeat.name
-      if (targetSeat.sessionId) {
-        const targetClient = this.clients.find((c) => c.sessionId === targetSeat.sessionId)
-        if (targetClient) {
-          targetClient.send('room_kicked', {
-            roomId: this.roomId,
-            message: 'Kamu dikeluarkan oleh Host dari room.',
-          })
-          targetClient.leave(CloseCode.CONSENTED)
-        }
+      const targetClient = targetSeat.sessionId
+        ? this.clients.find((c) => c.sessionId === targetSeat.sessionId)
+        : undefined
+      targetSeat.sessionId = null
+      targetSeat.connected = false
+
+      if (targetClient) {
+        targetClient.send('room_kicked', {
+          roomId: this.roomId,
+          message:
+            this.status === 'playing'
+              ? `Kamu dikeluarkan oleh Host karena AFK — kursi sementara dimainkan Bot AI. Kamu tetap bisa join lagi ke room ${this.roomId} kapan saja!`
+              : 'Kamu dikeluarkan oleh Host dari room.',
+        })
+        targetClient.leave(CloseCode.CONSENTED)
       }
 
-      this.clearSeatResumeKeys(targetSeat.playerId)
       this.clearBotTakeoverTimer(targetSeat.playerId)
       if (this.tradeComposingPlayerId === targetSeat.playerId) {
         this.tradeComposingPlayerId = null
@@ -848,17 +854,14 @@ export class MonopolyRoom extends Room {
       }
 
       if (this.status === 'waiting') {
+        this.clearSeatResumeKeys(targetSeat.playerId)
         if (this.isResumedRoom) {
-          targetSeat.sessionId = null
-          targetSeat.connected = false
           targetSeat.isBot = true
           targetSeat.filled = true
           this.savedSeatBindings = this.savedSeatBindings.map((b) =>
             b.playerId === targetSeat.playerId ? { ...b, wasBot: true, resumeKey: null } : b,
           )
         } else {
-          targetSeat.sessionId = null
-          targetSeat.connected = false
           targetSeat.isBot = false
           targetSeat.filled = false
           targetSeat.accountUsername = null
@@ -869,14 +872,10 @@ export class MonopolyRoom extends Room {
         return
       }
 
-      // Active match: seamlessly hand seat over to Bot AI so remaining players keep playing
-      targetSeat.sessionId = null
-      targetSeat.connected = false
+      // Active match: keep resume keys & human binding intact so the kicked player can rejoin
+      // and reclaim their seat anytime, while Bot AI temporarily plays their turns!
       targetSeat.isBot = true
       targetSeat.filled = true
-      this.savedSeatBindings = this.savedSeatBindings.map((b) =>
-        b.playerId === targetSeat.playerId ? { ...b, wasBot: true, resumeKey: null } : b,
-      )
 
       if (this.gameState) {
         this.gameState = {
@@ -885,7 +884,7 @@ export class MonopolyRoom extends Room {
             p.id === targetSeat.playerId ? { ...p, isBot: true } : p,
           ),
           logs: [
-            `👢 Host mengeluarkan ${kickedName} (AFK) — kursi diambil alih oleh Bot AI!`,
+            `👢 Host mengeluarkan ${kickedName} (AFK) — kursi sementara diambil alih Bot AI (bisa join lagi kapan saja).`,
             ...this.gameState.logs,
           ].slice(0, 40),
         }
@@ -1510,10 +1509,22 @@ export class MonopolyRoom extends Room {
       return
     }
 
-    // 1. Check resumeKey (handles F5 refresh, active match reclaim, or Desktop<->Phone return)
+    // 1. Check resumeKey (handles F5 refresh, active match reclaim, kicked player rejoin, or Desktop<->Phone return)
     let matchedSeat: RoomSeat | undefined
     if (options.resumeKey) {
       matchedSeat = this.findSeatByResumeKey(options.resumeKey)
+    }
+    if (!matchedSeat && this.status === 'playing' && options.authToken) {
+      const authProfile = defaultLeaderboardStore.getProfileByToken(options.authToken)
+      if (authProfile) {
+        const lowerUser = authProfile.username.toLowerCase()
+        matchedSeat = this.seats.find((s) => {
+          if (s.seatIndex >= this.maxSeats || s.connected) return false
+          if (s.accountUsername?.toLowerCase() !== lowerUser) return false
+          const binding = this.savedSeatBindings.find((b) => b.playerId === s.playerId)
+          return binding ? !binding.wasBot : !s.isBot
+        })
+      }
     }
 
     if (matchedSeat) {
@@ -2093,6 +2104,16 @@ export class MonopolyRoom extends Room {
     const pendingHumanId = getPendingHumanActorId(this.gameState)
     if (!pendingHumanId) return
 
+    // Never rush, countdown, or auto-bankrupt a player at risk of bankruptcy
+    // (resolving debt, amnesty, or facing rent >= available cash) so they can think calmly!
+    if (isActorOnBrinkOfBankruptcy(this.gameState, pendingHumanId)) {
+      if (this.afkTurnPlayerId === pendingHumanId) {
+        this.afkTurnPlayerId = null
+        this.afkTurnNumber = -1
+      }
+      return
+    }
+
     if (this.afkTurnPlayerId && this.afkTurnPlayerId === pendingHumanId) {
       // Already in AFK auto-finish mode for this turn: finish doubles & skip purchases quickly
       const stepDelay = Math.max(delayMs, 650)
@@ -2104,15 +2125,6 @@ export class MonopolyRoom extends Room {
         if (!freshAction) return
         this.applyAuthoritativeAction(freshAction, 0.45, { isAfkAuto: true })
       }, stepDelay)
-      return
-    }
-
-    // Never rush or auto-bankrupt a player who is resolving debt (selling houses, mortgaging, trading, or amnesty)
-    if (
-      this.gameState.phase === 'awaiting_debt_settlement' ||
-      Boolean(this.gameState.pendingDebt) ||
-      Boolean(this.gameState.pendingAmnesty)
-    ) {
       return
     }
 
