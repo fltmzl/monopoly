@@ -1,3 +1,4 @@
+import { withAssetVersion } from '../../assetUrl'
 import type { AsianCountryCode } from '../../engine'
 
 export function CountryFlag({
@@ -10,7 +11,7 @@ export function CountryFlag({
   if (code.startsWith('jt_')) {
     return (
       <img
-        src={`/logos/jateng/${code}.webp`}
+        src={withAssetVersion(`/logos/jateng/${code}.webp`)}
         alt={code.toUpperCase()}
         className={`shrink-0 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] ${className}`}
       />

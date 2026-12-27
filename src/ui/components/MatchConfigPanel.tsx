@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { withAssetVersion } from '../../assetUrl'
 import {
   Check,
   ChevronDown,
@@ -138,7 +139,7 @@ const BOARD_PRESET_CARDS: {
     preset: 'standard_40',
     title: 'Klasik • 40',
     shortBadge: '10×10',
-    previewSrc: '/maps/40x-map.webp',
+    previewSrc: withAssetVersion('/maps/40x-map.webp'),
     subtitle: '$1.500',
     startBonusLabel: 'Start $200',
     activeBorderClass:
@@ -149,7 +150,7 @@ const BOARD_PRESET_CARDS: {
     preset: 'mega_56',
     title: 'Tropical • 56',
     shortBadge: 'MEGA',
-    previewSrc: '/maps/56x-map.webp',
+    previewSrc: withAssetVersion('/maps/56x-map.webp'),
     subtitle: '$2.000',
     startBonusLabel: 'Start $400',
     activeBorderClass:
@@ -160,7 +161,7 @@ const BOARD_PRESET_CARDS: {
     preset: 'jateng_56',
     title: 'Jawa Tengah',
     shortBadge: 'JATENG',
-    previewSrc: '/maps/jateng-56-map.webp',
+    previewSrc: withAssetVersion('/maps/jateng-56-map.webp'),
     subtitle: '$2.000',
     startBonusLabel: 'Start $400',
     activeBorderClass:

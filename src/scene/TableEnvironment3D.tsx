@@ -9,6 +9,7 @@ import {
   getRentPhaseMultiplier,
   getRentPhaseStartRound,
 } from '../engine'
+import { withAssetVersion } from '../assetUrl'
 import { useGameStore } from '../store/gameStore'
 import { getBankVaultWorldPos } from './boardLayout'
 import { TropicalResort3D } from './TropicalResort3D'
@@ -22,7 +23,7 @@ import {
   getWoodTableTexture,
 } from './boardTextures'
 
-const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
+const GAME_FONT_URL = withAssetVersion('/fonts/LilitaOne.ttf')
 
 function BanknoteStack({
   position,

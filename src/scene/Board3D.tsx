@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox, Text } from '@react-three/drei'
 import * as THREE from 'three'
+import { withAssetVersion } from '../assetUrl'
 import {
   SHARED_FLAG_WIND_UNIFORM,
   SHARED_LANDMARK_CYAN_GLASS_MAT,
@@ -58,7 +59,7 @@ import {
   registerManagedTexture,
 } from './boardTextures'
 
-const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
+const GAME_FONT_URL = withAssetVersion('/fonts/LilitaOne.ttf')
 const ART_PLANE_WIDTH = 0.94
 const ART_PLANE_DEPTH = 1.18
 const ART_ASPECT = ART_PLANE_WIDTH / ART_PLANE_DEPTH
@@ -132,7 +133,7 @@ function useSafeLandmarkTexture(url: string | undefined, targetAspect: number): 
       img.src = url
     } else {
       sharedLoader.load(
-        url,
+        withAssetVersion(url),
         (loaded) => {
           loaded.colorSpace = THREE.SRGBColorSpace
           registerManagedTexture(loaded)

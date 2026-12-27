@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -18,6 +19,26 @@ function resolveGitShortSha(): string {
   } catch {
     return 'prod'
   }
+}
+
+function computeDirContentHash(dirPath: string): string {
+  if (!existsSync(dirPath)) return '0'
+  const hash = createHash('sha1')
+  const walk = (current: string) => {
+    const entries = readdirSync(current).sort()
+    for (const name of entries) {
+      const full = resolve(current, name)
+      const st = statSync(full)
+      if (st.isDirectory()) {
+        walk(full)
+      } else if (st.isFile()) {
+        hash.update(full.slice(dirPath.length))
+        hash.update(readFileSync(full))
+      }
+    }
+  }
+  walk(dirPath)
+  return hash.digest('hex').slice(0, 8)
 }
 
 function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath: string): Plugin {
@@ -112,7 +133,13 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
           cleanPath.startsWith('/audio/') ||
           cleanPath.startsWith('/fonts/')
         ) {
-          res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400')
+          const hasVersionQuery = (req.url ?? '').includes('?v=')
+          res.setHeader(
+            'Cache-Control',
+            hasVersionQuery
+              ? 'public, max-age=31536000, immutable'
+              : 'no-cache',
+          )
         }
         next()
       })
@@ -130,6 +157,14 @@ export default defineConfig(({ command, mode }) => {
   const builtAt = new Date().toISOString()
   const buildId =
     command === 'build' ? `${resolveGitShortSha()}-${Date.now().toString(36)}` : 'dev'
+  const publicAssetHashes: Record<string, string> = {
+    '/dice-skins/': computeDirContentHash(resolve(process.cwd(), 'public/dice-skins')),
+    '/landmarks/': computeDirContentHash(resolve(process.cwd(), 'public/landmarks')),
+    '/maps/': computeDirContentHash(resolve(process.cwd(), 'public/maps')),
+    '/logos/': computeDirContentHash(resolve(process.cwd(), 'public/logos')),
+    '/audio/': computeDirContentHash(resolve(process.cwd(), 'public/audio')),
+    '/fonts/': computeDirContentHash(resolve(process.cwd(), 'public/fonts')),
+  }
 
   const proxyConfig: Record<
     string,
@@ -154,6 +189,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
+      __PUBLIC_ASSET_HASHES__: JSON.stringify(publicAssetHashes),
     },
     plugins: [react(), tailwindcss(), versionManifestPlugin(buildId, builtAt, validAdminPath)],
     server: {

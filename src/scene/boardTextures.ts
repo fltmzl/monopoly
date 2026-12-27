@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { withAssetVersion } from '../assetUrl'
 import type { AsianCountryCode, TokenShape } from '../engine'
 
 let cachedWorldMap: THREE.CanvasTexture | null = null
@@ -231,7 +232,7 @@ export function getWorldMapTexture(): THREE.CanvasTexture {
       renderCourtyard()
       tex.needsUpdate = true
     }
-    img.src = slot.image
+    img.src = withAssetVersion(slot.image)
   }
 
   return tex
@@ -362,7 +363,7 @@ export function getJatengCourtyardTexture(): THREE.CanvasTexture {
       renderCourtyard()
       tex.needsUpdate = true
     }
-    img.src = slot.image
+    img.src = withAssetVersion(slot.image)
   }
 
   return tex
@@ -639,7 +640,7 @@ export function getFlagTexture(code: AsianCountryCode): THREE.CanvasTexture {
           ctx.strokeRect(0, 0, w, h)
           tex.needsUpdate = true
         }
-        img.src = `/logos/jateng/${code}.webp`
+        img.src = withAssetVersion(`/logos/jateng/${code}.webp`)
         return tex
       }
       break

@@ -1,4 +1,5 @@
 import { Howl, Howler } from 'howler'
+import { withAssetVersion } from '../assetUrl'
 
 const SAMPLE_RATE = 22050
 
@@ -291,7 +292,7 @@ class SoundManager {
     })
 
     this.bgm = new Howl({
-      src: ['/audio/bg-music.mp3'],
+      src: [withAssetVersion('/audio/bg-music.mp3')],
       html5: true,
       preload: false,
       loop: true,
@@ -463,7 +464,7 @@ class SoundManager {
     })
 
     this.keratonBgm = new Howl({
-      src: ['/audio/keraton-gamelan.mp3'],
+      src: [withAssetVersion('/audio/keraton-gamelan.mp3')],
       html5: true,
       preload: false,
       loop: true,

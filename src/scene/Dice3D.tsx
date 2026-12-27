@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { withAssetVersion } from '../assetUrl'
 import { soundFX } from '../audio/soundEffects'
 import {
   DEFAULT_DICE_SKIN,
@@ -520,7 +521,7 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
     })
 
     const tex = diceTextureLoader.load(
-      `${skin.faceTextureBasePath}/face-${faceVal}.${ext}`,
+      withAssetVersion(`${skin.faceTextureBasePath}/face-${faceVal}.${ext}`),
       (loaded) => {
         if (!loaded.image) return
         if (isConqueror) {

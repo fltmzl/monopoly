@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { Building2, Home, RotateCw } from 'lucide-react'
+import { withAssetVersion } from '../../assetUrl'
 import {
   COLOR_GROUP_HEX,
   RAILROAD_RENT_LEVELS,
@@ -223,7 +224,7 @@ export function DeedCard({
               {tile.image && (
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] overflow-hidden">
                   <img
-                    src={tile.image}
+                    src={withAssetVersion(tile.image)}
                     alt={tile.name}
                     className="h-full w-full object-cover"
                     style={{

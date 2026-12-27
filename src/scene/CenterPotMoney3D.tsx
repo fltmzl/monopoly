@@ -5,7 +5,8 @@ import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
 import { getDollarBillTexture } from './boardTextures'
 
-const GAME_FONT_URL = '/fonts/LilitaOne.ttf'
+import { withAssetVersion } from '../assetUrl'
+const GAME_FONT_URL = withAssetVersion('/fonts/LilitaOne.ttf')
 
 interface StackSpec {
   x: number
