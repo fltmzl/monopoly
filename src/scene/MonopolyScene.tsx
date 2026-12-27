@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
 import { AirportFlight3DFX } from './AirportFlight3DFX'
@@ -89,19 +89,37 @@ function SunsetBreezeParticles3D() {
   )
 }
 
+function BatterySaverTicker({ active, fps = 30 }: { active: boolean; fps?: number }) {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    if (!active) return
+    const intervalMs = Math.max(16, Math.round(1000 / fps))
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      invalidate()
+    }
+    tick()
+    const id = window.setInterval(tick, intervalMs)
+    return () => window.clearInterval(id)
+  }, [active, fps, invalidate])
+  return null
+}
+
 export function MonopolyScene() {
   const players = useGameStore((s) => s.game.players)
   const currentPlayerIndex = useGameStore((s) => s.game.currentPlayerIndex)
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
+  const batterySaver = useGameStore((s) => s.batterySaver)
   const currentPlayerId = players[currentPlayerIndex]?.id
   const isJateng = boardPreset === 'jateng_56'
   const isMegaTropical = boardPreset === 'mega_56'
   const isLargeBoard = isMegaTropical || isJateng
 
-  const enableShadows = graphicsQuality !== 'low'
-  const dpr: [number, number] =
-    graphicsQuality === 'low'
+  const enableShadows = !batterySaver && graphicsQuality !== 'low'
+  const dpr: [number, number] = batterySaver
+    ? [1, 1]
+    : graphicsQuality === 'low'
       ? [1, 1]
       : graphicsQuality === 'medium'
         ? [1, 1.25]
@@ -112,37 +130,42 @@ export function MonopolyScene() {
   return (
     <div className="absolute inset-0 h-full w-full touch-none">
       <Canvas
-        key={`canvas-${graphicsQuality}`}
+        key={`canvas-${graphicsQuality}-${batterySaver ? 'eco' : 'std'}`}
+        frameloop={batterySaver ? 'demand' : 'always'}
         style={{ touchAction: 'none' }}
         shadows={enableShadows}
         dpr={dpr}
-        gl={{ powerPreference: 'high-performance', antialias: graphicsQuality !== 'low' }}
+        gl={{
+          powerPreference: batterySaver ? 'low-power' : 'high-performance',
+          antialias: !batterySaver && graphicsQuality !== 'low',
+        }}
         camera={{ position: [10.5, 13.0, 11.5], fov: 42, near: 0.5, far: 220 }}
       >
+        <BatterySaverTicker active={batterySaver} fps={30} />
         <color
           attach="background"
-          args={[isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10']}
+          args={[isJateng ? '#f2d9a2' : isMegaTropical ? '#f4bc8e' : '#2b1b10']}
         />
         <fog
           attach="fog"
           args={[
-            isJateng ? '#e6ad7d' : isMegaTropical ? '#f4bc8e' : '#2b1b10',
-            isLargeBoard ? 56 : 28,
-            isLargeBoard ? 168 : 60,
+            isJateng ? '#f0d8a4' : isMegaTropical ? '#f4bc8e' : '#2b1b10',
+            isJateng ? 62 : isLargeBoard ? 56 : 28,
+            isJateng ? 185 : isLargeBoard ? 168 : 60,
           ]}
         />
 
         <hemisphereLight
           args={[
-            isJateng ? '#fff2cc' : '#fff7ed',
-            isJateng ? '#3f6236' : isMegaTropical ? '#0ea5e9' : '#2a180d',
-            isJateng ? 1.4 : isMegaTropical ? 1.38 : 1.05,
+            isJateng ? '#fff9e6' : '#fff7ed',
+            isJateng ? '#5d8a42' : isMegaTropical ? '#0ea5e9' : '#2a180d',
+            isJateng ? 1.55 : isMegaTropical ? 1.38 : 1.05,
           ]}
         />
         <directionalLight
           position={isLargeBoard ? [14, 16, -10] : [10, 18, 12]}
-          intensity={isJateng ? 1.85 : isMegaTropical ? 1.8 : 1.65}
-          color={isJateng ? '#fff0cf' : isMegaTropical ? '#fff2d6' : '#fffbeb'}
+          intensity={isJateng ? 1.95 : isMegaTropical ? 1.8 : 1.65}
+          color={isJateng ? '#fff4d4' : isMegaTropical ? '#fff2d6' : '#fffbeb'}
           castShadow={enableShadows}
           shadow-mapSize-width={shadowMapSize}
           shadow-mapSize-height={shadowMapSize}
@@ -170,7 +193,9 @@ export function MonopolyScene() {
         <MoneyTransfer3DFX />
         <AirportFlight3DFX />
 
-        {isMegaTropical && graphicsQuality !== 'low' && <SunsetBreezeParticles3D />}
+        {isMegaTropical && !batterySaver && graphicsQuality !== 'low' && (
+          <SunsetBreezeParticles3D />
+        )}
 
         {players.map((player, index) => (
           <Token3D

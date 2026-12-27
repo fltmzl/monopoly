@@ -642,72 +642,28 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
   )
 })
 
-let cachedBatikKeratonMatTex: THREE.CanvasTexture | null = null
-function getBatikKeratonMatTexture(): THREE.CanvasTexture {
-  if (cachedBatikKeratonMatTex) return cachedBatikKeratonMatTex
-  const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 512
-  const ctx = c.getContext('2d')!
-
-  // Rich royal Keraton sogan-brown base
-  ctx.fillStyle = '#3b1d0e'
-  ctx.fillRect(0, 0, 512, 512)
-
-  // Classic Javanese Batik Kawung geometric golden-sogan motif
-  const step = 64
-  for (let gx = 0; gx <= 512; gx += step) {
-    for (let gy = 0; gy <= 512; gy += step) {
-      ctx.fillStyle = 'rgba(217, 119, 6, 0.24)'
-      for (const [dx, dy] of [
-        [-16, -16],
-        [16, -16],
-        [-16, 16],
-        [16, 16],
-      ]) {
-        ctx.beginPath()
-        ctx.ellipse(gx + dx, gy + dy, 13, 8, Math.atan2(dy, dx), 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)'
-      ctx.beginPath()
-      ctx.arc(gx, gy, 4.5, 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
-
-  // Ornate double royal gold Keraton border frame
-  ctx.strokeStyle = '#f59e0b'
-  ctx.lineWidth = 10
-  ctx.strokeRect(14, 14, 484, 484)
-  ctx.strokeStyle = '#fde047'
-  ctx.lineWidth = 3
-  ctx.strokeRect(28, 28, 456, 456)
-
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  cachedBatikKeratonMatTex = tex
-  return tex
-}
-
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
   const woodTex = useMemo(() => getWoodTableTexture(), [])
   const teakDeckTex = useMemo(() => getSunlitTeakDeckTexture(), [])
   const oceanTex = useMemo(() => getTropicalOceanTexture(), [])
   const feltTex = useMemo(() => getFeltMatTexture(), [])
   const tropicalMatTex = useMemo(() => getTropicalMatTexture(), [])
-  const batikKeratonMatTex = useMemo(() => getBatikKeratonMatTexture(), [])
   const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const boardSize = getBoardSize(boardPreset)
   const isJateng = boardPreset === 'jateng_56'
   const isTropical = boardPreset === 'mega_56'
   const isMega = boardSize >= 56
-  const propOffset = isMega ? 2.05 : 0
+  const propOffset = isJateng ? 2.75 : isMega ? 2.05 : 0
+  const propBaseY = isJateng ? -1.24 : -0.18
   const feltSize = isMega ? 21.8 : 17.8
-  const aoSize = isMega ? 19.2 : 14.8
+  const aoSize = isJateng ? 21.8 : isMega ? 19.2 : 14.8
+  const aoY = isJateng ? -1.245 : -0.155
   const cornerCoord = feltSize / 2 - 0.55
+  const bankVaultBase = getBankVaultWorldPos(boardSize)
+  const bankVaultPos: [number, number, number] = isJateng
+    ? [bankVaultBase[0] + 0.75, propBaseY, bankVaultBase[2]]
+    : bankVaultBase
 
   useFrame((_, delta) => {
     if (!isTropical) return
@@ -746,17 +702,19 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
         </mesh>
       )}
 
-      {/* Gaming Mat underneath the board: Batik Kawung Keraton (Jateng) vs Coastal Lagoon (Mega) vs Classic Teal */}
-      <mesh position={[0, -0.19, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[feltSize, feltSize]} />
-        <meshStandardMaterial
-          map={isJateng ? batikKeratonMatTex : isTropical ? tropicalMatTex : feltTex}
-          roughness={0.86}
-        />
-      </mesh>
+      {/* Gaming Mat underneath the board (Jateng rests directly on the sunlit teak courtyard like the artwork) */}
+      {!isJateng && (
+        <mesh position={[0, -0.19, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[feltSize, feltSize]} />
+          <meshStandardMaterial
+            map={isTropical ? tropicalMatTex : feltTex}
+            roughness={0.86}
+          />
+        </mesh>
+      )}
 
       {/* Soft Ambient Occlusion contact shadow directly under the board frame */}
-      <mesh position={[0, -0.155, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, aoY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[aoSize, aoSize]} />
         <meshBasicMaterial map={aoTex} transparent depthWrite={false} />
       </mesh>
@@ -765,48 +723,48 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
       {isMega &&
         (
           [
-            [-cornerCoord, -0.19, -cornerCoord],
-            [cornerCoord, -0.19, -cornerCoord],
-            [-cornerCoord, -0.19, cornerCoord],
-            [cornerCoord, -0.19, cornerCoord],
+            [-(cornerCoord + (isJateng ? 0.9 : 0)), propBaseY, -(cornerCoord + (isJateng ? 0.9 : 0))],
+            [cornerCoord + (isJateng ? 0.9 : 0), propBaseY, -(cornerCoord + (isJateng ? 0.9 : 0))],
+            [-(cornerCoord + (isJateng ? 0.9 : 0)), propBaseY, cornerCoord + (isJateng ? 0.9 : 0)],
+            [cornerCoord + (isJateng ? 0.9 : 0), propBaseY, cornerCoord + (isJateng ? 0.9 : 0)],
           ] as [number, number, number][]
         ).map((pos, idx) => <TropicalDeckLantern3D key={`lantern-${idx}`} position={pos} />)}
 
       {/* Decorative Tabletop Props outside board perimeter */}
       <BanknoteStack
-        position={[-7.8 - propOffset, -0.18, 4.4]}
+        position={[-7.8 - propOffset, propBaseY, 4.4]}
         rotationY={0.32}
         color={isMega ? '#fef3c7' : '#86efac'}
         bandColor={isMega ? '#0d9488' : '#facc15'}
       />
       <BanknoteStack
-        position={[-7.6 - propOffset, -0.18, 2.9]}
+        position={[-7.6 - propOffset, propBaseY, 2.9]}
         rotationY={-0.18}
         color={isMega ? '#bae6fd' : '#93c5fd'}
         bandColor={isMega ? '#f59e0b' : '#ef4444'}
       />
-      <DeedCardFan position={[7.9 + propOffset, -0.18, 3.8]} rotationY={-0.45} />
+      <DeedCardFan position={[7.9 + propOffset, propBaseY, 3.8]} rotationY={-0.45} />
 
       {isMega ? (
         <>
-          <TropicalCocktailCup position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
-          <BrassCoastalGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
+          <TropicalCocktailCup position={[7.8 + propOffset, propBaseY, -5.2 - propOffset * 0.5]} />
+          <BrassCoastalGlobe position={[-7.9 - propOffset, propBaseY, -5.0 - propOffset * 0.5]} />
         </>
       ) : (
         <>
-          <CoffeeMug position={[7.8 + propOffset, -0.19, -5.2 - propOffset * 0.5]} />
-          <MiniGlobe position={[-7.9 - propOffset, -0.19, -5.0 - propOffset * 0.5]} />
+          <CoffeeMug position={[7.8 + propOffset, propBaseY, -5.2 - propOffset * 0.5]} />
+          <MiniGlobe position={[-7.9 - propOffset, propBaseY, -5.0 - propOffset * 0.5]} />
         </>
       )}
 
       <BanknoteStack
-        position={[5.2, -0.18, 7.6 + propOffset]}
+        position={[5.2, propBaseY, 7.6 + propOffset]}
         rotationY={1.35}
         color="#fde68a"
         bandColor={isMega ? '#0284c7' : '#0ea5e9'}
       />
-      <MiniBankVault3D position={getBankVaultWorldPos(boardSize)} tropical={isMega} />
-      <RentPhaseBoard3D position={[0, -0.18, -7.45 - propOffset]} />
+      <MiniBankVault3D position={bankVaultPos} tropical={isMega} />
+      <RentPhaseBoard3D position={[0, propBaseY, isJateng ? -10.35 : -7.45 - propOffset]} />
     </group>
   )
 })

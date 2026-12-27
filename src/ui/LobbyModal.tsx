@@ -600,8 +600,8 @@ export function LobbyModal() {
           </button>
         </div>
 
-        {/* Top-Center: Fall Guys Pill Navigation (No multi-line wrapping on mobile!) */}
-        <nav className="pointer-events-auto order-3 flex w-full items-center gap-1 overflow-x-auto rounded-2xl border-2 border-slate-900/70 bg-slate-950/80 p-1 shadow-xl backdrop-blur-md short:order-2 short:w-auto short:rounded-full md:order-2 md:w-auto md:justify-center md:rounded-full">
+        {/* Top-Center: Fall Guys Pill Navigation (Even 5-column distribution on mobile, compact pill on desktop!) */}
+        <nav className="pointer-events-auto order-3 grid w-full grid-cols-5 items-center gap-1 rounded-full border-2 border-slate-900/70 bg-slate-950/85 p-1 shadow-xl backdrop-blur-md short:order-2 short:flex short:w-auto md:order-2 md:flex md:w-auto md:justify-center">
           {[
             { id: 'lobby' as const, label: 'Lobi', shortLabel: 'Lobi', icon: Home, activeBg: 'bg-pink-500 text-white' },
             {
@@ -642,12 +642,12 @@ export function LobbyModal() {
                   setSection(nav.id)
                   setMobilePanelOpen(true)
                 }}
-                className={`flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[0.6875rem] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs ${
+                className={`flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 font-display text-[0.65rem] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                   isActive ? `${nav.activeBg} shadow` : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden short:inline">{nav.shortLabel}</span>
+                <span className="truncate sm:hidden short:inline">{nav.shortLabel}</span>
                 <span className="hidden sm:inline short:hidden">{nav.label}</span>
               </button>
             )
@@ -656,10 +656,10 @@ export function LobbyModal() {
           <button
             type="button"
             onClick={() => setLeaderboardOpen(true)}
-            className="flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[0.6875rem] font-extrabold whitespace-nowrap text-amber-300 transition hover:bg-white/10 sm:gap-1.5 sm:rounded-full sm:px-3 sm:text-xs"
+            className="flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 font-display text-[0.65rem] font-extrabold whitespace-nowrap text-amber-300 transition hover:bg-white/10 sm:gap-1.5 sm:px-3 sm:text-xs"
           >
             <Trophy className="h-3.5 w-3.5 shrink-0" />
-            <span className="sm:hidden short:inline">Rank</span>
+            <span className="truncate sm:hidden short:inline">Rank</span>
             <span className="hidden sm:inline short:hidden">Peringkat</span>
           </button>
         </nav>
@@ -768,13 +768,13 @@ export function LobbyModal() {
           {/* LEFT STAGE COLUMN */}
           {section === 'lobby' && (
             <aside
-              className={`pointer-events-auto w-full flex-col gap-2 overflow-y-auto short:w-[19.5rem] short:max-h-[calc(100dvh-5rem)] short:gap-1.5 desk:flex desk:max-h-[calc(100dvh-10.5rem)] desk:w-[340px] desk:gap-2.5 desk:pr-1 ${
-                mobilePanelOpen ? 'flex max-h-[34dvh] short:max-h-[calc(100dvh-5rem)]' : 'hidden'
+              className={`pointer-events-auto w-full flex-col gap-2 overflow-hidden short:w-[19.5rem] short:max-h-[calc(100dvh-5rem)] short:gap-1.5 desk:flex desk:max-h-[calc(100dvh-10.5rem)] desk:w-[340px] desk:gap-2.5 ${
+                mobilePanelOpen ? 'flex max-h-[38dvh] short:max-h-[calc(100dvh-5rem)]' : 'hidden'
               }`}
             >
-              {/* Mode Switcher Pill */}
+              {/* Mode Switcher Pill (pinned, never scrolls away!) */}
               {!inWaitingRoom && (
-                <div className="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-white/25 bg-slate-950/75 p-1.5 shadow-xl backdrop-blur-md">
+                <div className="grid shrink-0 grid-cols-2 gap-1.5 rounded-2xl border-2 border-white/25 bg-slate-950/75 p-1.5 shadow-xl backdrop-blur-md">
                   <button
                     type="button"
                     onClick={() => {
@@ -808,6 +808,8 @@ export function LobbyModal() {
                 </div>
               )}
 
+              {/* Scrollable panel body below Mode Switcher */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5 desk:gap-2.5">
               {/* LEFT PANEL A: LOCAL / VS BOT */}
               {!inWaitingRoom && tab === 'local' && (
                 <div className="space-y-2.5 rounded-3xl border-2 border-white/25 bg-slate-950/75 p-3.5 shadow-2xl backdrop-blur-md">
@@ -1714,6 +1716,7 @@ export function LobbyModal() {
                   </GameButton>
                 </div>
               )}
+              </div>
             </aside>
           )}
 

@@ -96,14 +96,21 @@ function ChargeRollButton({
   label,
   disabled,
   disableSpaceShortcut = false,
+  mythicTheme = null,
   onRoll,
 }: {
   label: string
   disabled: boolean
   disableSpaceShortcut?: boolean
+  mythicTheme?: 'hisoka' | 'magic_moon' | 'card' | null
   onRoll: (power: number) => void
 }) {
+  const isHisokaDice = mythicTheme === 'hisoka'
+  const isMagicMoonDice = mythicTheme === 'magic_moon'
+  const isCardDice = mythicTheme === 'card'
+  const hasMythicCharge = isHisokaDice || isMagicMoonDice || isCardDice
   const spaceBlocked = useSpacebarBlocked(disabled || disableSpaceShortcut)
+  const reportHisokaCharge = useGameStore((s) => s.reportHisokaCharge)
 
   const [isCharging, setIsCharging] = useState(false)
   const [highPower, setHighPower] = useState(false)
@@ -119,38 +126,64 @@ function ChargeRollButton({
   const popupTitleRef = useRef<HTMLSpanElement | null>(null)
   const buttonFillRef = useRef<HTMLSpanElement | null>(null)
   const buttonLabelRef = useRef<HTMLSpanElement | null>(null)
+  const lastHisokaBroadcastAtRef = useRef<number>(0)
 
-  const syncChargeDom = useCallback((value: number) => {
-    const clamped = Math.max(0, Math.min(1, value))
-    const pct = Math.round(clamped * 100)
-    const scaleValue = `scaleX(${clamped})`
-    if (popupBarRef.current) {
-      popupBarRef.current.style.transform = scaleValue
-      popupBarRef.current.style.backgroundImage =
-        pct >= 80
-          ? 'linear-gradient(to right, #f43f5e, #fb923c, #fde047)'
-          : pct >= 45
-            ? 'linear-gradient(to right, #fbbf24, #fde047)'
-            : 'linear-gradient(to right, #34d399, #5eead4)'
-    }
-    if (buttonFillRef.current) {
-      buttonFillRef.current.style.transform = scaleValue
-    }
-    if (popupPctRef.current) {
-      popupPctRef.current.textContent = `${pct}%`
-    }
-    if (popupTitleRef.current) {
-      popupTitleRef.current.textContent = pct >= 98 ? 'MAX POWER!' : 'POWER LEMPARAN'
-    }
-    if (buttonLabelRef.current) {
-      buttonLabelRef.current.textContent = `TAHAN ${pct}%`
-    }
-    const nextHigh = pct >= 80
-    if (nextHigh !== highPowerRef.current) {
-      highPowerRef.current = nextHigh
-      setHighPower(nextHigh)
-    }
-  }, [])
+  const syncChargeDom = useCallback(
+    (value: number) => {
+      const clamped = Math.max(0, Math.min(1, value))
+      const pct = Math.round(clamped * 100)
+      const scaleValue = `scaleX(${clamped})`
+      if (popupBarRef.current) {
+        popupBarRef.current.style.transform = scaleValue
+        if (!hasMythicCharge) {
+          popupBarRef.current.style.backgroundImage =
+            pct >= 80
+              ? 'linear-gradient(to right, #f43f5e, #fb923c, #fde047)'
+              : pct >= 45
+                ? 'linear-gradient(to right, #fbbf24, #fde047)'
+                : 'linear-gradient(to right, #34d399, #5eead4)'
+        }
+      }
+      if (buttonFillRef.current) {
+        buttonFillRef.current.style.transform = scaleValue
+      }
+      if (popupPctRef.current) {
+        popupPctRef.current.textContent = `${pct}%`
+      }
+      if (popupTitleRef.current) {
+        popupTitleRef.current.textContent = isHisokaDice
+          ? pct >= 98
+            ? 'MAX NEN! 🃏'
+            : 'NEN BUNGEE GUM'
+          : isMagicMoonDice
+            ? pct >= 98
+              ? 'MAX LUNAR! ✨'
+              : 'LUNAR MAGIC'
+            : isCardDice
+              ? pct >= 98
+                ? 'ROYAL FLUSH!'
+                : 'VIP ALL-IN'
+              : pct >= 98
+                ? 'MAX POWER!'
+                : 'POWER LEMPARAN'
+      }
+      if (buttonLabelRef.current) {
+        buttonLabelRef.current.textContent = isHisokaDice
+          ? `CHARGE NEN ${pct}%`
+          : isMagicMoonDice
+            ? `LUNAR ${pct}%`
+            : isCardDice
+              ? `ALL-IN ${pct}%`
+              : `TAHAN ${pct}%`
+      }
+      const nextHigh = pct >= 80
+      if (nextHigh !== highPowerRef.current) {
+        highPowerRef.current = nextHigh
+        setHighPower(nextHigh)
+      }
+    },
+    [hasMythicCharge, isHisokaDice, isMagicMoonDice, isCardDice],
+  )
 
   const stopRaf = useCallback(() => {
     if (rafRef.current !== null) {
@@ -169,8 +202,12 @@ function ChargeRollButton({
       chargingRef.current = true
       setHighPower(false)
       setIsCharging(true)
+      if (hasMythicCharge) {
+        lastHisokaBroadcastAtRef.current = performance.now()
+        reportHisokaCharge(true, 0.15)
+      }
     },
-    [disabled],
+    [disabled, hasMythicCharge, reportHisokaCharge],
   )
 
   const cancelCharge = useCallback(() => {
@@ -182,7 +219,10 @@ function ChargeRollButton({
     setIsCharging(false)
     stopRaf()
     chargeRef.current = 0
-  }, [stopRaf])
+    if (hasMythicCharge) {
+      reportHisokaCharge(false, 0)
+    }
+  }, [stopRaf, hasMythicCharge, reportHisokaCharge])
 
   const finishCharge = useCallback(() => {
     if (!chargingRef.current) return
@@ -195,10 +235,13 @@ function ChargeRollButton({
     const elapsed = performance.now() - startTimeRef.current
     const power = elapsed < 140 ? 0.34 : Math.max(0.25, Math.min(1, chargeRef.current))
     chargeRef.current = 0
+    if (hasMythicCharge) {
+      reportHisokaCharge(false, 0)
+    }
     if (disabled || rollSubmittedRef.current) return
     rollSubmittedRef.current = true
     onRoll(power)
-  }, [disabled, onRoll, stopRaf])
+  }, [disabled, onRoll, stopRaf, hasMythicCharge, reportHisokaCharge])
 
   useEffect(() => {
     if (!disabled) {
@@ -217,10 +260,15 @@ function ChargeRollButton({
     syncChargeDom(chargeRef.current)
     const tick = () => {
       if (!chargingRef.current) return
-      const elapsed = performance.now() - startTimeRef.current
+      const now = performance.now()
+      const elapsed = now - startTimeRef.current
       const next = Math.min(1, 0.15 + (elapsed / CHARGE_DURATION_MS) * 0.85)
       chargeRef.current = next
       syncChargeDom(next)
+      if (hasMythicCharge && now - lastHisokaBroadcastAtRef.current >= 120) {
+        lastHisokaBroadcastAtRef.current = now
+        reportHisokaCharge(true, next)
+      }
       if (next < 1) {
         rafRef.current = requestAnimationFrame(tick)
       }
@@ -239,7 +287,7 @@ function ChargeRollButton({
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerUp)
     }
-  }, [isCharging, finishCharge, stopRaf, syncChargeDom])
+  }, [isCharging, finishCharge, stopRaf, syncChargeDom, hasMythicCharge, reportHisokaCharge])
 
   // Global Spacebar hold-to-charge and release-to-roll
   useEffect(() => {
@@ -271,6 +319,14 @@ function ChargeRollButton({
     }
   }, [spaceBlocked, startCharge, finishCharge, cancelCharge])
 
+  const mythicBarGradient = isHisokaDice
+    ? 'from-fuchsia-600 via-pink-400 to-sky-400'
+    : isMagicMoonDice
+      ? 'from-violet-600 via-purple-400 to-amber-300'
+      : isCardDice
+        ? 'from-red-700 via-amber-400 to-yellow-200'
+        : ''
+
   return (
     <div className="relative flex flex-col items-end">
       <AnimatePresence>
@@ -279,12 +335,50 @@ function ChargeRollButton({
             initial={{ opacity: 0, y: 6, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.92 }}
-            className="pointer-events-none absolute right-0 bottom-full z-40 mb-2 w-48 rounded-2xl border-2 border-amber-300/70 bg-slate-950/95 p-2 shadow-xl"
+            className={`pointer-events-none absolute right-0 bottom-full z-40 mb-2 w-52 rounded-2xl border-2 bg-slate-950/95 p-2 shadow-xl ${
+              isHisokaDice
+                ? 'border-pink-400/85 shadow-[0_0_24px_rgba(236,72,153,0.65)]'
+                : isMagicMoonDice
+                  ? 'border-violet-400/85 shadow-[0_0_24px_rgba(167,139,250,0.65)]'
+                  : isCardDice
+                    ? 'border-amber-400/90 shadow-[0_0_24px_rgba(234,179,8,0.65)]'
+                    : 'border-amber-300/70'
+            }`}
           >
             <div className="mb-1 flex items-center justify-between text-[0.625rem] font-black tracking-wider uppercase">
-              <span className="flex items-center gap-1 text-amber-300">
-                <Flame className="h-3.5 w-3.5 text-orange-400" />
-                <span ref={popupTitleRef}>POWER LEMPARAN</span>
+              <span
+                className={`flex items-center gap-1 ${
+                  isHisokaDice
+                    ? 'text-pink-300'
+                    : isMagicMoonDice
+                      ? 'text-violet-200'
+                      : 'text-amber-300'
+                }`}
+              >
+                {isHisokaDice ? (
+                  <>
+                    <span className="text-pink-400">★</span>
+                    <span ref={popupTitleRef}>NEN BUNGEE GUM</span>
+                    <span className="text-sky-400">💧</span>
+                  </>
+                ) : isMagicMoonDice ? (
+                  <>
+                    <span>🌙</span>
+                    <span ref={popupTitleRef}>LUNAR MAGIC</span>
+                    <span>✨</span>
+                  </>
+                ) : isCardDice ? (
+                  <>
+                    <span className="text-red-400">♥</span>
+                    <span ref={popupTitleRef}>VIP ALL-IN</span>
+                    <span className="text-amber-300">♠</span>
+                  </>
+                ) : (
+                  <>
+                    <Flame className="h-3.5 w-3.5 text-orange-400" />
+                    <span ref={popupTitleRef}>POWER LEMPARAN</span>
+                  </>
+                )}
               </span>
               <span ref={popupPctRef} className="font-display text-xs text-white">
                 15%
@@ -293,10 +387,14 @@ function ChargeRollButton({
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800 ring-1 ring-white/15">
               <div
                 ref={popupBarRef}
-                className="h-full w-full origin-left rounded-full will-change-transform"
+                className={`h-full w-full origin-left rounded-full will-change-transform ${
+                  hasMythicCharge ? `bg-gradient-to-r ${mythicBarGradient}` : ''
+                }`}
                 style={{
                   transform: 'scaleX(0.15)',
-                  backgroundImage: 'linear-gradient(to right, #34d399, #5eead4)',
+                  ...(hasMythicCharge
+                    ? undefined
+                    : { backgroundImage: 'linear-gradient(to right, #34d399, #5eead4)' }),
                 }}
               />
             </div>
@@ -330,37 +428,114 @@ function ChargeRollButton({
             ? {
                 scale: 0.96,
                 y: 2,
-                x: highPower ? [-1.5, 1.5, -1.5, 1.5, 0] : 0,
+                x: hasMythicCharge || highPower ? [-2, 2, -2, 2, 0] : 0,
               }
             : { scale: 1, y: 0, x: 0 }
         }
         transition={
-          highPower && isCharging
-            ? { x: { duration: 0.16, repeat: Infinity } }
+          (hasMythicCharge || highPower) && isCharging
+            ? { x: { duration: 0.14, repeat: Infinity } }
             : { duration: 0.1 }
         }
-        title="Klik atau tekan [Spasi] cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!"
-        className="game-btn-3d relative inline-flex w-full cursor-pointer touch-none flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-700 border-b-[5px] bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 px-5 py-2.5 font-display font-bold tracking-wide text-slate-950 uppercase shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)] select-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:px-7 sm:py-3 short:w-auto short:px-4 short:py-1.5"
+        title={
+          isHisokaDice
+            ? 'Tahan klik / [Spasi] untuk menahan aura Nen Bungee Gum Hisoka!'
+            : isMagicMoonDice
+              ? 'Tahan klik / [Spasi] untuk mengumpulkan energi Magic Moon!'
+              : isCardDice
+                ? 'Tahan klik / [Spasi] untuk All-In VIP Royal Flush!'
+                : 'Klik atau tekan [Spasi] cepat untuk lempar standar, atau tahan untuk power lemparan lebih kencang!'
+        }
+        className={`game-btn-3d relative inline-flex w-full cursor-pointer touch-none flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-b-[5px] px-5 py-2.5 font-display font-bold tracking-wide uppercase select-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:px-7 sm:py-3 short:w-auto short:px-4 short:py-1.5 ${
+          isHisokaDice
+            ? 'border-pink-400/90 border-b-[#500724] bg-gradient-to-b from-[#6b0f5e] via-[#be185d] to-[#701a4a] text-pink-50 shadow-[0_6px_0_#3b0724,0_0_24px_rgba(236,72,153,0.62)]'
+            : isMagicMoonDice
+              ? 'border-amber-300/90 border-b-[#1e1b4b] bg-gradient-to-b from-[#3b0764] via-[#6d28d9] to-[#4c1d95] text-amber-100 shadow-[0_6px_0_#1e1b4b,0_0_24px_rgba(167,139,250,0.65)]'
+              : isCardDice
+                ? 'border-amber-400/95 border-b-[#450a0a] bg-gradient-to-b from-[#1f2937] via-[#991b1b] to-[#450a0a] text-amber-200 shadow-[0_6px_0_#2b0606,0_0_24px_rgba(234,179,8,0.58)]'
+                : 'border-amber-700 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 text-slate-950 shadow-[0_6px_0_#92400e,0_10px_20px_rgba(245,158,11,0.35)]'
+        }`}
       >
-        <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full bg-white/30" />
+        <span
+          className={`pointer-events-none absolute inset-x-1 top-0.5 h-1/3 rounded-full ${
+            isHisokaDice
+              ? 'bg-pink-200/20'
+              : isMagicMoonDice
+                ? 'bg-violet-200/25'
+                : isCardDice
+                  ? 'bg-amber-200/20'
+                  : 'bg-white/30'
+          }`}
+        />
         {isCharging && (
           <span
             ref={buttonFillRef}
-            className="pointer-events-none absolute inset-0 origin-left bg-gradient-to-r from-orange-500/35 to-rose-500/45 will-change-transform"
+            className={`pointer-events-none absolute inset-0 origin-left bg-gradient-to-r will-change-transform ${
+              isHisokaDice
+                ? 'from-fuchsia-500/45 via-pink-400/50 to-sky-400/45'
+                : isMagicMoonDice
+                  ? 'from-violet-500/45 via-purple-400/50 to-amber-300/45'
+                  : isCardDice
+                    ? 'from-red-600/45 via-amber-400/50 to-yellow-200/45'
+                    : 'from-orange-500/35 to-rose-500/45'
+            }`}
             style={{ transform: 'scaleX(0.15)' }}
           />
         )}
         <span className="relative z-10 flex items-center gap-2 text-base sm:text-lg short:text-sm">
-          <Dices className="h-5 w-5 sm:h-6 sm:w-6 short:h-4 short:w-4" />
-          <span ref={buttonLabelRef}>{isCharging ? 'TAHAN 15%' : label}</span>
+          {isHisokaDice ? (
+            <>
+              <span className="text-pink-300 drop-shadow-[0_0_6px_rgba(244,114,182,0.9)]">★</span>
+              <span ref={buttonLabelRef}>{isCharging ? 'CHARGE NEN 15%' : label}</span>
+              <span className="text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.9)]">💧</span>
+            </>
+          ) : isMagicMoonDice ? (
+            <>
+              <span className="drop-shadow-[0_0_6px_rgba(253,224,71,0.9)]">🌙</span>
+              <span ref={buttonLabelRef}>{isCharging ? 'LUNAR 15%' : label}</span>
+              <span className="drop-shadow-[0_0_6px_rgba(196,181,253,0.9)]">✨</span>
+            </>
+          ) : isCardDice ? (
+            <>
+              <span className="text-red-400 drop-shadow-[0_0_6px_rgba(248,113,113,0.9)]">♥</span>
+              <span ref={buttonLabelRef}>{isCharging ? 'ALL-IN 15%' : label}</span>
+              <span className="text-amber-300 drop-shadow-[0_0_6px_rgba(250,204,21,0.9)]">♠</span>
+            </>
+          ) : (
+            <>
+              <Dices className="h-5 w-5 sm:h-6 sm:w-6 short:h-4 short:w-4" />
+              <span ref={buttonLabelRef}>{isCharging ? 'TAHAN 15%' : label}</span>
+            </>
+          )}
         </span>
         {!disabled && (
           <span
-            className={`relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest text-amber-950/75 short:hidden ${
-              isCharging ? 'opacity-0' : 'opacity-100'
-            }`}
+            className={`relative z-10 mt-0.5 text-[9px] font-extrabold tracking-widest short:hidden ${
+              isHisokaDice
+                ? 'text-pink-200/90'
+                : isMagicMoonDice
+                  ? 'text-amber-200/90'
+                  : isCardDice
+                    ? 'text-amber-200/90'
+                    : 'text-amber-950/75'
+            } ${isCharging ? 'opacity-0' : 'opacity-100'}`}
           >
-            {disableSpaceShortcut ? (
+            {isHisokaDice ? (
+              <>
+                <span className="desk:hidden">TAHAN UNTUK CHARGE BUNGEE GUM</span>
+                <span className="hidden desk:inline">TAHAN KLIK / [SPASI] UNTUK CHARGE NEN</span>
+              </>
+            ) : isMagicMoonDice ? (
+              <>
+                <span className="desk:hidden">TAHAN UNTUK CHARGE MAGIC MOON</span>
+                <span className="hidden desk:inline">TAHAN KLIK / [SPASI] UNTUK CHARGE BULAN</span>
+              </>
+            ) : isCardDice ? (
+              <>
+                <span className="desk:hidden">TAHAN UNTUK ALL-IN CASINO</span>
+                <span className="hidden desk:inline">TAHAN KLIK / [SPASI] UNTUK ALL-IN VIP</span>
+              </>
+            ) : disableSpaceShortcut ? (
               <span>KLIK &amp; TAHAN MANUAL UNTUK LEMPAR LAGI</span>
             ) : (
               <>
@@ -431,7 +606,15 @@ export function TopControls() {
   const setCameraMode = useGameStore((s) => s.setCameraMode)
   const triggerCameraReset = useGameStore((s) => s.triggerCameraReset)
   const soundMuted = useGameStore((s) => s.soundMuted)
+  const bgmMuted = useGameStore((s) => s.bgmMuted)
   const toggleSound = useGameStore((s) => s.toggleSound)
+  const toggleBgm = useGameStore((s) => s.toggleBgm)
+  const allAudioMuted = soundMuted && bgmMuted
+  const toggleAllAudio = () => {
+    const nextMuted = !allAudioMuted
+    if (soundMuted !== nextMuted) toggleSound()
+    if (bgmMuted !== nextMuted) toggleBgm()
+  }
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
@@ -609,17 +792,17 @@ export function TopControls() {
                   </GamePillButton>
 
                   <GamePillButton
-                    tone={soundMuted ? 'rose' : 'slate'}
-                    active={soundMuted}
-                    onClick={toggleSound}
+                    tone={allAudioMuted ? 'rose' : 'slate'}
+                    active={allAudioMuted}
+                    onClick={toggleAllAudio}
                     className="justify-center py-1.5"
                   >
-                    {soundMuted ? (
+                    {allAudioMuted ? (
                       <VolumeX className="h-3.5 w-3.5" />
                     ) : (
                       <Volume2 className="h-3.5 w-3.5" />
                     )}
-                    <span>{soundMuted ? 'Muted' : 'Suara'}</span>
+                    <span>{allAudioMuted ? 'Muted' : 'Suara'}</span>
                   </GamePillButton>
                 </div>
 
@@ -1157,7 +1340,24 @@ export function ActionDeck() {
     ) : game.phase === 'determining_order' ? (
       <ChargeRollButton
         disabled={isBusy}
-        label={isBusy ? 'MENGOCOK...' : 'UNDI GILIRAN!'}
+        mythicTheme={
+          currentPlayer?.diceSkin === 'hisoka' ||
+          currentPlayer?.diceSkin === 'magic_moon' ||
+          currentPlayer?.diceSkin === 'card'
+            ? currentPlayer.diceSkin
+            : null
+        }
+        label={
+          isBusy
+            ? 'MENGOCOK...'
+            : currentPlayer?.diceSkin === 'hisoka'
+              ? 'BUNGEE UNDI!'
+              : currentPlayer?.diceSkin === 'magic_moon'
+                ? 'LUNAR UNDI!'
+                : currentPlayer?.diceSkin === 'card'
+                  ? 'ROYAL UNDI!'
+                  : 'UNDI GILIRAN!'
+        }
         onRoll={(rollPower) =>
           void dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id }, { rollPower })
         }
@@ -1270,6 +1470,13 @@ export function ActionDeck() {
           <ChargeRollButton
             key={`roll-${game.turnNumber}-${game.doublesCount}`}
             disabled={isBusy}
+            mythicTheme={
+              currentPlayer?.diceSkin === 'hisoka' ||
+              currentPlayer?.diceSkin === 'magic_moon' ||
+              currentPlayer?.diceSkin === 'card'
+                ? currentPlayer.diceSkin
+                : null
+            }
             label={
               isBusy
                 ? 'MENGOCOK...'
@@ -1277,7 +1484,13 @@ export function ActionDeck() {
                   ? `COBA KEMBAR (${currentPlayer.jailTurns + 1}/3)`
                   : game.doublesCount > 0
                     ? 'KEMBAR! LEMPAR LAGI'
-                    : 'LEMPAR DADU!'
+                    : currentPlayer?.diceSkin === 'hisoka'
+                      ? 'BUNGEE GUM!'
+                      : currentPlayer?.diceSkin === 'magic_moon'
+                        ? 'MAGIC MOON!'
+                        : currentPlayer?.diceSkin === 'card'
+                          ? 'ROYAL FLUSH!'
+                          : 'LEMPAR DADU!'
             }
             onRoll={(rollPower) =>
               void dispatchAction(

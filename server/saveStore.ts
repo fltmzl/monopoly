@@ -100,6 +100,7 @@ export function toSavedSessionSummary(payload: SavedSessionPayload): SavedSessio
     saveId: payload.saveId,
     roomCodeOrigin: payload.roomCodeOrigin,
     hostUsername,
+    boardPreset: payload.gameConfig?.boardPreset ?? payload.gameState.config?.boardPreset ?? 'standard_40',
     turnNumber: payload.gameState.turnNumber,
     phase: payload.gameState.phase,
     pauseReason: payload.pauseReason,
@@ -213,6 +214,25 @@ export function createSaveStore(customDir?: string) {
     return resolve(dir, `${clean}.json`)
   }
 
+  // In-memory cache of active SavedSessionSummary items so listSaves() avoids repeated disk scans
+  let summaryCache: Map<string, SavedSessionSummary> | null = null
+
+  const hydrateSummaryCache = (
+    loadFn: (saveId: string) => SavedSessionPayload | null,
+  ): Map<string, SavedSessionSummary> => {
+    const map = new Map<string, SavedSessionSummary>()
+    if (!existsSync(dir)) return map
+    const entries = readdirSync(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+      const rawId = entry.name.slice(0, -'.json'.length)
+      const payload = loadFn(rawId)
+      if (!payload || payload.gameState.phase === 'game_over') continue
+      map.set(payload.saveId, toSavedSessionSummary(payload))
+    }
+    return map
+  }
+
   return {
     dir,
 
@@ -225,6 +245,13 @@ export function createSaveStore(customDir?: string) {
       const tmpPath = `${filePath}.${process.pid}.tmp`
       writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8')
       renameSync(tmpPath, filePath)
+      if (summaryCache) {
+        if (payload.gameState.phase === 'game_over') {
+          summaryCache.delete(payload.saveId)
+        } else {
+          summaryCache.set(payload.saveId, toSavedSessionSummary(payload))
+        }
+      }
     },
 
     loadSave(saveId: string): SavedSessionPayload | null {
@@ -239,24 +266,22 @@ export function createSaveStore(customDir?: string) {
     },
 
     listSaves(): SavedSessionSummary[] {
-      if (!existsSync(dir)) return []
-      const entries = readdirSync(dir, { withFileTypes: true })
-      const summaries: SavedSessionSummary[] = []
-      for (const entry of entries) {
-        if (!entry.isFile() || !entry.name.endsWith('.json')) continue
-        const rawId = entry.name.slice(0, -'.json'.length)
-        const payload = this.loadSave(rawId)
-        if (!payload || payload.gameState.phase === 'game_over') continue
-        summaries.push(toSavedSessionSummary(payload))
+      if (!summaryCache) {
+        summaryCache = hydrateSummaryCache((id) => this.loadSave(id))
       }
-      return summaries.sort((a, b) => b.updatedAt - a.updatedAt)
+      return Array.from(summaryCache.values()).sort((a, b) => b.updatedAt - a.updatedAt)
     },
 
     deleteSave(saveId: string): boolean {
+      const clean = sanitizeSaveId(saveId)
       const filePath = getFilePath(saveId)
-      if (!filePath || !existsSync(filePath)) return false
+      if (!filePath || !existsSync(filePath)) {
+        if (clean && summaryCache) summaryCache.delete(clean)
+        return false
+      }
       try {
         unlinkSync(filePath)
+        if (clean && summaryCache) summaryCache.delete(clean)
         return true
       } catch {
         return false

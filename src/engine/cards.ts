@@ -934,8 +934,8 @@ const JATENG_CARD_TEXT_OVERRIDES: Record<string, { title: string; description: s
     description: 'Maju ke Kota Purwokerto (#52). Jika melewati MULAI, terima $200.',
   },
   'chance-railroad': {
-    title: 'Stasiun / Bandara Terdekat',
-    description: 'Melaju cepat ke Stasiun atau Bandara terdekat di Jawa Tengah!',
+    title: 'Bandara Terdekat',
+    description: 'Terbang cepat ke Bandara terdekat di Jawa Tengah!',
   },
   'chance-dividend': {
     title: 'Dividen Pariwisata Jawa Tengah',
@@ -990,7 +990,7 @@ const JATENG_CARD_TEXT_OVERRIDES: Record<string, { title: string; description: s
     description: 'Angin kencang menghantam raja properti! 1 bangunan acak milik pemain berbangunan terbanyak roboh -1 level!',
   },
   'chest-bonus': {
-    title: 'Cashback Tiket Kereta & Pesawat',
+    title: 'Cashback Tiket Pesawat Jateng',
     description: 'Promo wisata Jawa Tengah! Kamu mendapat pengembalian dana $200.',
   },
   'chest-contest': {
@@ -1038,8 +1038,8 @@ const JATENG_CARD_TEXT_OVERRIDES: Record<string, { title: string; description: s
     description: 'Menuju pantai eksotis Pantai Menganti Kebumen (#21). Lewat MULAI dapat $200!',
   },
   'chest-nearest-railroad': {
-    title: 'Stasiun / Bandara Terdekat',
-    description: 'Melaju cepat menuju Stasiun atau Bandara terdekat dari posisimu sekarang!',
+    title: 'Bandara Terdekat',
+    description: 'Terbang cepat menuju Bandara terdekat dari posisimu sekarang!',
   },
   'chest-embargo': {
     title: 'Boikot Pariwisata Daerah!',

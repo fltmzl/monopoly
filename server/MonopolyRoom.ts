@@ -341,7 +341,40 @@ export class MonopolyRoom extends Room {
     })
   }
 
+  private persistDebounceTimer: ReturnType<typeof setTimeout> | null = null
+  private pendingPersistReason: PauseReason | null = null
+
+  private clearPersistDebounce() {
+    if (this.persistDebounceTimer) {
+      clearTimeout(this.persistDebounceTimer)
+      this.persistDebounceTimer = null
+    }
+    this.pendingPersistReason = null
+  }
+
+  private flushPendingPersist() {
+    const reason = this.pendingPersistReason
+    this.clearPersistDebounce()
+    if (reason) {
+      this.persistSession(reason)
+    }
+  }
+
+  private schedulePersistSession(pauseReason: PauseReason = 'autosave', delayMs = 1500) {
+    if (!this.gameState || !this.saveId || this.supersededByResumedRoom) return
+    if (this.gameState.phase === 'game_over') {
+      this.persistSession(pauseReason)
+      return
+    }
+    this.pendingPersistReason = pauseReason
+    if (this.persistDebounceTimer) return
+    this.persistDebounceTimer = setTimeout(() => {
+      this.flushPendingPersist()
+    }, delayMs)
+  }
+
   private persistSession(pauseReason: PauseReason) {
+    this.clearPersistDebounce()
     if (!this.gameState || !this.saveId || this.supersededByResumedRoom) return
     const activeOwner = MonopolyRoom.activeRoomsBySaveId.get(this.saveId)
     if (activeOwner && activeOwner !== this) return
@@ -758,6 +791,17 @@ export class MonopolyRoom extends Room {
       this.matchRecorded = false
       this.victoryGacha = null
       this.matchId = `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+      const startedHumanUsernames = this.seats
+        .filter((s) => s.seatIndex < this.maxSeats && s.filled && !s.isBot)
+        .map((s) => (s.accountUsername || s.name || '').trim())
+        .filter(Boolean)
+      if (startedHumanUsernames.length > 0) {
+        try {
+          defaultLeaderboardStore.recordMatchStartParticipants(this.matchId, startedHumanUsernames)
+        } catch (err) {
+          console.warn('[MonopolyRoom] Failed to record match start participants:', err)
+        }
+      }
       this.saveId = generateSaveId(this.roomId)
       this.saveCreatedAt = Date.now()
       this.registerSaveOwnership(this.saveId)
@@ -1099,6 +1143,32 @@ export class MonopolyRoom extends Room {
       this.armPendingHumanAfkTimer(0)
       this.broadcastAfkTimerSync()
       this.broadcast('trade_composing', { playerId: this.tradeComposingPlayerId })
+    })
+
+    this.onMessage<{ active: boolean; power?: number }>('hisoka_charge', (client, payload) => {
+      if (this.status !== 'playing' || this.pausedByHost || !this.gameState) return
+      if (this.gameState.phase === 'game_over') return
+      const seat = this.seats.find((s) => s.sessionId === client.sessionId)
+      if (!seat || seat.isBot || !seat.connected) return
+      const player = this.gameState.players.find((p) => p.id === seat.playerId)
+      if (
+        !player ||
+        player.bankrupt ||
+        (player.diceSkin !== 'hisoka' &&
+          player.diceSkin !== 'magic_moon' &&
+          player.diceSkin !== 'card')
+      ) {
+        return
+      }
+      const active = Boolean(payload?.active)
+      const power = active ? Math.max(0, Math.min(1, Number(payload?.power ?? 0.15))) : 0
+      this.broadcast('hisoka_charge', {
+        active,
+        playerId: player.id,
+        playerName: player.name,
+        power,
+        skinId: player.diceSkin,
+      })
     })
 
     this.onMessage('player_activity', (client) => {
@@ -1768,6 +1838,7 @@ export class MonopolyRoom extends Room {
   }
 
   onDispose() {
+    this.flushPendingPersist()
     this.stopAllTimers()
     this.handoffTokens.clear()
     this.seatAuthorizedKeys.clear()
@@ -1794,7 +1865,7 @@ export class MonopolyRoom extends Room {
       this.afkTurnPlayerId = null
       this.afkTurnNumber = -1
     }
-    this.persistSession('autosave')
+    this.schedulePersistSession('autosave')
 
     if (wasComposing) {
       this.broadcast('trade_composing', { playerId: null })

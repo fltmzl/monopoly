@@ -120,6 +120,7 @@ export interface SavedSessionSummary {
   saveId: string
   roomCodeOrigin: string
   hostUsername?: string | null
+  boardPreset?: GameConfig['boardPreset']
   turnNumber: number
   phase: GameState['phase']
   pauseReason: PauseReason

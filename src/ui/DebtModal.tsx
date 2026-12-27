@@ -277,10 +277,11 @@ export function DebtModal() {
                 </>
               )}
             </p>
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
               <GameButton
                 variant="slate"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isAnimating}
                 onClick={() => setConfirmBankrupt(false)}
               >
@@ -289,13 +290,14 @@ export function DebtModal() {
               <GameButton
                 variant="red"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isAnimating}
                 onClick={() =>
                   void dispatchAction({ type: 'DECLARE_BANKRUPT', playerId: debtor.id })
                 }
               >
-                <Skull className="h-4 w-4" />
-                YA, SAYA BANGKRUT
+                <Skull className="h-4 w-4 shrink-0" />
+                <span className="truncate">YA, BANGKRUT</span>
               </GameButton>
             </div>
           </div>

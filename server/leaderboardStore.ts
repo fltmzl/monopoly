@@ -179,6 +179,7 @@ export function createLeaderboardStore(customDbPath?: string) {
 
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA journal_mode = WAL;')
+  db.exec('PRAGMA busy_timeout = 5000;')
   db.exec('PRAGMA foreign_keys = ON;')
 
   db.exec(`
@@ -244,6 +245,29 @@ export function createLeaderboardStore(customDbPath?: string) {
 
     CREATE INDEX IF NOT EXISTS idx_profiles_wins
       ON player_profiles(total_wins DESC, last_win_at ASC, created_at ASC);
+
+    CREATE INDEX IF NOT EXISTS idx_match_history_finished
+      ON match_history(finished_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_profiles_created
+      ON player_profiles(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS match_participants (
+      match_id TEXT NOT NULL,
+      username_lower TEXT NOT NULL,
+      username TEXT NOT NULL,
+      won INTEGER NOT NULL DEFAULT 0,
+      finished_at INTEGER NOT NULL,
+      PRIMARY KEY (match_id, username_lower)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_match_participants_time
+      ON match_participants(finished_at DESC, username_lower);
+
+    INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
+      SELECT match_id, winner_username_lower, COALESCE(winner_username, winner_username_lower), 1, finished_at
+      FROM match_history
+      WHERE winner_username_lower IS NOT NULL AND winner_username_lower != '';
   `)
 
   // Safe schema migration for existing SQLite databases (preserves all legacy accounts & stats)
@@ -893,6 +917,13 @@ export function createLeaderboardStore(customDbPath?: string) {
       const updateParticipant = db.prepare(
         'UPDATE player_profiles SET total_matches = total_matches + 1, updated_at = ? WHERE username_lower = ?',
       )
+      const insertParticipantLog = db.prepare(
+        `INSERT INTO match_participants (match_id, username_lower, username, won, finished_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(match_id, username_lower) DO UPDATE SET
+           won = CASE WHEN excluded.won = 1 THEN 1 ELSE match_participants.won END,
+           finished_at = excluded.finished_at`,
+      )
       const upsertTitle = db.prepare(
         `INSERT INTO player_title_counts (username_lower, title_id, count, last_earned_at)
          VALUES (?, ?, 1, ?)
@@ -911,6 +942,14 @@ export function createLeaderboardStore(customDbPath?: string) {
       }
       for (const lower of uniqueHumanLowers) {
         updateParticipant.run(now, lower)
+        const pRow = findRowByLower(lower)
+        insertParticipantLog.run(
+          input.matchId,
+          lower,
+          pRow?.username ?? lower,
+          seenWinnerLowers.has(lower) ? 1 : 0,
+          now,
+        )
         const earnedTitle = normalizedTitles.get(lower)
         if (earnedTitle) {
           upsertTitle.run(lower, earnedTitle, now)
@@ -998,6 +1037,238 @@ export function createLeaderboardStore(customDbPath?: string) {
     })
   }
 
+  function getDashboardStats(excludeSuperAdminLower?: string) {
+    const now = Date.now()
+    const dayAgo = now - 24 * 60 * 60 * 1000
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000
+    const monthAgo = now - 30 * 24 * 60 * 60 * 1000
+    const excluded = (excludeSuperAdminLower ?? '').trim().toLowerCase()
+    const userFilterSql = excluded ? 'WHERE username_lower != ?' : ''
+    const userFilterArgs = excluded ? [excluded] : []
+
+    const accRow = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN password_hash IS NULL OR password_hash = '' THEN 1 ELSE 0 END) AS no_pass,
+           SUM(CASE WHEN password_hash IS NOT NULL AND password_hash != '' AND must_change_password = 1 THEN 1 ELSE 0 END) AS must_change,
+           SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_7d,
+           SUM(CASE WHEN updated_at >= ? THEN 1 ELSE 0 END) AS active_24h,
+           COALESCE(SUM(total_wins), 0) AS sum_wins,
+           COALESCE(SUM(gacha_draws_used), 0) AS sum_gacha
+         FROM player_profiles ${userFilterSql}`,
+      )
+      .get(weekAgo, dayAgo, ...userFilterArgs) as {
+      total: number
+      no_pass: number | null
+      must_change: number | null
+      new_7d: number | null
+      active_24h: number | null
+      sum_wins: number | null
+      sum_gacha: number | null
+    }
+
+    const matchRow = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total_matches,
+           SUM(CASE WHEN finished_at >= ? THEN 1 ELSE 0 END) AS matches_24h,
+           SUM(CASE WHEN finished_at >= ? THEN 1 ELSE 0 END) AS matches_7d,
+           COALESCE(ROUND(AVG(turn_number), 1), 0) AS avg_turns,
+           COALESCE(ROUND(AVG(player_count), 1), 0) AS avg_players
+         FROM match_history`,
+      )
+      .get(dayAgo, weekAgo) as {
+      total_matches: number
+      matches_24h: number | null
+      matches_7d: number | null
+      avg_turns: number | null
+      avg_players: number | null
+    }
+
+    const topPlayers = db
+      .prepare(
+        `SELECT username, total_wins, total_matches, equipped_dice
+         FROM player_profiles ${userFilterSql}
+         ORDER BY total_wins DESC, total_matches DESC, created_at ASC
+         LIMIT 5`,
+      )
+      .all(...userFilterArgs) as {
+      username: string
+      total_wins: number
+      total_matches: number
+      equipped_dice: string
+    }[]
+
+    const topDice = db
+      .prepare(
+        `SELECT equipped_dice AS dice_id, COUNT(*) AS count
+         FROM player_profiles ${userFilterSql}
+         GROUP BY equipped_dice
+         ORDER BY count DESC
+         LIMIT 6`,
+      )
+      .all(...userFilterArgs) as { dice_id: string; count: number }[]
+
+    const recentMatches = db
+      .prepare(
+        `SELECT match_id, room_code, winner_username, human_count, player_count, turn_number, finished_at
+         FROM match_history
+         ORDER BY finished_at DESC
+         LIMIT 6`,
+      )
+      .all() as {
+      match_id: string
+      room_code: string | null
+      winner_username: string | null
+      human_count: number
+      player_count: number
+      turn_number: number
+      finished_at: number
+    }[]
+
+    const unlockRow = db
+      .prepare('SELECT COUNT(*) AS total_unlocks FROM player_dice_unlocks')
+      .get() as { total_unlocks: number }
+
+    const activeTokensRow = db
+      .prepare('SELECT COUNT(*) AS active_tokens FROM auth_tokens WHERE last_used_at >= ?')
+      .get(dayAgo) as { active_tokens: number }
+
+    const queryActiveWindow = (sinceMs: number) => {
+      const exclSql = excluded ? 'AND username_lower != ?' : ''
+      const args = excluded ? [sinceMs, excluded] : [sinceMs]
+      const rows = db
+        .prepare(
+          `SELECT username, COUNT(*) AS matches, SUM(won) AS wins, MAX(finished_at) AS last_played_at
+           FROM match_participants
+           WHERE finished_at >= ? ${exclSql}
+           GROUP BY username_lower
+           ORDER BY matches DESC, wins DESC, last_played_at DESC
+           LIMIT 5`,
+        )
+        .all(...args) as {
+        username: string
+        matches: number
+        wins: number | null
+        last_played_at: number | null
+      }[]
+      return rows.map((r) => ({
+        username: r.username,
+        matches: Number(r.matches) || 0,
+        wins: Number(r.wins) || 0,
+        lastPlayedAt: Number(r.last_played_at) || 0,
+      }))
+    }
+
+    const mostActiveAllRows = db
+      .prepare(
+        `SELECT username, total_matches AS matches, total_wins AS wins, updated_at AS last_played_at
+         FROM player_profiles ${userFilterSql}
+         ORDER BY total_matches DESC, total_wins DESC, created_at ASC
+         LIMIT 5`,
+      )
+      .all(...userFilterArgs) as {
+      username: string
+      matches: number
+      wins: number
+      last_played_at: number
+    }[]
+
+    const mostActivePlayers = {
+      day: queryActiveWindow(dayAgo),
+      week: queryActiveWindow(weekAgo),
+      month: queryActiveWindow(monthAgo),
+      all: mostActiveAllRows
+        .filter((r) => Number(r.matches) > 0)
+        .map((r) => ({
+          username: r.username,
+          matches: Number(r.matches) || 0,
+          wins: Number(r.wins) || 0,
+          lastPlayedAt: Number(r.last_played_at) || 0,
+        })),
+    }
+
+    const diceNameMap = new Map(DICE_SKINS.map((s) => [s.id, { name: s.name, rarity: s.rarity }]))
+
+    return {
+      accounts: {
+        total: Number(accRow?.total ?? 0),
+        noPass: Number(accRow?.no_pass ?? 0),
+        mustChange: Number(accRow?.must_change ?? 0),
+        new7d: Number(accRow?.new_7d ?? 0),
+        active24h: Number(accRow?.active_24h ?? 0),
+        activeTokens24h: Number(activeTokensRow?.active_tokens ?? 0),
+      },
+      matches: {
+        total: Number(matchRow?.total_matches ?? 0),
+        last24h: Number(matchRow?.matches_24h ?? 0),
+        last7d: Number(matchRow?.matches_7d ?? 0),
+        avgTurns: Number(matchRow?.avg_turns ?? 0),
+        avgPlayers: Number(matchRow?.avg_players ?? 0),
+      },
+      economy: {
+        totalGachaDraws: Number(accRow?.sum_gacha ?? 0),
+        totalDiceUnlocks: Number(unlockRow?.total_unlocks ?? 0),
+        totalWins: Number(accRow?.sum_wins ?? 0),
+        totalDiceCatalog: DICE_SKINS.length,
+      },
+      topPlayers: topPlayers.map((p) => ({
+        username: p.username,
+        totalWins: Number(p.total_wins) || 0,
+        totalMatches: Number(p.total_matches) || 0,
+        winRate:
+          p.total_matches > 0 ? Math.round(((Number(p.total_wins) || 0) / p.total_matches) * 100) : 0,
+        equippedDice: normalizeDiceSkinId(p.equipped_dice),
+      })),
+      mostActivePlayers,
+      topDice: topDice.map((d) => {
+        const id = normalizeDiceSkinId(d.dice_id)
+        const meta = diceNameMap.get(id)
+        return {
+          diceId: id,
+          name: meta?.name ?? id,
+          rarity: meta?.rarity ?? 'common',
+          count: Number(d.count) || 0,
+        }
+      }),
+      recentMatches: recentMatches.map((m) => ({
+        matchId: m.match_id,
+        roomCode: m.room_code ?? '-',
+        winnerUsername: m.winner_username ?? 'Bot / Seri',
+        humanCount: Number(m.human_count) || 0,
+        playerCount: Number(m.player_count) || 0,
+        turnNumber: Number(m.turn_number) || 0,
+        finishedAt: Number(m.finished_at) || 0,
+      })),
+    }
+  }
+
+  function recordMatchStartParticipants(matchId: string, humanUsernames: string[]): number {
+    const cleanMatchId = (matchId ?? '').trim()
+    if (!cleanMatchId || !Array.isArray(humanUsernames) || humanUsernames.length === 0) {
+      return 0
+    }
+    const now = Date.now()
+    const stmt = db.prepare(
+      `INSERT OR IGNORE INTO match_participants (match_id, username_lower, username, won, finished_at)
+       VALUES (?, ?, ?, 0, ?)`,
+    )
+    const seen = new Set<string>()
+    let inserted = 0
+    for (const rawName of humanUsernames) {
+      if (typeof rawName !== 'string') continue
+      const lower = rawName.trim().toLowerCase()
+      if (!lower || seen.has(lower)) continue
+      seen.add(lower)
+      const row = findRowByLower(lower)
+      if (!row) continue
+      const res = stmt.run(cleanMatchId, row.username_lower, row.username, now)
+      if (Number(res.changes) > 0) inserted += 1
+    }
+    return inserted
+  }
+
   function close() {
     db.close()
   }
@@ -1019,8 +1290,10 @@ export function createLeaderboardStore(customDbPath?: string) {
     equipDiceSkin,
     rollDiceGacha,
     rollVictoryGachaByRoom,
+    recordMatchStartParticipants,
     recordMultiplayerMatchResult,
     getLeaderboard,
+    getDashboardStats,
     close,
   }
 }
