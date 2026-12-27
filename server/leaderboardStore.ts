@@ -268,6 +268,18 @@ export function createLeaderboardStore(customDbPath?: string) {
       SELECT match_id, winner_username_lower, COALESCE(winner_username, winner_username_lower), 1, finished_at
       FROM match_history
       WHERE winner_username_lower IS NOT NULL AND winner_username_lower != '';
+
+    CREATE TABLE IF NOT EXISTS friendships (
+      user_a TEXT NOT NULL REFERENCES player_profiles(username_lower) ON DELETE CASCADE,
+      user_b TEXT NOT NULL REFERENCES player_profiles(username_lower) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requester_lower TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_a, user_b)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_friendships_b ON friendships(user_b, status);
   `)
 
   // Safe schema migration for existing SQLite databases (preserves all legacy accounts & stats)
@@ -1269,6 +1281,235 @@ export function createLeaderboardStore(customDbPath?: string) {
     return inserted
   }
 
+  function findUserByToken(token: string): RawProfileRow | null {
+    const profile = getProfileByToken(token)
+    if (!profile) return null
+    return findRowByLower(profile.username.toLowerCase()) ?? null
+  }
+
+  function orderPair(aLower: string, bLower: string): [string, string] {
+    return aLower < bLower ? [aLower, bLower] : [bLower, aLower]
+  }
+
+  function sendFriendRequest(token: string, rawTargetUsername: string) {
+    const me = findUserByToken(token)
+    if (!me) {
+      throw new AccountStoreError('Login terlebih dahulu untuk menambahkan teman.', 401)
+    }
+    const { usernameLower: targetLower } = validateUsername(rawTargetUsername)
+    if (targetLower === me.username_lower) {
+      throw new AccountStoreError('Tidak bisa menambahkan diri sendiri sebagai teman.', 400)
+    }
+    const target = findRowByLower(targetLower)
+    if (!target) {
+      throw new AccountStoreError('Username tidak ditemukan.', 404)
+    }
+
+    const [userA, userB] = orderPair(me.username_lower, target.username_lower)
+    const existing = db
+      .prepare('SELECT status, requester_lower FROM friendships WHERE user_a = ? AND user_b = ?')
+      .get(userA, userB) as { status: string; requester_lower: string } | undefined
+
+    const now = Date.now()
+    if (existing) {
+      if (existing.status === 'accepted') {
+        throw new AccountStoreError(`@${target.username} sudah menjadi temanmu.`, 409)
+      }
+      if (existing.requester_lower === me.username_lower) {
+        throw new AccountStoreError(`Permintaan pertemanan ke @${target.username} masih menunggu konfirmasi.`, 409)
+      }
+      // Target already sent us a request -> auto-accept!
+      db.prepare('UPDATE friendships SET status = ?, updated_at = ? WHERE user_a = ? AND user_b = ?').run(
+        'accepted',
+        now,
+        userA,
+        userB,
+      )
+      return {
+        status: 'accepted' as const,
+        fromUsername: me.username,
+        targetUsername: target.username,
+        targetLower: target.username_lower,
+      }
+    }
+
+    db.prepare(
+      `INSERT INTO friendships (user_a, user_b, status, requester_lower, created_at, updated_at)
+       VALUES (?, ?, 'pending', ?, ?, ?)`,
+    ).run(userA, userB, me.username_lower, now, now)
+
+    return {
+      status: 'pending' as const,
+      fromUsername: me.username,
+      fromDice: normalizeDiceSkinId(me.equipped_dice),
+      fromWins: Number(me.total_wins) || 0,
+      targetUsername: target.username,
+      targetLower: target.username_lower,
+      createdAt: now,
+    }
+  }
+
+  function respondFriendRequest(token: string, rawFromUsername: string, accept: boolean) {
+    const me = findUserByToken(token)
+    if (!me) {
+      throw new AccountStoreError('Login terlebih dahulu.', 401)
+    }
+    const { usernameLower: otherLower } = validateUsername(rawFromUsername)
+    const other = findRowByLower(otherLower)
+    if (!other) {
+      throw new AccountStoreError('Username tidak ditemukan.', 404)
+    }
+    const [userA, userB] = orderPair(me.username_lower, other.username_lower)
+    const existing = db
+      .prepare('SELECT status, requester_lower FROM friendships WHERE user_a = ? AND user_b = ?')
+      .get(userA, userB) as { status: string; requester_lower: string } | undefined
+
+    if (!existing) {
+      throw new AccountStoreError('Permintaan pertemanan tidak ditemukan.', 404)
+    }
+    if (existing.status === 'accepted') {
+      return { status: 'accepted' as const, meUsername: me.username, otherUsername: other.username, otherLower: other.username_lower }
+    }
+
+    if (accept) {
+      if (existing.requester_lower === me.username_lower) {
+        throw new AccountStoreError('Menunggu konfirmasi dari pihak lawan.', 400)
+      }
+      db.prepare('UPDATE friendships SET status = ?, updated_at = ? WHERE user_a = ? AND user_b = ?').run(
+        'accepted',
+        Date.now(),
+        userA,
+        userB,
+      )
+      return {
+        status: 'accepted' as const,
+        meUsername: me.username,
+        otherUsername: other.username,
+        otherLower: other.username_lower,
+      }
+    }
+
+    db.prepare('DELETE FROM friendships WHERE user_a = ? AND user_b = ?').run(userA, userB)
+    return {
+      status: 'declined' as const,
+      meUsername: me.username,
+      otherUsername: other.username,
+      otherLower: other.username_lower,
+    }
+  }
+
+  function removeFriend(token: string, rawTargetUsername: string) {
+    const me = findUserByToken(token)
+    if (!me) {
+      throw new AccountStoreError('Login terlebih dahulu.', 401)
+    }
+    const targetLower = rawTargetUsername.trim().toLowerCase()
+    if (!targetLower) {
+      throw new AccountStoreError('Username tidak valid.', 400)
+    }
+    const [userA, userB] = orderPair(me.username_lower, targetLower)
+    db.prepare('DELETE FROM friendships WHERE user_a = ? AND user_b = ?').run(userA, userB)
+    return { ok: true, removedLower: targetLower }
+  }
+
+  function areFriends(usernameALower: string, usernameBLower: string): boolean {
+    const a = usernameALower.trim().toLowerCase()
+    const b = usernameBLower.trim().toLowerCase()
+    if (!a || !b || a === b) return false
+    const [userA, userB] = orderPair(a, b)
+    const row = db
+      .prepare('SELECT status FROM friendships WHERE user_a = ? AND user_b = ?')
+      .get(userA, userB) as { status: string } | undefined
+    return row?.status === 'accepted'
+  }
+
+  function listFriendsAndRequests(token: string) {
+    const me = findUserByToken(token)
+    if (!me) {
+      throw new AccountStoreError('Sesi login tidak valid.', 401)
+    }
+    const rows = db
+      .prepare(
+        `SELECT f.user_a, f.user_b, f.status, f.requester_lower, f.created_at, f.updated_at,
+                p.username_lower, p.username, p.equipped_dice, p.total_wins, p.total_matches
+         FROM friendships f
+         JOIN player_profiles p
+           ON p.username_lower = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
+         WHERE f.user_a = ? OR f.user_b = ?
+         ORDER BY f.updated_at DESC`,
+      )
+      .all(me.username_lower, me.username_lower, me.username_lower) as {
+      status: string
+      requester_lower: string
+      created_at: number
+      updated_at: number
+      username_lower: string
+      username: string
+      equipped_dice: string
+      total_wins: number
+      total_matches: number
+    }[]
+
+    const friends: {
+      usernameLower: string
+      username: string
+      equippedDice: DiceSkinId
+      totalWins: number
+      totalMatches: number
+      dominantTitle: PlayerTitleId | null
+      since: number
+    }[] = []
+    const incomingRequests: {
+      username: string
+      equippedDice: DiceSkinId
+      totalWins: number
+      createdAt: number
+    }[] = []
+    const outgoingRequests: {
+      username: string
+      equippedDice: DiceSkinId
+      totalWins: number
+      createdAt: number
+    }[] = []
+
+    for (const r of rows) {
+      if (r.status === 'accepted') {
+        const { dominantTitle } = getTitleSummaryForUser(r.username_lower)
+        friends.push({
+          usernameLower: r.username_lower,
+          username: r.username,
+          equippedDice: normalizeDiceSkinId(r.equipped_dice),
+          totalWins: Number(r.total_wins) || 0,
+          totalMatches: Number(r.total_matches) || 0,
+          dominantTitle,
+          since: Number(r.updated_at) || Number(r.created_at) || 0,
+        })
+      } else if (r.requester_lower === me.username_lower) {
+        outgoingRequests.push({
+          username: r.username,
+          equippedDice: normalizeDiceSkinId(r.equipped_dice),
+          totalWins: Number(r.total_wins) || 0,
+          createdAt: Number(r.created_at) || 0,
+        })
+      } else {
+        incomingRequests.push({
+          username: r.username,
+          equippedDice: normalizeDiceSkinId(r.equipped_dice),
+          totalWins: Number(r.total_wins) || 0,
+          createdAt: Number(r.created_at) || 0,
+        })
+      }
+    }
+
+    return {
+      meUsername: me.username,
+      meLower: me.username_lower,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+    }
+  }
+
   function close() {
     db.close()
   }
@@ -1294,6 +1535,11 @@ export function createLeaderboardStore(customDbPath?: string) {
     recordMultiplayerMatchResult,
     getLeaderboard,
     getDashboardStats,
+    sendFriendRequest,
+    respondFriendRequest,
+    removeFriend,
+    areFriends,
+    listFriendsAndRequests,
     close,
   }
 }

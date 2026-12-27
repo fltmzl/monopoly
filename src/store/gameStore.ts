@@ -9,10 +9,13 @@ import {
   createOnlineRoom,
   deleteAccountApi,
   deleteSavedSession,
+  dismissRoomInviteApi,
   equipDiceSkinApi,
+  fetchFriendsOverviewApi,
   fetchLeaderboardApi,
   fetchSavedSessions,
   fetchSessionAccountApi,
+  getFriendsEventStreamUrl,
   getHandedOffRoomInfo,
   getSavedReconnectInfo,
   getStoredAccountSession,
@@ -22,9 +25,14 @@ import {
   logoutAccountApi,
   reconnectOnlineRoom,
   registerAccountApi,
+  removeFriendApi,
+  respondFriendRequestApi,
   rollDiceGachaApi,
   saveHandedOffRoomInfo,
+  sendFriendRequestApi,
+  sendRoomInviteApi,
   updateAccountPasswordApi,
+  updateFriendPresenceApi,
   saveReconnectInfo,
   type HandedOffReturnInfo,
   type SavedReconnectInfo,
@@ -32,6 +40,8 @@ import {
 import type {
   ChatMessage,
   ClientJoinOptions,
+  FriendEntry,
+  FriendRequestEntry,
   GachaRollResponse,
   LeaderboardEntry,
   PendingClaimant,
@@ -40,6 +50,7 @@ import type {
   RoomActionResultPayload,
   RoomHandedOffPayload,
   RoomHandoffTokenPayload,
+  RoomInvitePayload,
   RoomSeat,
   RoomSessionPausedPayload,
   RoomSnapshot,
@@ -1203,6 +1214,16 @@ interface GameStoreState {
   leaderboardEntries: LeaderboardEntry[]
   leaderboardLoading: boolean
 
+  // Friends & Real-time Invites
+  friendsOpen: boolean
+  friendsLoading: boolean
+  friendsError: string | null
+  friendsList: FriendEntry[]
+  incomingFriendRequests: FriendRequestEntry[]
+  outgoingFriendRequests: FriendRequestEntry[]
+  incomingRoomInvites: RoomInvitePayload[]
+  friendAcceptedNotice: string | null
+
   startGame: (setups: PlayerSetupConfig[], config?: Partial<GameConfig>) => void
   returnToLobby: () => void
   dispatchAction: (action: GameAction, options?: { rollPower?: number }) => Promise<void>
@@ -1283,6 +1304,18 @@ interface GameStoreState {
   refreshLeaderboard: () => Promise<void>
   equipAccountDiceSkin: (diceId: DiceSkinId) => Promise<boolean>
   rollLobbyDiceGacha: () => Promise<GachaRollResponse | null>
+
+  // Friends & Invites actions
+  setFriendsOpen: (open: boolean) => void
+  clearFriendsError: () => void
+  refreshFriendsOverview: () => Promise<void>
+  sendFriendRequest: (username: string) => Promise<boolean>
+  respondFriendRequest: (username: string, accept: boolean) => Promise<void>
+  removeFriend: (username: string) => Promise<void>
+  sendRoomInvite: (toUsername: string) => Promise<boolean>
+  acceptRoomInvite: (invite: RoomInvitePayload) => Promise<void>
+  dismissRoomInvite: (inviteId: string) => Promise<void>
+  dismissFriendAcceptedNotice: () => void
 
   // Development-only helpers
   devSetCash: (playerId: string, cash: number) => void
@@ -2517,6 +2550,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     leaderboardEntries: [],
     leaderboardLoading: false,
 
+    friendsOpen: false,
+    friendsLoading: false,
+    friendsError: null,
+    friendsList: [],
+    incomingFriendRequests: [],
+    outgoingFriendRequests: [],
+    incomingRoomInvites: [],
+    friendAcceptedNotice: null,
+
     startGame: (setups, config) => {
       void leaveActiveRoomSafely()
       clearSavedReconnectInfo()
@@ -3051,6 +3093,150 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         return null
       }
     },
+
+    setFriendsOpen: (open) => {
+      set({ friendsOpen: open, friendsError: null })
+      if (open && get().accountProfile) {
+        void get().refreshFriendsOverview()
+      }
+    },
+    clearFriendsError: () => set({ friendsError: null }),
+
+    refreshFriendsOverview: async () => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token || !get().accountProfile) {
+        set({
+          friendsList: [],
+          incomingFriendRequests: [],
+          outgoingFriendRequests: [],
+          incomingRoomInvites: [],
+          friendsLoading: false,
+        })
+        return
+      }
+      set({ friendsLoading: true })
+      try {
+        const data = await fetchFriendsOverviewApi(token)
+        set({
+          friendsList: data.friends,
+          incomingFriendRequests: data.incomingRequests,
+          outgoingFriendRequests: data.outgoingRequests,
+          incomingRoomInvites: data.roomInvites,
+          friendsLoading: false,
+        })
+      } catch (err) {
+        set({
+          friendsLoading: false,
+          friendsError: err instanceof Error ? err.message : 'Gagal memuat daftar teman.',
+        })
+      }
+    },
+
+    sendFriendRequest: async (username) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ friendsError: 'Login terlebih dahulu untuk menambahkan teman.' })
+        return false
+      }
+      set({ friendsError: null })
+      try {
+        const res = await sendFriendRequestApi(username, token)
+        if (res.status === 'accepted') {
+          set({ friendAcceptedNotice: `@${res.targetUsername} sekarang menjadi temanmu!` })
+        }
+        await get().refreshFriendsOverview()
+        return true
+      } catch (err) {
+        set({
+          friendsError: err instanceof Error ? err.message : 'Gagal mengirim permintaan teman.',
+        })
+        return false
+      }
+    },
+
+    respondFriendRequest: async (username, accept) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) return
+      set({ friendsError: null })
+      try {
+        await respondFriendRequestApi(username, accept, token)
+        await get().refreshFriendsOverview()
+      } catch (err) {
+        set({
+          friendsError: err instanceof Error ? err.message : 'Gagal memproses permintaan teman.',
+        })
+      }
+    },
+
+    removeFriend: async (username) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) return
+      set({ friendsError: null })
+      try {
+        await removeFriendApi(username, token)
+        await get().refreshFriendsOverview()
+      } catch (err) {
+        set({
+          friendsError: err instanceof Error ? err.message : 'Gagal menghapus teman.',
+        })
+      }
+    },
+
+    sendRoomInvite: async (toUsername) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      const roomId = get().onlineRoomId
+      if (!token || !roomId) {
+        set({ friendsError: 'Masuk atau buat room online terlebih dahulu untuk mengundang teman.' })
+        return false
+      }
+      set({ friendsError: null })
+      try {
+        await sendRoomInviteApi(
+          {
+            toUsername,
+            roomId,
+            boardPreset: get().onlineGameConfig?.boardPreset,
+          },
+          token,
+        )
+        return true
+      } catch (err) {
+        set({
+          friendsError: err instanceof Error ? err.message : 'Gagal mengirim undangan room.',
+        })
+        return false
+      }
+    },
+
+    acceptRoomInvite: async (invite) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (token) {
+        void dismissRoomInviteApi(invite.id, token)
+      }
+      set((curr) => ({
+        incomingRoomInvites: curr.incomingRoomInvites.filter((i) => i.id !== invite.id),
+        friendsOpen: false,
+      }))
+      const profile = get().accountProfile
+      await get().joinOnlineRoomByCode(invite.roomId, {
+        name: profile?.username ?? 'Pemain',
+        color: profile?.lastColor ?? undefined,
+        token: profile?.lastToken ?? undefined,
+        diceSkin: profile?.equippedDice,
+      })
+    },
+
+    dismissRoomInvite: async (inviteId) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (token) {
+        void dismissRoomInviteApi(inviteId, token)
+      }
+      set((curr) => ({
+        incomingRoomInvites: curr.incomingRoomInvites.filter((i) => i.id !== inviteId),
+      }))
+    },
+
+    dismissFriendAcceptedNotice: () => set({ friendAcceptedNotice: null }),
 
     updateOnlineProfile: (patch) => {
       activeRoomInstance?.send('update_profile', patch)
@@ -3983,6 +4169,125 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   ;(window as unknown as { __POLYVILLE_STORE__?: typeof useGameStore }).__POLYVILLE_STORE__ =
     useGameStore
+}
+
+if (typeof window !== 'undefined') {
+  let activeEventSource: EventSource | null = null
+  let activeStreamKey = ''
+  let lastSyncedRoomPresence: string | null = null
+
+  const closeFriendStream = () => {
+    if (activeEventSource) {
+      activeEventSource.close()
+      activeEventSource = null
+    }
+    activeStreamKey = ''
+  }
+
+  const openFriendStream = (token: string, username: string) => {
+    const key = `${username}:${token}`
+    if (activeStreamKey === key && activeEventSource) return
+    closeFriendStream()
+    activeStreamKey = key
+
+    const url = getFriendsEventStreamUrl(token, useGameStore.getState().onlineRoomId)
+    const es = new EventSource(url)
+    activeEventSource = es
+
+    es.addEventListener('connected', () => {
+      void useGameStore.getState().refreshFriendsOverview()
+    })
+
+    es.addEventListener('friend_request', (ev) => {
+      try {
+        const req = JSON.parse((ev as MessageEvent<string>).data) as FriendRequestEntry
+        if (!req?.username) return
+        soundFX.playMentionPing()
+        useGameStore.setState((curr) => ({
+          incomingFriendRequests: [
+            req,
+            ...curr.incomingFriendRequests.filter(
+              (r) => r.username.toLowerCase() !== req.username.toLowerCase(),
+            ),
+          ],
+        }))
+      } catch {
+        // Ignore malformed event
+      }
+    })
+
+    es.addEventListener('friend_accepted', (ev) => {
+      try {
+        const payload = JSON.parse((ev as MessageEvent<string>).data) as { username?: string }
+        if (payload?.username) {
+          soundFX.playMentionPing()
+          useGameStore.setState({
+            friendAcceptedNotice: `@${payload.username} menerima permintaan pertemananmu!`,
+          })
+        }
+        void useGameStore.getState().refreshFriendsOverview()
+      } catch {
+        // Ignore
+      }
+    })
+
+    es.addEventListener('friends_refresh', () => {
+      void useGameStore.getState().refreshFriendsOverview()
+    })
+
+    es.addEventListener('presence_update', (ev) => {
+      try {
+        const payload = JSON.parse((ev as MessageEvent<string>).data) as {
+          username?: string
+          online?: boolean
+          roomId?: string | null
+        }
+        if (!payload?.username) return
+        const targetLower = payload.username.toLowerCase()
+        useGameStore.setState((curr) => ({
+          friendsList: curr.friendsList.map((f) =>
+            f.username.toLowerCase() === targetLower
+              ? { ...f, online: Boolean(payload.online), roomId: payload.roomId ?? null }
+              : f,
+          ),
+        }))
+      } catch {
+        // Ignore
+      }
+    })
+
+    es.addEventListener('room_invite', (ev) => {
+      try {
+        const inv = JSON.parse((ev as MessageEvent<string>).data) as RoomInvitePayload
+        if (!inv?.id || !inv?.roomId) return
+        soundFX.playMentionPing()
+        useGameStore.setState((curr) => ({
+          incomingRoomInvites: [
+            inv,
+            ...curr.incomingRoomInvites.filter((i) => i.id !== inv.id),
+          ].slice(0, 10),
+        }))
+      } catch {
+        // Ignore
+      }
+    })
+  }
+
+  useGameStore.subscribe((state) => {
+    const token = state.accountAuthToken
+    const profile = state.accountProfile
+    if (token && profile) {
+      openFriendStream(token, profile.username)
+      const curRoomId = state.onlineRoomId ?? null
+      if (curRoomId !== lastSyncedRoomPresence) {
+        lastSyncedRoomPresence = curRoomId
+        void updateFriendPresenceApi(curRoomId, token)
+      }
+    } else {
+      lastSyncedRoomPresence = null
+      closeFriendStream()
+    }
+  })
 }
 
 export function runBotTurnStep(): Promise<void> {

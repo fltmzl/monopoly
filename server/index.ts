@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import { Server } from 'colyseus'
 import { WebSocketTransport } from '@colyseus/ws-transport'
@@ -149,8 +150,87 @@ if (SUPERADMIN_USERNAME && SUPERADMIN_INITIAL_PASSWORD) {
 }
 
 const authRateLimiter = createSlidingRateLimiter(25, 5 * 60 * 1000)
+const friendActionLimiter = createSlidingRateLimiter(40, 60 * 1000)
 const adminPortalFailLimiter = createSlidingRateLimiter(10, 15 * 60 * 1000)
 const decoyProbeLimiter = createSlidingRateLimiter(6, 30 * 60 * 1000)
+
+interface FriendStreamClient {
+  res: ServerResponse
+  roomId: string | null
+  heartbeat: ReturnType<typeof setInterval>
+}
+
+interface StoredRoomInvite {
+  id: string
+  fromUsername: string
+  roomId: string
+  boardPreset?: 'standard_40' | 'mega_56' | 'jateng_56'
+  createdAt: number
+  expiresAt: number
+}
+
+const friendStreams = new Map<string, Set<FriendStreamClient>>()
+const pendingRoomInvites = new Map<string, StoredRoomInvite[]>()
+const ROOM_INVITE_TTL_MS = 5 * 60 * 1000
+
+function pruneAndGetRoomInvites(usernameLower: string): StoredRoomInvite[] {
+  const now = Date.now()
+  const list = pendingRoomInvites.get(usernameLower)
+  if (!list || list.length === 0) return []
+  const fresh = list.filter((inv) => inv.expiresAt > now)
+  if (fresh.length === 0) {
+    pendingRoomInvites.delete(usernameLower)
+  } else if (fresh.length !== list.length) {
+    pendingRoomInvites.set(usernameLower, fresh)
+  }
+  return fresh
+}
+
+function getFriendPresence(usernameLower: string): { online: boolean; roomId: string | null } {
+  const set = friendStreams.get(usernameLower)
+  if (!set || set.size === 0) return { online: false, roomId: null }
+  let roomId: string | null = null
+  for (const client of set) {
+    if (client.roomId) {
+      roomId = client.roomId
+      break
+    }
+  }
+  return { online: true, roomId }
+}
+
+function pushFriendEvent(usernameLower: string, eventName: string, data: unknown) {
+  const set = friendStreams.get(usernameLower)
+  if (!set || set.size === 0) return
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`
+  for (const client of set) {
+    try {
+      client.res.write(payload)
+    } catch {
+      // Closed socket will be cleaned up on 'close'
+    }
+  }
+}
+
+function notifyFriendsPresence(
+  token: string,
+  username: string,
+  usernameLower: string,
+) {
+  try {
+    const overview = defaultLeaderboardStore.listFriendsAndRequests(token)
+    const presence = getFriendPresence(usernameLower)
+    for (const f of overview.friends) {
+      pushFriendEvent(f.usernameLower, 'presence_update', {
+        username,
+        online: presence.online,
+        roomId: presence.roomId,
+      })
+    }
+  } catch {
+    // Ignore if token expired
+  }
+}
 
 function isSuperAdminUser(username: string | null | undefined): boolean {
   if (!SUPERADMIN_USERNAME || !username) return false
@@ -381,6 +461,326 @@ const gameServer = new Server({
           SUPERADMIN_USERNAME ? [SUPERADMIN_USERNAME] : [],
         )
         res.json({ leaderboard: entries })
+      },
+    )
+
+    app.get(
+      '/friends/events',
+      (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void } },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        const parsedUrl = new URL(req.url ?? '/', 'http://localhost')
+        const queryToken = parsedUrl.searchParams.get('token')?.trim() ?? ''
+        const token = extractBearerToken(req) || queryToken
+        const profile = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!profile || isSuperAdminUser(profile.username)) {
+          res.status(401).json({ error: 'Sesi login tidak valid.' })
+          return
+        }
+        const initialRoomId = parsedUrl.searchParams.get('roomId')?.trim() || null
+        const userLower = profile.username.toLowerCase()
+
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-cache, no-transform')
+        res.setHeader('Connection', 'keep-alive')
+        res.setHeader('X-Accel-Buffering', 'no')
+        res.flushHeaders?.()
+
+        const heartbeat = setInterval(() => {
+          try {
+            res.write(': ping\n\n')
+          } catch {
+            // Ignored
+          }
+        }, 25_000)
+
+        const entry: FriendStreamClient = { res, roomId: initialRoomId, heartbeat }
+        let set = friendStreams.get(userLower)
+        const wasOffline = !set || set.size === 0
+        if (!set) {
+          set = new Set()
+          friendStreams.set(userLower, set)
+        }
+        set.add(entry)
+
+        res.write(`event: connected\ndata: ${JSON.stringify({ username: profile.username })}\n\n`)
+        if (wasOffline || initialRoomId) {
+          notifyFriendsPresence(token, profile.username, userLower)
+        }
+
+        req.on('close', () => {
+          clearInterval(heartbeat)
+          const curSet = friendStreams.get(userLower)
+          if (curSet) {
+            curSet.delete(entry)
+            if (curSet.size === 0) {
+              friendStreams.delete(userLower)
+            }
+          }
+          notifyFriendsPresence(token, profile.username, userLower)
+        })
+      },
+    )
+
+    app.post(
+      '/friends/presence',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        const token = extractBearerToken(req)
+        const profile = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!profile || isSuperAdminUser(profile.username)) {
+          res.status(401).json({ error: 'Sesi login tidak valid.' })
+          return
+        }
+        try {
+          const body = (await readJsonBody(req)) as { roomId?: string | null }
+          const nextRoomId =
+            typeof body?.roomId === 'string' && body.roomId.trim() ? body.roomId.trim() : null
+          const userLower = profile.username.toLowerCase()
+          const set = friendStreams.get(userLower)
+          if (set) {
+            for (const client of set) {
+              client.roomId = nextRoomId
+            }
+          }
+          notifyFriendsPresence(token, profile.username, userLower)
+          res.json({ ok: true })
+        } catch {
+          res.status(400).json({ error: 'Gagal memperbarui status.' })
+        }
+      },
+    )
+
+    app.get(
+      '/friends',
+      (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        const token = extractBearerToken(req)
+        const profile = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!profile || isSuperAdminUser(profile.username)) {
+          res.status(401).json({ error: 'Login terlebih dahulu untuk mengakses daftar teman.' })
+          return
+        }
+        try {
+          const data = defaultLeaderboardStore.listFriendsAndRequests(token)
+          const friends = data.friends.map((f) => {
+            const p = getFriendPresence(f.usernameLower)
+            return {
+              username: f.username,
+              equippedDice: f.equippedDice,
+              totalWins: f.totalWins,
+              totalMatches: f.totalMatches,
+              dominantTitle: f.dominantTitle,
+              online: p.online,
+              roomId: p.roomId,
+              since: f.since,
+            }
+          })
+          const roomInvites = pruneAndGetRoomInvites(data.meLower)
+          res.json({
+            friends,
+            incomingRequests: data.incomingRequests,
+            outgoingRequests: data.outgoingRequests,
+            roomInvites,
+          })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({ error: 'Gagal memuat daftar teman.' })
+        }
+      },
+    )
+
+    app.post(
+      '/friends/request',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        const limit = friendActionLimiter.hit(getClientIp(req))
+        if (!limit.allowed) {
+          res.status(429).json({ error: `Terlalu cepat. Coba lagi dalam ${limit.retryAfterSec} detik.` })
+          return
+        }
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { username?: string }
+          if (isSuperAdminUser(body?.username)) {
+            res.status(404).json({ error: 'Username tidak ditemukan.' })
+            return
+          }
+          const result = defaultLeaderboardStore.sendFriendRequest(token, body?.username ?? '')
+          if (result.status === 'pending') {
+            pushFriendEvent(result.targetLower, 'friend_request', {
+              username: result.fromUsername,
+              equippedDice: result.fromDice,
+              totalWins: result.fromWins,
+              createdAt: result.createdAt,
+            })
+          } else {
+            pushFriendEvent(result.targetLower, 'friend_accepted', {
+              username: result.fromUsername,
+            })
+          }
+          res.json({ ok: true, status: result.status, targetUsername: result.targetUsername })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mengirim permintaan teman.' })
+        }
+      },
+    )
+
+    app.post(
+      '/friends/respond',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { username?: string; accept?: boolean }
+          const result = defaultLeaderboardStore.respondFriendRequest(
+            token,
+            body?.username ?? '',
+            Boolean(body?.accept),
+          )
+          if (result.status === 'accepted') {
+            pushFriendEvent(result.otherLower, 'friend_accepted', {
+              username: result.meUsername,
+            })
+          } else {
+            pushFriendEvent(result.otherLower, 'friends_refresh', {})
+          }
+          res.json({ ok: true, status: result.status })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memproses permintaan.' })
+        }
+      },
+    )
+
+    app.post(
+      '/friends/remove',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { username?: string }
+          const result = defaultLeaderboardStore.removeFriend(token, body?.username ?? '')
+          pushFriendEvent(result.removedLower, 'friends_refresh', {})
+          res.json({ ok: true })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({ error: 'Gagal menghapus teman.' })
+        }
+      },
+    )
+
+    app.post(
+      '/friends/invite-room',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        applyAntiCrawlHeaders(res, true)
+        const limit = friendActionLimiter.hit(getClientIp(req))
+        if (!limit.allowed) {
+          res.status(429).json({ error: `Terlalu banyak undangan. Coba lagi dalam ${limit.retryAfterSec} detik.` })
+          return
+        }
+        const token = extractBearerToken(req)
+        const me = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!me || isSuperAdminUser(me.username)) {
+          res.status(401).json({ error: 'Login terlebih dahulu untuk mengundang teman.' })
+          return
+        }
+        try {
+          const body = (await readJsonBody(req)) as {
+            toUsername?: string
+            roomId?: string
+            boardPreset?: 'standard_40' | 'mega_56' | 'jateng_56'
+          }
+          const toLower = (body?.toUsername ?? '').trim().toLowerCase()
+          const roomId = (body?.roomId ?? '').trim()
+          if (!toLower || !roomId) {
+            res.status(400).json({ error: 'Target teman dan kode room wajib diisi.' })
+            return
+          }
+          if (!defaultLeaderboardStore.areFriends(me.username.toLowerCase(), toLower)) {
+            res.status(403).json({ error: 'Hanya bisa mengundang pemain yang sudah berteman.' })
+            return
+          }
+          const now = Date.now()
+          const invite: StoredRoomInvite = {
+            id: `inv-${now.toString(36)}-${randomBytes(3).toString('hex')}`,
+            fromUsername: me.username,
+            roomId,
+            boardPreset: body?.boardPreset,
+            createdAt: now,
+            expiresAt: now + ROOM_INVITE_TTL_MS,
+          }
+          const existing = pruneAndGetRoomInvites(toLower).filter(
+            (i) => !(i.fromUsername.toLowerCase() === me.username.toLowerCase() && i.roomId === roomId),
+          )
+          existing.unshift(invite)
+          pendingRoomInvites.set(toLower, existing.slice(0, 15))
+          pushFriendEvent(toLower, 'room_invite', invite)
+          res.json({ ok: true, invite })
+        } catch (err) {
+          res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mengirim undangan room.' })
+        }
+      },
+    )
+
+    app.post(
+      '/friends/invite-room/dismiss',
+      async (
+        req: IncomingMessage,
+        res: ServerResponse & { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        const token = extractBearerToken(req)
+        const me = token ? defaultLeaderboardStore.getProfileByToken(token) : null
+        if (!me) {
+          res.status(401).json({ error: 'Login terlebih dahulu.' })
+          return
+        }
+        try {
+          const body = (await readJsonBody(req)) as { inviteId?: string }
+          const meLower = me.username.toLowerCase()
+          const inviteId = (body?.inviteId ?? '').trim()
+          if (inviteId) {
+            const next = pruneAndGetRoomInvites(meLower).filter((i) => i.id !== inviteId)
+            if (next.length === 0) pendingRoomInvites.delete(meLower)
+            else pendingRoomInvites.set(meLower, next)
+          }
+          res.json({ ok: true })
+        } catch {
+          res.status(400).json({ error: 'Gagal menutup undangan.' })
+        }
       },
     )
 

@@ -2,9 +2,12 @@ import { Client, type Room } from '@colyseus/sdk'
 import type { DiceSkinId } from '../engine'
 import type {
   ClientJoinOptions,
+  FriendRequestEntry,
+  FriendsOverviewResponse,
   GachaRollResponse,
   LeaderboardEntry,
   PlayerAccountProfile,
+  RoomInvitePayload,
   SavedSessionPayload,
   SavedSessionSummary,
 } from './protocol'
@@ -493,3 +496,134 @@ export async function reconnectOnlineRoom(info: SavedReconnectInfo | string): Pr
     throw reconnectErr
   }
 }
+
+export function getFriendsEventStreamUrl(authToken: string, roomId?: string | null): string {
+  const qs = new URLSearchParams({ token: authToken })
+  if (roomId) qs.set('roomId', roomId)
+  return `${getServerHttpUrl()}/friends/events?${qs.toString()}`
+}
+
+export async function fetchFriendsOverviewApi(authToken?: string): Promise<FriendsOverviewResponse> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) {
+    return { friends: [], incomingRequests: [], outgoingRequests: [], roomInvites: [] }
+  }
+  const res = await fetch(`${getServerHttpUrl()}/friends`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = (await res.json().catch(() => ({}))) as Partial<FriendsOverviewResponse> & {
+    error?: string
+  }
+  if (!res.ok) {
+    throw new Error(data.error || 'Gagal memuat daftar teman.')
+  }
+  return {
+    friends: Array.isArray(data.friends) ? data.friends : [],
+    incomingRequests: Array.isArray(data.incomingRequests) ? data.incomingRequests : [],
+    outgoingRequests: Array.isArray(data.outgoingRequests) ? data.outgoingRequests : [],
+    roomInvites: Array.isArray(data.roomInvites) ? data.roomInvites : [],
+  }
+}
+
+export async function sendFriendRequestApi(
+  username: string,
+  authToken?: string,
+): Promise<{ status: 'pending' | 'accepted'; targetUsername: string }> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) throw new Error('Login terlebih dahulu untuk menambahkan teman.')
+  const res = await fetch(`${getServerHttpUrl()}/friends/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ username }),
+  })
+  const data = (await res.json().catch(() => ({}))) as {
+    status?: 'pending' | 'accepted'
+    targetUsername?: string
+    error?: string
+  }
+  if (!res.ok) throw new Error(data.error || 'Gagal mengirim permintaan teman.')
+  return {
+    status: data.status ?? 'pending',
+    targetUsername: data.targetUsername ?? username,
+  }
+}
+
+export async function respondFriendRequestApi(
+  username: string,
+  accept: boolean,
+  authToken?: string,
+): Promise<{ status: 'accepted' | 'declined' }> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) throw new Error('Login terlebih dahulu.')
+  const res = await fetch(`${getServerHttpUrl()}/friends/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ username, accept }),
+  })
+  const data = (await res.json().catch(() => ({}))) as {
+    status?: 'accepted' | 'declined'
+    error?: string
+  }
+  if (!res.ok) throw new Error(data.error || 'Gagal memproses permintaan teman.')
+  return { status: data.status ?? (accept ? 'accepted' : 'declined') }
+}
+
+export async function removeFriendApi(username: string, authToken?: string): Promise<void> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) throw new Error('Login terlebih dahulu.')
+  const res = await fetch(`${getServerHttpUrl()}/friends/remove`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ username }),
+  })
+  const data = (await res.json().catch(() => ({}))) as { error?: string }
+  if (!res.ok) throw new Error(data.error || 'Gagal menghapus teman.')
+}
+
+export async function sendRoomInviteApi(
+  payload: {
+    toUsername: string
+    roomId: string
+    boardPreset?: 'standard_40' | 'mega_56' | 'jateng_56'
+  },
+  authToken?: string,
+): Promise<RoomInvitePayload> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) throw new Error('Login terlebih dahulu.')
+  const res = await fetch(`${getServerHttpUrl()}/friends/invite-room`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  })
+  const data = (await res.json().catch(() => ({}))) as {
+    invite?: RoomInvitePayload
+    error?: string
+  }
+  if (!res.ok || !data.invite) throw new Error(data.error || 'Gagal mengirim undangan room.')
+  return data.invite
+}
+
+export async function dismissRoomInviteApi(inviteId: string, authToken?: string): Promise<void> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) return
+  await fetch(`${getServerHttpUrl()}/friends/invite-room/dismiss`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ inviteId }),
+  }).catch(() => {})
+}
+
+export async function updateFriendPresenceApi(
+  roomId: string | null,
+  authToken?: string,
+): Promise<void> {
+  const token = authToken ?? getStoredAccountSession()?.authToken
+  if (!token) return
+  await fetch(`${getServerHttpUrl()}/friends/presence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ roomId }),
+  }).catch(() => {})
+}
+
+export type { FriendRequestEntry }

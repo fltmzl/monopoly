@@ -45,6 +45,40 @@ export interface GachaRollResponse {
   profile: PlayerAccountProfile
 }
 
+export interface FriendEntry {
+  username: string
+  equippedDice: DiceSkinId
+  totalWins: number
+  totalMatches: number
+  dominantTitle?: PlayerTitleId | null
+  online: boolean
+  roomId: string | null
+  since: number
+}
+
+export interface FriendRequestEntry {
+  username: string
+  equippedDice: DiceSkinId
+  totalWins: number
+  createdAt: number
+}
+
+export interface RoomInvitePayload {
+  id: string
+  fromUsername: string
+  roomId: string
+  boardPreset?: GameConfig['boardPreset']
+  createdAt: number
+  expiresAt: number
+}
+
+export interface FriendsOverviewResponse {
+  friends: FriendEntry[]
+  incomingRequests: FriendRequestEntry[]
+  outgoingRequests: FriendRequestEntry[]
+  roomInvites: RoomInvitePayload[]
+}
+
 export interface VictoryGachaEntry {
   playerId: string
   username: string

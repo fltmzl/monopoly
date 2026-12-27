@@ -189,6 +189,11 @@ export function LobbyModal() {
   const setLeaderboardOpen = useGameStore((s) => s.setLeaderboardOpen)
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
+  const setFriendsOpen = useGameStore((s) => s.setFriendsOpen)
+  const friendsOnlineCount = useGameStore((s) => s.friendsList.filter((f) => f.online).length)
+  const friendsBadgeCount = useGameStore(
+    (s) => s.incomingFriendRequests.length + s.incomingRoomInvites.length,
+  )
   const equipAccountDiceSkin = useGameStore((s) => s.equipAccountDiceSkin)
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
@@ -664,8 +669,28 @@ export function LobbyModal() {
           </button>
         </nav>
 
-        {/* Top-Right: Dice Gacha Pill, Fullscreen & Settings */}
+        {/* Top-Right: Friends, Dice Gacha Pill, Fullscreen & Settings */}
         <div className="pointer-events-auto order-2 flex shrink-0 items-center gap-1.5 short:order-3 sm:gap-2 md:order-3">
+          <button
+            type="button"
+            title="Teman & Undangan Room"
+            onClick={() => setFriendsOpen(true)}
+            className="relative flex cursor-pointer items-center gap-1 rounded-full border-2 border-white/60 bg-slate-950/80 px-2.5 py-1 text-[0.6875rem] font-extrabold text-emerald-200 shadow-lg backdrop-blur-sm transition hover:border-emerald-300 hover:text-white sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+          >
+            <Users className="h-3.5 w-3.5 text-emerald-300 sm:h-4 sm:w-4" />
+            <span className="hidden sm:inline short:hidden">Teman</span>
+            {accountProfile && friendsOnlineCount > 0 && (
+              <span className="rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[0.5625rem] font-black text-emerald-200">
+                {friendsOnlineCount}
+              </span>
+            )}
+            {friendsBadgeCount > 0 && (
+              <span className="animate-pulse rounded-full bg-rose-500 px-1.5 py-0.5 text-[0.5625rem] font-black text-white">
+                {friendsBadgeCount}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setDiceCollectionOpen(true)}
@@ -1283,6 +1308,15 @@ export function LobbyModal() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
+                      <GamePillButton
+                        tone="sky"
+                        onClick={() => setFriendsOpen(true)}
+                        title="Undang teman ke room ini"
+                        className="rounded-xl px-2.5 py-1.5"
+                      >
+                        <Users className="h-4 w-4" />
+                        <span className="hidden text-[11px] sm:inline">UNDANG</span>
+                      </GamePillButton>
                       {Boolean(localPlayerId) && (
                         <GamePillButton
                           tone="sky"

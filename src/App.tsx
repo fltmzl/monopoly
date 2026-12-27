@@ -24,6 +24,8 @@ import { DiceCollectionModal } from './ui/DiceCollectionModal'
 import { DuelRPSModal } from './ui/DuelRPSModal'
 import { EventBanner } from './ui/EventBanner'
 import { FreeParkingModal } from './ui/FreeParkingModal'
+import { FriendsModal } from './ui/FriendsModal'
+import { FriendsNotificationOverlay } from './ui/FriendsNotificationOverlay'
 import { DeviceHandedOffOverlay, HandoffQRModal } from './ui/HandoffQRModal'
 import { HisokaNenImpactOverlay } from './ui/HisokaNenImpactOverlay'
 import { InvestorOfferModal } from './ui/InvestorOfferModal'
@@ -408,6 +410,8 @@ export function App() {
       <DiceCollectionModal />
       <LeaderboardModal />
       <ManualBookModal />
+      <FriendsModal />
+      <FriendsNotificationOverlay />
       <HandoffQRModal />
       <DeviceHandedOffOverlay />
       <HisokaNenImpactOverlay />
