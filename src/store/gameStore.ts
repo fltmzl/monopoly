@@ -3,6 +3,7 @@ import type { Room } from '@colyseus/sdk'
 import { soundFX } from '../audio/soundEffects'
 import { refreshIfOutdatedBuild } from '../versionCheck'
 import {
+  claimMilestoneDiceApi,
   clearHandedOffRoomInfo,
   clearSavedReconnectInfo,
   clearStoredAccountSession,
@@ -13,6 +14,7 @@ import {
   equipDiceSkinApi,
   fetchFriendsOverviewApi,
   fetchLeaderboardApi,
+  fetchLiveRoomsApi,
   fetchSavedSessions,
   fetchSessionAccountApi,
   getFriendsEventStreamUrl,
@@ -31,6 +33,7 @@ import {
   saveHandedOffRoomInfo,
   sendFriendRequestApi,
   sendRoomInviteApi,
+  spectateOnlineRoom,
   updateAccountPasswordApi,
   updateFriendPresenceApi,
   saveReconnectInfo,
@@ -44,6 +47,7 @@ import type {
   FriendRequestEntry,
   GachaRollResponse,
   LeaderboardEntry,
+  LiveRoomSummary,
   PendingClaimant,
   PlayerAccountProfile,
   PublicSavedSeatBinding,
@@ -1174,6 +1178,10 @@ interface GameStoreState {
   onlineHostSessionId: string | null
   onlineSessionId: string | null
   localPlayerId: string | null
+  isSpectating: boolean
+  onlineSpectatorCount: number
+  liveRooms: LiveRoomSummary[]
+  liveRoomsLoading: boolean
   onlineSeats: RoomSeat[]
   onlineMaxPlayers: number
   onlineGameConfig: GameConfig
@@ -1250,6 +1258,8 @@ interface GameStoreState {
   // Multiplayer Online actions
   createAndJoinOnlineRoom: (options: ClientJoinOptions) => Promise<void>
   joinOnlineRoomByCode: (roomCode: string, options: ClientJoinOptions) => Promise<void>
+  spectateOnlineRoomByCode: (roomCode: string) => Promise<void>
+  refreshLiveRooms: () => Promise<void>
   attemptReconnectOnline: (tokenOrInfo: SavedReconnectInfo | string) => Promise<void>
   leaveOnlineRoom: () => Promise<void>
   updateOnlineProfile: (patch: {
@@ -1304,6 +1314,7 @@ interface GameStoreState {
   refreshLeaderboard: () => Promise<void>
   equipAccountDiceSkin: (diceId: DiceSkinId) => Promise<boolean>
   rollLobbyDiceGacha: () => Promise<GachaRollResponse | null>
+  claimMilestoneDicePick: (diceId: DiceSkinId) => Promise<PlayerAccountProfile | null>
 
   // Friends & Invites actions
   setFriendsOpen: (open: boolean) => void
@@ -1908,18 +1919,23 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     playerName: string,
     resumeKey?: string,
     roomSessionToken?: number,
+    isSpectator = false,
   ) {
     activeRoomInstance = room
     lastSyncedActionSeq = 0
     stateSyncRevision += 1
-    saveReconnectInfo(room, playerName, resumeKey)
+    if (!isSpectator) {
+      saveReconnectInfo(room, playerName, resumeKey)
+    }
     const activeToken = roomSessionToken ?? get().sessionToken
 
     room.onMessage<RoomWelcomePayload>('welcome', (payload) => {
+      const spectating = Boolean(payload.isSpectator) || isSpectator
       set({
         onlineRoomId: payload.roomId,
         onlineSessionId: payload.sessionId,
-        localPlayerId: payload.playerId,
+        localPlayerId: spectating ? null : payload.playerId,
+        isSpectating: spectating,
         onlineConnecting: false,
         onlineError: null,
       })
@@ -1929,18 +1945,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (activeRoomInstance !== room || get().sessionToken !== activeToken) return
       const currBefore = get()
       const prevScreen = currBefore.screen
+      const spectatingNow = Boolean(isSpectator || currBefore.isSpectating)
 
       const matchedSeat = snapshot.seats.find((s) => s.sessionId === currBefore.onlineSessionId)
       const isPending = snapshot.pendingClaimants.some(
         (c) => c.sessionId === currBefore.onlineSessionId,
       )
-      const effectivePlayerId = matchedSeat
-        ? matchedSeat.playerId
-        : isPending
-          ? ''
-          : currBefore.localPlayerId
+      const effectivePlayerId = spectatingNow
+        ? null
+        : matchedSeat
+          ? matchedSeat.playerId
+          : isPending
+            ? ''
+            : currBefore.localPlayerId
       const hasSeatedPlayer = Boolean(effectivePlayerId)
-      const isPlayingNow = snapshot.status === 'playing' && snapshot.game !== null && hasSeatedPlayer
+      const isPlayingNow =
+        snapshot.status === 'playing' &&
+        snapshot.game !== null &&
+        (hasSeatedPlayer || spectatingNow)
 
       if (isPlayingNow && snapshot.game && !currBefore.bgmMuted) {
         soundFX.startBgm()
@@ -1996,14 +2018,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
         let nextBanner = curr.activeBanner
         if (prevScreen === 'lobby' && isPlayingNow && normalizedGame) {
-          nextBanner = {
-            id: ++bannerCounter,
-            title: snapshot.isResumedRoom ? 'SESI DILANJUTKAN!' : 'MATCH ONLINE DIMULAI!',
-            subtitle: `${
-              normalizedGame.players[normalizedGame.currentPlayerIndex]?.name ?? 'Pemain'
-            } giliran sekarang!`,
-            tone: 'gold',
-          }
+          nextBanner = spectatingNow
+            ? {
+                id: ++bannerCounter,
+                title: 'MODE MENONTON (LIVE)',
+                subtitle: `Menyaksikan room #${snapshot.roomId} • Putaran #${normalizedGame.turnNumber}`,
+                tone: 'blue',
+              }
+            : {
+                id: ++bannerCounter,
+                title: snapshot.isResumedRoom ? 'SESI DILANJUTKAN!' : 'MATCH ONLINE DIMULAI!',
+                subtitle: `${
+                  normalizedGame.players[normalizedGame.currentPlayerIndex]?.name ?? 'Pemain'
+                } giliran sekarang!`,
+                tone: 'gold',
+              }
         } else if (justStartedComposing && normalizedGame) {
           const composer = normalizedGame.players.find((p) => p.id === nextComposingId)
           if (composer) {
@@ -2018,6 +2047,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
 
         const shouldRevealRandomSkills =
+          !spectatingNow &&
           prevScreen === 'lobby' &&
           isPlayingNow &&
           Boolean(normalizedGame) &&
@@ -2041,6 +2071,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineRoomStatus: snapshot.status,
           onlineHostSessionId: snapshot.hostSessionId,
           localPlayerId: effectivePlayerId,
+          isSpectating: spectatingNow,
+          onlineSpectatorCount: snapshot.spectatorCount ?? 0,
           onlineMaxPlayers: snapshot.maxPlayers,
           onlineGameConfig: nextOnlineConfig,
           onlineTeamColors: snapshot.teamColors ?? curr.onlineTeamColors,
@@ -2418,9 +2450,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         return
       }
       clearOnlinePendingTimer()
-      if (code === 4000) {
-        clearSavedReconnectInfo(room.reconnectionToken)
+      if (code === 4000 || isSpectator || get().isSpectating) {
+        if (!isSpectator) {
+          clearSavedReconnectInfo(room.reconnectionToken)
+        }
         stateSyncRevision += 1
+        const wasSpectator = isSpectator || get().isSpectating
         set((s) => ({
           screen: 'lobby',
           playMode: 'local',
@@ -2431,6 +2466,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           onlineHostSessionId: null,
           onlineSessionId: null,
           localPlayerId: null,
+          isSpectating: false,
+          onlineSpectatorCount: 0,
           onlineSeats: [],
           onlineSaveId: null,
           onlineIsResumedRoom: false,
@@ -2445,8 +2482,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           drawnCardPopup: null,
           activeDiceSim: null,
           pathTrailTileIds: [],
-          onlineError:
-            'Koneksi room diputus (akun masuk di tab/perangkat lain atau sesi telah dilanjutkan).',
+          onlineError: wasSpectator
+            ? 'Pertandingan yang ditonton telah berakhir atau terputus.'
+            : 'Koneksi room diputus (akun masuk di tab/perangkat lain atau sesi telah dilanjutkan).',
           sessionToken: s.sessionToken + 1,
         }))
       } else {
@@ -2520,6 +2558,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     onlineHostSessionId: null,
     onlineSessionId: null,
     localPlayerId: null,
+    isSpectating: false,
+    onlineSpectatorCount: 0,
+    liveRooms: [],
+    liveRoomsLoading: false,
     onlineSeats: [],
     onlineMaxPlayers: 4,
     onlineGameConfig: { ...DEFAULT_GAME_CONFIG },
@@ -2686,7 +2728,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (state.isAnimating || state.onlinePendingAction || localDispatchInFlight) return
 
       if (state.playMode === 'online') {
-        if (state.onlinePausedByHost || !activeRoomInstance) return
+        if (state.isSpectating || state.onlinePausedByHost || !activeRoomInstance) return
         const sentToken = state.sessionToken
         clearOnlinePendingTimer()
         set({ onlinePendingAction: true })
@@ -2789,11 +2831,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const nextToken = get().sessionToken + 1
         set({
           playMode: 'online',
+          isSpectating: false,
+          onlineSpectatorCount: 0,
           onlineSessionId: room.sessionId,
           onlineRoomId: room.roomId,
           sessionToken: nextToken,
         })
-        bindRoomListeners(room, options.name ?? 'Pemain', resumeKey, nextToken)
+        bindRoomListeners(room, options.name ?? 'Pemain', resumeKey, nextToken, false)
       } catch (err) {
         set({
           onlineConnecting: false,
@@ -2801,6 +2845,62 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             err instanceof Error
               ? `Gagal masuk room: ${err.message}`
               : 'Kode room tidak ditemukan atau penuh.',
+        })
+      }
+    },
+
+    refreshLiveRooms: async () => {
+      set({ liveRoomsLoading: true })
+      try {
+        const rooms = await fetchLiveRoomsApi()
+        set({ liveRooms: rooms, liveRoomsLoading: false })
+      } catch {
+        set({ liveRoomsLoading: false })
+      }
+    },
+
+    spectateOnlineRoomByCode: async (roomCode) => {
+      if (await refreshIfOutdatedBuild()) return
+      await leaveActiveRoomSafely()
+      clearOnlinePendingTimer()
+      localDispatchInFlight = false
+      pendingTeamModeServerCheck = false
+      stateSyncRevision += 1
+      lastSyncedActionSeq = 0
+      set({
+        onlineConnecting: true,
+        onlinePendingAction: false,
+        onlineError: null,
+        isSpectating: true,
+        onlineSpectatorCount: 0,
+        isAnimating: false,
+        isRollingDice: false,
+        tradeModalOpen: false,
+        amnestyModalOpen: false,
+        drawnCardPopup: null,
+        activeDiceSim: null,
+        pathTrailTileIds: [],
+      })
+      try {
+        const { room } = await spectateOnlineRoom(roomCode)
+        const nextToken = get().sessionToken + 1
+        set({
+          playMode: 'online',
+          isSpectating: true,
+          localPlayerId: null,
+          onlineSessionId: room.sessionId,
+          onlineRoomId: room.roomId,
+          sessionToken: nextToken,
+        })
+        bindRoomListeners(room, 'Penonton', undefined, nextToken, true)
+      } catch (err) {
+        set({
+          onlineConnecting: false,
+          isSpectating: false,
+          onlineError:
+            err instanceof Error
+              ? `Gagal menonton room: ${err.message}`
+              : 'Pertandingan tidak ditemukan atau sudah selesai.',
         })
       }
     },
@@ -2862,6 +2962,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         onlineHostSessionId: null,
         onlineSessionId: null,
         localPlayerId: null,
+        isSpectating: false,
+        onlineSpectatorCount: 0,
         onlineSeats: [],
         chatMessages: [],
         liveChatToasts: [],
@@ -3091,6 +3193,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       } catch (err) {
         set({
           accountError: err instanceof Error ? err.message : 'Gagal membuka gacha dadu.',
+        })
+        return null
+      }
+    },
+
+    claimMilestoneDicePick: async (diceId) => {
+      const token = get().accountAuthToken ?? getStoredAccountSession()?.authToken
+      if (!token) {
+        set({ accountError: 'Silakan login terlebih dahulu.' })
+        return null
+      }
+      try {
+        const profile = await claimMilestoneDiceApi(token, diceId)
+        set({ accountProfile: profile, accountError: null })
+        return profile
+      } catch (err) {
+        set({
+          accountError: err instanceof Error ? err.message : 'Gagal menukarkan dadu pilihan.',
         })
         return null
       }

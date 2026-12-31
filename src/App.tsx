@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { DoorOpen, Eye, RefreshCw } from 'lucide-react'
 import { soundFX } from './audio/soundEffects'
 import { updateManagedTextureAnisotropy } from './scene/boardTextures'
 import { MonopolyScene } from './scene/MonopolyScene'
@@ -49,6 +49,9 @@ export function App() {
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const playMode = useGameStore((s) => s.playMode)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
+  const isSpectating = useGameStore((s) => s.isSpectating)
+  const onlineRoomId = useGameStore((s) => s.onlineRoomId)
+  const onlineSpectatorCount = useGameStore((s) => s.onlineSpectatorCount)
   const onlinePausedByHost = useGameStore((s) => s.onlinePausedByHost)
   const onlineError = useGameStore((s) => s.onlineError)
   const sessionPausedNotice = useGameStore((s) => s.sessionPausedNotice)
@@ -333,10 +336,35 @@ export function App() {
           <PlayerHUD />
           <TopControls />
           {import.meta.env.DEV && <DevPanel />}
-          {playMode === 'online' && <ChatEmoteDock />}
+          {playMode === 'online' && !isSpectating && <ChatEmoteDock />}
           <EventBanner />
           <TileInspector />
-          <ActionDeck />
+          {!isSpectating && <ActionDeck />}
+          {playMode === 'online' && isSpectating && (
+            <div className="pointer-events-auto fixed bottom-3 left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 items-center gap-2.5 rounded-full border-2 border-sky-400/70 bg-slate-950/92 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md">
+              <span className="flex items-center gap-1.5 text-sky-200">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
+                <Eye className="h-3.5 w-3.5 text-sky-300" />
+                <span>MENONTON LIVE</span>
+              </span>
+              {onlineRoomId && (
+                <span className="hidden rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-amber-300 sm:inline">
+                  #{onlineRoomId}
+                </span>
+              )}
+              <span className="hidden text-[11px] font-bold text-slate-300 sm:inline">
+                • {onlineSpectatorCount} penonton
+              </span>
+              <button
+                type="button"
+                onClick={() => void leaveOnlineRoom()}
+                className="flex cursor-pointer items-center gap-1 rounded-full bg-rose-500/90 px-3 py-1 text-[11px] font-extrabold text-white shadow transition hover:bg-rose-400"
+              >
+                <DoorOpen className="h-3.5 w-3.5" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          )}
           <BuyPropertyModal />
           <AuctionModal />
           <FreeParkingModal />

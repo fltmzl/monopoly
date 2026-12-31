@@ -24,12 +24,15 @@ export function DiceCollectionModal() {
   const accountProfile = useGameStore((s) => s.accountProfile)
   const equipAccountDiceSkin = useGameStore((s) => s.equipAccountDiceSkin)
   const rollLobbyDiceGacha = useGameStore((s) => s.rollLobbyDiceGacha)
+  const claimMilestoneDicePick = useGameStore((s) => s.claimMilestoneDicePick)
+  const accountError = useGameStore((s) => s.accountError)
 
   const [selectedId, setSelectedId] = useState<DiceSkinId>('magic_moon')
   const [rolling, setRolling] = useState(false)
   const [spinPreviewId, setSpinPreviewId] = useState<DiceSkinId>('magic_moon')
   const [lastWonId, setLastWonId] = useState<DiceSkinId | null>(null)
   const [gachaMessage, setGachaMessage] = useState<string | null>(null)
+  const [claimingMilestone, setClaimingMilestone] = useState(false)
 
   useEffect(() => {
     if (accountProfile?.equippedDice && accountProfile.equippedDice !== 'classic_ivory') {
@@ -56,7 +59,22 @@ export function DiceCollectionModal() {
   const isUnlocked = unlockedSet.has(previewMeta.id)
   const isEquipped = accountProfile?.equippedDice === previewMeta.id
   const tickets = accountProfile?.availableGachaTickets ?? 0
+  const milestonePicks = accountProfile?.availableMilestoneDicePicks ?? 0
+  const winsInCurrentCycle = accountProfile ? accountProfile.totalWins % 10 : 0
   const allCollected = unlockedSet.size >= DICE_SKINS.length
+
+  const handleClaimMilestone = async () => {
+    if (!accountProfile || rolling || claimingMilestone || milestonePicks < 1 || isUnlocked) return
+    setClaimingMilestone(true)
+    setGachaMessage(null)
+    const updated = await claimMilestoneDicePick(previewMeta.id)
+    setClaimingMilestone(false)
+    if (!updated) return
+    setLastWonId(previewMeta.id)
+    setGachaMessage(
+      `🏆 Berhasil menukar 10× Win! ${previewMeta.name} (${previewRarity.label}) sekarang milikmu!`,
+    )
+  }
 
   const handleRollGacha = async () => {
     if (!accountProfile || rolling || tickets < 1 || allCollected) return
@@ -98,8 +116,8 @@ export function DiceCollectionModal() {
               </h2>
             </div>
             <p className="mt-0.5 text-xs font-semibold text-slate-300">
-              1 Dadu Bawaan + {GACHA_DICE_SKINS.length} Dadu Eksklusif Gacha • Setiap menang Multiplayer (min. 2 manusia)
-              langsung dapat 1× buka Gacha!
+              1 Dadu Bawaan + {GACHA_DICE_SKINS.length} Dadu Eksklusif • Setiap menang Multiplayer (min. 2 manusia)
+              dapat 1× Gacha, dan setiap kelipatan 10× Win bisa pilih bebas 1 dadu!
             </p>
           </div>
           <button
@@ -148,9 +166,37 @@ export function DiceCollectionModal() {
               </p>
             </div>
 
-            {gachaMessage && (
-              <div className="rounded-xl border border-amber-300/50 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-200">
-                {gachaMessage}
+            {(gachaMessage || accountError) && (
+              <div
+                className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
+                  accountError && !gachaMessage
+                    ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                    : 'border-amber-300/50 bg-amber-500/15 text-amber-200'
+                }`}
+              >
+                {gachaMessage ?? accountError}
+              </div>
+            )}
+
+            {accountProfile && !allCollected && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                  milestonePicks > 0
+                    ? 'border-emerald-400/60 bg-emerald-950/45 text-emerald-100'
+                    : 'border-white/10 bg-slate-900/75 text-slate-300'
+                }`}
+              >
+                {milestonePicks > 0 ? (
+                  <span>
+                    🏆 Punya <strong className="text-amber-300">{milestonePicks}× Tukar Bebas</strong>{' '}
+                    (kelipatan 10 Win)! Klik dadu terkunci di bawah lalu tukar!
+                  </span>
+                ) : (
+                  <span>
+                    🎯 Tukar Dadu Pilihanmu tiap kelipatan 10 Win Multiplayer:{' '}
+                    <strong className="text-amber-300">{winsInCurrentCycle}/10 Win</strong>
+                  </span>
+                )}
               </div>
             )}
 
@@ -164,6 +210,18 @@ export function DiceCollectionModal() {
                 >
                   <Check className="h-3.5 w-3.5" />
                   PAKAI DADU INI
+                </GameButton>
+              )}
+
+              {accountProfile && milestonePicks > 0 && !isUnlocked && (
+                <GameButton
+                  variant="green"
+                  size="sm"
+                  disabled={rolling || claimingMilestone}
+                  onClick={() => void handleClaimMilestone()}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {claimingMilestone ? 'MENUKAR...' : `TUKAR DADU INI (${milestonePicks}×)`}
                 </GameButton>
               )}
 

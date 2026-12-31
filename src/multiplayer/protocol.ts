@@ -18,6 +18,8 @@ export interface PlayerAccountProfile {
   totalMatches: number
   gachaDrawsUsed: number
   availableGachaTickets: number
+  milestoneClaimsUsed?: number
+  availableMilestoneDicePicks?: number
   lastColor: string | null
   lastToken: TokenShape | null
   dominantTitle?: PlayerTitleId | null
@@ -201,12 +203,32 @@ export interface RoomSnapshot {
   victoryGacha: VictoryGachaState | null
   turnRemainingMs?: number | null
   afkTurnPlayerId?: string | null
+  spectatorCount?: number
+}
+
+export interface LiveRoomPlayerSummary {
+  name: string
+  color: string
+  isBot: boolean
+  bankrupt: boolean
+}
+
+export interface LiveRoomSummary {
+  roomId: string
+  boardPreset: GameConfig['boardPreset']
+  turnNumber: number
+  phase: GameState['phase']
+  playerCount: number
+  humanCount: number
+  spectatorCount: number
+  players: LiveRoomPlayerSummary[]
 }
 
 export interface RoomWelcomePayload {
   roomId: string
   sessionId: string
   playerId: string
+  isSpectator?: boolean
 }
 
 export interface RoomSessionPausedPayload {
@@ -249,6 +271,7 @@ export interface ClientJoinOptions {
   resumeKey?: string
   resumeSaveId?: string
   handoffToken?: string
+  spectate?: boolean
 }
 
 export const DEFAULT_SEAT_COLORS = PLAYER_COLORS.slice(0, 8)

@@ -38,6 +38,7 @@ import {
   type PublicSavedSeatBinding,
   type RoomActionResultPayload,
   type RoomHandedOffPayload,
+  type RoomWelcomePayload,
   type RoomHandoffTokenPayload,
   type RoomSeat,
   type RoomSessionPausedPayload,
@@ -90,8 +91,10 @@ const BOT_NAMES = ['Baron', 'Mina', 'Rex', 'Kira', 'Zane', 'Luna', 'Bimo', 'Vivi
 
 export class MonopolyRoom extends Room {
   private static activeRoomsBySaveId = new Map<string, MonopolyRoom>()
+  private static liveRooms = new Map<string, MonopolyRoom>()
 
   private status: 'waiting' | 'playing' = 'waiting'
+  private spectatorSessionIds = new Set<string>()
   private hostSessionId: string | null = null
   private hostAccountUsername: string | null = null
   private maxSeats = 4
@@ -133,9 +136,10 @@ export class MonopolyRoom extends Room {
 
   onCreate(options: ClientJoinOptions = {}) {
     this.roomId = generateRoomCode()
+    MonopolyRoom.liveRooms.set(this.roomId, this)
     // Keep transport maxClients higher than maxSeats so Colyseus doesn't auto-lock
-    // during fast F5 refresh races or resumeKey reclaims; maxSeats is enforced in onJoin().
-    this.maxClients = MAX_PLAYERS * 2
+    // during fast F5 refresh races, resumeKey reclaims, or live spectators; maxSeats is enforced in onJoin().
+    this.maxClients = MAX_PLAYERS * 2 + 24
 
     if (options.resumeSaveId) {
       const saved = defaultSaveStore.loadSave(options.resumeSaveId)
@@ -192,6 +196,51 @@ export class MonopolyRoom extends Room {
     })
 
     this.registerMessageHandlers()
+  }
+
+  static listPublicLiveRooms(): {
+    roomId: string
+    boardPreset: GameConfig['boardPreset']
+    turnNumber: number
+    phase: GameState['phase']
+    playerCount: number
+    humanCount: number
+    spectatorCount: number
+    players: { name: string; color: string; isBot: boolean; bankrupt: boolean }[]
+  }[] {
+    const out: {
+      roomId: string
+      boardPreset: GameConfig['boardPreset']
+      turnNumber: number
+      phase: GameState['phase']
+      playerCount: number
+      humanCount: number
+      spectatorCount: number
+      players: { name: string; color: string; isBot: boolean; bankrupt: boolean }[]
+    }[] = []
+    for (const room of MonopolyRoom.liveRooms.values()) {
+      if (room.supersededByResumedRoom || room.pausedByHost) continue
+      if (room.status !== 'playing' || !room.gameState) continue
+      if (room.gameState.phase === 'game_over') continue
+      if (!room.hasConnectedClient()) continue
+      const humanCount = room.seats.slice(0, room.maxSeats).filter((s) => s.filled && !s.isBot && s.connected).length
+      out.push({
+        roomId: room.roomId,
+        boardPreset: room.gameConfig.boardPreset ?? 'standard_40',
+        turnNumber: room.gameState.turnNumber,
+        phase: room.gameState.phase,
+        playerCount: room.gameState.players.length,
+        humanCount,
+        spectatorCount: room.spectatorSessionIds.size,
+        players: room.gameState.players.map((p) => ({
+          name: p.name,
+          color: p.color,
+          isBot: p.isBot,
+          bankrupt: p.bankrupt,
+        })),
+      })
+    }
+    return out.sort((a, b) => b.humanCount - a.humanCount || b.turnNumber - a.turnNumber)
   }
 
   static getActiveRoomMeta(saveId: string): {
@@ -1462,6 +1511,26 @@ export class MonopolyRoom extends Room {
       throw new Error('Sesi room ini telah disimpan & dijeda. Lanjutkan dari daftar Sesi Tersimpan.')
     }
 
+    // Strict read-only Spectator mode (no login required, never touches seats or game state)
+    if (options.spectate) {
+      if (this.status !== 'playing' || !this.gameState) {
+        throw new Error('Room ini belum memulai pertandingan untuk ditonton.')
+      }
+      if (this.spectatorSessionIds.size >= 24) {
+        throw new Error('Kapasitas penonton di room ini sedang penuh.')
+      }
+      this.spectatorSessionIds.add(client.sessionId)
+      client.send('welcome', {
+        roomId: this.roomId,
+        sessionId: client.sessionId,
+        playerId: '',
+        isSpectator: true,
+      } satisfies RoomWelcomePayload)
+      client.send('room_snapshot', this.getSnapshot())
+      this.broadcastSnapshot()
+      return
+    }
+
     const superAdminLower = (process.env.SUPERADMIN_USERNAME ?? '').trim().toLowerCase()
     if (superAdminLower) {
       const tokenProfile = options.authToken
@@ -1759,6 +1828,11 @@ export class MonopolyRoom extends Room {
   }
 
   async onLeave(client: Client, code?: number) {
+    if (this.spectatorSessionIds.has(client.sessionId)) {
+      this.spectatorSessionIds.delete(client.sessionId)
+      this.broadcastSnapshot()
+      return
+    }
     const pendingIdx = this.pendingClaimants.findIndex((c) => c.sessionId === client.sessionId)
     if (pendingIdx !== -1) {
       this.pendingClaimants.splice(pendingIdx, 1)
@@ -1855,6 +1929,10 @@ export class MonopolyRoom extends Room {
     this.handoffTokens.clear()
     this.seatAuthorizedKeys.clear()
     this.lastRollClientAt.clear()
+    this.spectatorSessionIds.clear()
+    if (MonopolyRoom.liveRooms.get(this.roomId) === this) {
+      MonopolyRoom.liveRooms.delete(this.roomId)
+    }
     if (this.saveId && MonopolyRoom.activeRoomsBySaveId.get(this.saveId) === this) {
       MonopolyRoom.activeRoomsBySaveId.delete(this.saveId)
     }

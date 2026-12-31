@@ -374,4 +374,54 @@ describe('SQLite Leaderboard, Auth & Dice Gacha Store', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('grants 1 free chosen dice pick every 10 multiplayer wins and prevents duplicate claims', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monopoly-lb-milestone-'))
+    const store = createLeaderboardStore(join(dir, 'test.sqlite'))
+    try {
+      const p1 = store.registerUsername('KilluaFan', 'pass1234')
+      store.registerUsername('GonFan', 'pass1234')
+
+      for (let i = 1; i <= 9; i += 1) {
+        store.recordMultiplayerMatchResult({
+          matchId: `ms-match-${i}`,
+          roomCode: 'MS01',
+          humanUsernames: ['KilluaFan', 'GonFan'],
+          winnerUsername: 'KilluaFan',
+          playerCount: 2,
+          turnNumber: 20,
+        })
+      }
+
+      expect(store.getProfileByToken(p1.authToken)?.availableMilestoneDicePicks).toBe(0)
+      expect(() => store.claimMilestoneDice(p1.authToken, 'killua')).toThrowError(AccountStoreError)
+
+      // 10th multiplayer win unlocks 1x milestone pick
+      store.recordMultiplayerMatchResult({
+        matchId: 'ms-match-10',
+        roomCode: 'MS01',
+        humanUsernames: ['KilluaFan', 'GonFan'],
+        winnerUsername: 'KilluaFan',
+        playerCount: 2,
+        turnNumber: 20,
+      })
+      expect(store.getProfileByToken(p1.authToken)?.availableMilestoneDicePicks).toBe(1)
+
+      // Claiming already-owned starter dice fails without consuming ticket
+      expect(() => store.claimMilestoneDice(p1.authToken, 'classic_ivory')).toThrowError(
+        AccountStoreError,
+      )
+
+      // Claiming chosen locked Mythic dice succeeds & consumes 1 milestone pick
+      const afterClaim = store.claimMilestoneDice(p1.authToken, 'killua')
+      expect(afterClaim.unlockedDice).toContain('killua')
+      expect(afterClaim.availableMilestoneDicePicks).toBe(0)
+      expect(afterClaim.milestoneClaimsUsed).toBe(1)
+      // Regular gacha tickets remain intact (10)
+      expect(afterClaim.availableGachaTickets).toBe(10)
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

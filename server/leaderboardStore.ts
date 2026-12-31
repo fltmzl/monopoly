@@ -41,6 +41,7 @@ interface RawProfileRow {
   total_wins: number
   total_matches: number
   gacha_draws_used: number
+  milestone_claims_used?: number
   last_win_at: number | null
   created_at: number
   updated_at: number
@@ -296,6 +297,11 @@ export function createLeaderboardStore(customDbPath?: string) {
       'ALTER TABLE player_profiles ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;',
     )
   }
+  if (!existingCols.has('milestone_claims_used')) {
+    db.exec(
+      'ALTER TABLE player_profiles ADD COLUMN milestone_claims_used INTEGER NOT NULL DEFAULT 0;',
+    )
+  }
 
   function getUnlockedDice(usernameLower: string): DiceSkinId[] {
     const rows = db
@@ -359,6 +365,12 @@ export function createLeaderboardStore(customDbPath?: string) {
     const gachaDrawsUsed = Math.max(0, Number(row.gacha_draws_used) || 0)
     // 1x multiplayer win = 1x gacha ticket
     const availableGachaTickets = Math.max(0, totalWins - gachaDrawsUsed)
+    const milestoneClaimsUsed = Math.max(0, Number(row.milestone_claims_used) || 0)
+    // Every 10 multiplayer wins grants 1x free choice of any locked dice
+    const availableMilestoneDicePicks = Math.max(
+      0,
+      Math.floor(totalWins / 10) - milestoneClaimsUsed,
+    )
     const { dominantTitle, titleCounts } = getTitleSummaryForUser(row.username_lower)
 
     return {
@@ -369,6 +381,8 @@ export function createLeaderboardStore(customDbPath?: string) {
       totalMatches,
       gachaDrawsUsed,
       availableGachaTickets,
+      milestoneClaimsUsed,
+      availableMilestoneDicePicks,
       lastColor: row.last_color,
       lastToken: (row.last_token as TokenShape | null) ?? null,
       dominantTitle,
@@ -853,6 +867,50 @@ export function createLeaderboardStore(customDbPath?: string) {
       throw new AccountStoreError('Pemenang tidak valid.', 400)
     }
     return executeGachaForUsernameLower(cleanLower, matchId)
+  }
+
+  function claimMilestoneDice(token: unknown, rawDiceId: unknown): PlayerAccountProfile {
+    const profile = getProfileByToken(token)
+    if (!profile) {
+      throw new AccountStoreError('Sesi akun tidak valid. Silakan login ulang.', 401)
+    }
+    if (!isValidDiceSkinId(rawDiceId)) {
+      throw new AccountStoreError('Skin dadu yang dipilih tidak valid.', 400)
+    }
+    const usernameLower = profile.username.toLowerCase()
+    return runInTransaction(() => {
+      const row = findRowByLower(usernameLower)
+      if (!row) {
+        throw new AccountStoreError('Akun tidak ditemukan.', 404)
+      }
+      const totalWins = Math.max(0, Number(row.total_wins) || 0)
+      const claimsUsed = Math.max(0, Number(row.milestone_claims_used) || 0)
+      const available = Math.max(0, Math.floor(totalWins / 10) - claimsUsed)
+      if (available < 1) {
+        const nextGoal = (Math.floor(totalWins / 10) + 1) * 10
+        throw new AccountStoreError(
+          `Belum cukup kemenangan multiplayer! Butuh ${nextGoal} Win untuk tukar dadu pilihanmu.`,
+          400,
+        )
+      }
+      const unlockedSet = new Set(getUnlockedDice(usernameLower))
+      if (unlockedSet.has(rawDiceId)) {
+        throw new AccountStoreError('Dadu ini sudah kamu miliki. Pilih dadu lain yang masih terkunci!', 409)
+      }
+      const now = Date.now()
+      db.prepare(
+        `INSERT OR IGNORE INTO player_dice_unlocks (username_lower, dice_id, unlocked_at, source)
+         VALUES (?, ?, ?, 'milestone_10_wins')`,
+      ).run(usernameLower, rawDiceId, now)
+
+      db.prepare(
+        `UPDATE player_profiles
+         SET milestone_claims_used = COALESCE(milestone_claims_used, 0) + 1, updated_at = ?
+         WHERE username_lower = ?`,
+      ).run(now, usernameLower)
+
+      return hydrateProfile(findRowByLower(usernameLower)!)
+    })
   }
 
   function recordMultiplayerMatchResult(input: RecordMatchInput): RecordMatchOutcome {
@@ -1530,6 +1588,7 @@ export function createLeaderboardStore(customDbPath?: string) {
     syncProfileAppearance,
     equipDiceSkin,
     rollDiceGacha,
+    claimMilestoneDice,
     rollVictoryGachaByRoom,
     recordMatchStartParticipants,
     recordMultiplayerMatchResult,

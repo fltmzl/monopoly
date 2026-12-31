@@ -11,6 +11,7 @@ import {
   Dices,
   DoorOpen,
   Download,
+  Eye,
   Gift,
   Home,
   Loader2,
@@ -20,6 +21,7 @@ import {
   Palette,
   Play,
   QrCode,
+  Radio,
   RefreshCw,
   Save,
   Settings,
@@ -159,10 +161,14 @@ export function LobbyModal() {
   const onlinePendingClaimants = useGameStore((s) => s.onlinePendingClaimants)
   const savedSessions = useGameStore((s) => s.savedSessions)
   const savedSessionsLoading = useGameStore((s) => s.savedSessionsLoading)
+  const liveRooms = useGameStore((s) => s.liveRooms)
+  const liveRoomsLoading = useGameStore((s) => s.liveRoomsLoading)
   const gameTurnNumber = useGameStore((s) => s.game.turnNumber)
 
   const createAndJoinOnlineRoom = useGameStore((s) => s.createAndJoinOnlineRoom)
   const joinOnlineRoomByCode = useGameStore((s) => s.joinOnlineRoomByCode)
+  const spectateOnlineRoomByCode = useGameStore((s) => s.spectateOnlineRoomByCode)
+  const refreshLiveRooms = useGameStore((s) => s.refreshLiveRooms)
   const attemptReconnectOnline = useGameStore((s) => s.attemptReconnectOnline)
   const leaveOnlineRoom = useGameStore((s) => s.leaveOnlineRoom)
   const updateOnlineProfile = useGameStore((s) => s.updateOnlineProfile)
@@ -304,6 +310,16 @@ export function LobbyModal() {
       void refreshSavedSessions()
     }
   }, [screen, tab, section, onlineRoomId, accountProfile?.username, refreshSavedSessions])
+
+  useEffect(() => {
+    if (screen !== 'lobby' || onlineRoomId) return
+    void refreshLiveRooms()
+    if (section !== 'sesi') return
+    const timer = window.setInterval(() => {
+      void refreshLiveRooms()
+    }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [screen, section, onlineRoomId, refreshLiveRooms])
 
   useEffect(() => {
     if (!onlineRoomId || !localPlayerId) return
@@ -626,15 +642,20 @@ export function LobbyModal() {
             {
               id: 'sesi' as const,
               label:
-                accountProfile && savedSessions.length > 0
-                  ? `Sesi (${savedSessions.length})`
-                  : 'Sesi',
+                liveRooms.length > 0
+                  ? `Live (${liveRooms.length})`
+                  : accountProfile && savedSessions.length > 0
+                    ? `Sesi (${savedSessions.length})`
+                    : 'Live & Sesi',
               shortLabel:
-                accountProfile && savedSessions.length > 0
-                  ? `Sesi(${savedSessions.length})`
-                  : 'Sesi',
-              icon: Save,
+                liveRooms.length > 0
+                  ? `Live(${liveRooms.length})`
+                  : accountProfile && savedSessions.length > 0
+                    ? `Sesi(${savedSessions.length})`
+                    : 'Sesi',
+              icon: liveRooms.length > 0 ? Eye : Save,
               activeBg: 'bg-emerald-400 text-slate-950',
+              hasLiveDot: liveRooms.length > 0,
             },
           ].map((nav) => {
             const Icon = nav.icon
@@ -647,10 +668,13 @@ export function LobbyModal() {
                   setSection(nav.id)
                   setMobilePanelOpen(true)
                 }}
-                className={`flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 font-display text-[0.65rem] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:text-xs ${
+                className={`relative flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 font-display text-[0.65rem] font-extrabold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                   isActive ? `${nav.activeBg} shadow` : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
+                {'hasLiveDot' in nav && nav.hasLiveDot && (
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
+                )}
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate sm:hidden short:inline">{nav.shortLabel}</span>
                 <span className="hidden sm:inline short:hidden">{nav.label}</span>
@@ -2000,9 +2024,126 @@ export function LobbyModal() {
             </aside>
           )}
 
-          {/* TAB: SESI TERSIMPAN */}
+          {/* TAB: LIVE MATCH & SESI TERSIMPAN */}
           {section === 'sesi' && (
-            <aside className="pointer-events-auto max-h-[68dvh] w-full space-y-3 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md short:mx-auto short:max-h-[calc(100dvh-5.2rem)] short:max-w-[54rem] short:p-3 sm:p-4 desk:mx-0 desk:max-h-[calc(100dvh-10.5rem)] desk:w-[460px]">
+            <aside className="pointer-events-auto max-h-[68dvh] w-full space-y-4 overflow-y-auto rounded-3xl border-2 border-white/30 bg-slate-950/90 p-3.5 shadow-2xl backdrop-blur-md short:mx-auto short:max-h-[calc(100dvh-5.2rem)] short:max-w-[54rem] short:p-3 sm:p-4 desk:mx-0 desk:max-h-[calc(100dvh-10.5rem)] desk:w-[460px]">
+              {/* SECTION 1: PUBLIC LIVE MATCHES (SPECTATOR / WATCH ONLY — NO LOGIN REQUIRED, STRICT READ-ONLY) */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                  <div>
+                    <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-sky-300">
+                      <Radio className="h-4 w-4 animate-pulse text-rose-400" />
+                      <span>Pertandingan Live (Tonton)</span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-300">
+                      Tonton match yang sedang berjalan secara langsung (read-only, tanpa perlu login).
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <GamePillButton
+                      tone="slate"
+                      onClick={() => void refreshLiveRooms()}
+                      className="rounded-xl px-2 py-1 text-[11px]"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${liveRoomsLoading ? 'animate-spin' : ''}`}
+                      />
+                    </GamePillButton>
+                    <button
+                      type="button"
+                      onClick={() => setSection('lobby')}
+                      className="cursor-pointer rounded-full bg-white/10 px-2.5 py-1 text-xs font-extrabold text-slate-200 hover:bg-white/20"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+
+                {liveRoomsLoading && liveRooms.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-4 text-xs font-bold text-slate-300">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Mencari pertandingan live...
+                  </div>
+                ) : liveRooms.length === 0 ? (
+                  <div className="rounded-2xl border border-white/10 bg-slate-900/65 px-4 py-4 text-center text-xs font-semibold text-slate-400">
+                    Belum ada pertandingan online yang sedang berlangsung saat ini.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {liveRooms.map((room) => {
+                      const mapLabel =
+                        room.boardPreset === 'jateng_56'
+                          ? 'Jawa Tengah'
+                          : room.boardPreset === 'mega_56'
+                            ? 'Tropical 56'
+                            : 'Klasik 40'
+                      return (
+                        <div
+                          key={room.roomId}
+                          className="rounded-2xl border border-sky-400/30 bg-slate-900/85 p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-black text-rose-300">
+                                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+                                  LIVE
+                                </span>
+                                <span className="font-mono text-xs font-extrabold text-sky-200">
+                                  #{room.roomId}
+                                </span>
+                                <GameBadge tone="sky">{mapLabel}</GameBadge>
+                                <GameBadge tone="amber">Putaran #{room.turnNumber}</GameBadge>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-slate-400">
+                                <span>{room.playerCount} pemain ({room.humanCount} manusia)</span>
+                                <span className="inline-flex items-center gap-1 text-sky-300">
+                                  <Eye className="h-3 w-3" />
+                                  {room.spectatorCount} menonton
+                                </span>
+                              </div>
+                            </div>
+
+                            <GameButton
+                              variant="blue"
+                              size="sm"
+                              disabled={onlineConnecting}
+                              onClick={() => {
+                                setSection('lobby')
+                                void spectateOnlineRoomByCode(room.roomId)
+                              }}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              TONTON
+                            </GameButton>
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {room.players.map((p, idx) => (
+                              <span
+                                key={`${room.roomId}-${idx}-${p.name}`}
+                                className={`inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950 px-2 py-0.5 text-[10px] font-bold ${
+                                  p.bankrupt ? 'text-slate-500 line-through' : 'text-slate-200'
+                                }`}
+                              >
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: p.color }}
+                                />
+                                <span className="max-w-[100px] truncate">{p.name}</span>
+                                {p.isBot && <span className="text-[9px] text-sky-300">BOT</span>}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 2: PRIVATE SAVED SESSIONS (STRICT AUTH & HOST/PARTICIPANT PERMISSIONS) */}
+              <div className="space-y-2.5 border-t border-white/15 pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div>
                   <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-emerald-300">
@@ -2042,13 +2183,6 @@ export function LobbyModal() {
                       </GamePillButton>
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setSection('lobby')}
-                    className="cursor-pointer rounded-full bg-white/10 px-2.5 py-1 text-xs font-extrabold text-slate-200 hover:bg-white/20"
-                  >
-                    ✕
-                  </button>
                 </div>
               </div>
 
@@ -2217,6 +2351,7 @@ export function LobbyModal() {
                   )})}
                 </div>
               )}
+              </div>
             </aside>
           )}
         </div>

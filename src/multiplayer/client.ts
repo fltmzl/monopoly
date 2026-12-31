@@ -6,6 +6,7 @@ import type {
   FriendsOverviewResponse,
   GachaRollResponse,
   LeaderboardEntry,
+  LiveRoomSummary,
   PlayerAccountProfile,
   RoomInvitePayload,
   SavedSessionPayload,
@@ -117,6 +118,13 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
     headers.Authorization = `Bearer ${token}`
   }
   return headers
+}
+
+export async function fetchLiveRoomsApi(): Promise<LiveRoomSummary[]> {
+  const res = await fetch(`${getServerHttpUrl()}/rooms/live`)
+  if (!res.ok) throw new Error('Gagal memuat daftar pertandingan live.')
+  const data = (await res.json()) as { rooms?: LiveRoomSummary[] }
+  return Array.isArray(data.rooms) ? data.rooms : []
 }
 
 export async function fetchSavedSessions(): Promise<SavedSessionSummary[]> {
@@ -332,6 +340,25 @@ export async function rollDiceGachaApi(
   return data as GachaRollResponse
 }
 
+export async function claimMilestoneDiceApi(
+  authToken: string,
+  diceId: DiceSkinId,
+): Promise<PlayerAccountProfile> {
+  const res = await fetch(`${getServerHttpUrl()}/gacha/claim-milestone`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({ diceId }),
+  })
+  const data = await readApiJson<{ profile?: PlayerAccountProfile }>(res)
+  if (!res.ok || !data.profile) {
+    throw new Error(data.error ?? 'Gagal menukarkan dadu pilihan.')
+  }
+  return data.profile
+}
+
 let cachedClient: Client | null = null
 
 export function getColyseusClient(): Client {
@@ -464,6 +491,13 @@ export async function joinOnlineRoom(
   const room = await client.joinById(cleanCode, { ...options, resumeKey, authToken })
   saveReconnectInfo(room, options.name ?? 'Pemain', resumeKey)
   return { room, resumeKey }
+}
+
+export async function spectateOnlineRoom(roomCode: string): Promise<{ room: Room }> {
+  const client = getColyseusClient()
+  const cleanCode = roomCode.trim().toUpperCase()
+  const room = await client.joinById(cleanCode, { spectate: true })
+  return { room }
 }
 
 export async function reconnectOnlineRoom(info: SavedReconnectInfo | string): Promise<{

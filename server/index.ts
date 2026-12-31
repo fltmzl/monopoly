@@ -830,6 +830,33 @@ const gameServer = new Server({
       },
     )
 
+    app.post(
+      '/gacha/claim-milestone',
+      async (
+        req: IncomingMessage,
+        res: { status: (code: number) => { json: (body: unknown) => void }; json: (body: unknown) => void },
+      ) => {
+        try {
+          const token = extractBearerToken(req)
+          const body = (await readJsonBody(req)) as { diceId?: string }
+          const profile = defaultLeaderboardStore.claimMilestoneDice(token, body?.diceId)
+          res.json({ profile })
+        } catch (err) {
+          if (err instanceof AccountStoreError) {
+            res.status(err.statusCode).json({ error: err.message })
+            return
+          }
+          res.status(400).json({
+            error: err instanceof Error ? err.message : 'Gagal menukarkan dadu pilihan.',
+          })
+        }
+      },
+    )
+
+    app.get('/rooms/live', (_req: IncomingMessage, res: { json: (body: unknown) => void }) => {
+      res.json({ rooms: MonopolyRoom.listPublicLiveRooms() })
+    })
+
     app.get('/saves', (req: IncomingMessage, res: { json: (body: unknown) => void }) => {
       const token = extractBearerToken(req)
       const requester = token ? defaultLeaderboardStore.getProfileByToken(token) : null
