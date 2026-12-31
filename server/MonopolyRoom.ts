@@ -1962,13 +1962,14 @@ export class MonopolyRoom extends Room {
     }, delayMs)
   }
 
-  private recordAndBroadcastVictory(allowSoloDevTest: boolean) {
+  private recordAndBroadcastVictory(_allowSoloDevTest: boolean) {
     if (!this.gameState || this.gameState.phase !== 'game_over' || this.matchRecorded) {
       return
     }
     this.matchRecorded = true
     const activeSeats = this.seats.slice(0, this.maxSeats).filter((s) => s.filled)
-    const humanUsernames = activeSeats
+    const humanSeats = activeSeats.filter((s) => Boolean(s.accountUsername))
+    const humanUsernames = humanSeats
       .map((s) => s.accountUsername)
       .filter((u): u is string => Boolean(u))
     const winnerSeat = activeSeats.find((s) => s.playerId === this.gameState?.winnerId)
@@ -1985,6 +1986,14 @@ export class MonopolyRoom extends Room {
       .filter((u): u is string => Boolean(u))
     const winnerAccount = winnerUsernames[0] ?? null
 
+    // In Team Mode, require human players on at least 2 distinct teams (no co-op vs bot farming)
+    const distinctHumanTeams = new Set(
+      humanSeats.map((s) => s.teamId ?? 'team_1'),
+    )
+    const isEligibleMultiplayer =
+      humanUsernames.length >= 2 &&
+      (!this.gameState.config.teamMode || distinctHumanTeams.size >= 2)
+
     const matchAwards = computeMatchTitles(this.gameState)
     const playerTitles: Record<string, PlayerTitleId> = {}
     for (const s of activeSeats) {
@@ -1998,17 +2007,24 @@ export class MonopolyRoom extends Room {
 
     const matchId =
       this.matchId ?? `match-${this.roomId}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
-    const outcome = defaultLeaderboardStore.recordMultiplayerMatchResult({
-      matchId,
-      roomCode: this.roomId,
-      humanUsernames,
-      winnerUsername: winnerAccount,
-      winnerUsernames,
-      playerCount: this.gameState.players.length,
-      turnNumber: this.gameState.turnNumber,
-      playerTitles,
-      allowSoloDevTest: allowSoloDevTest && process.env.NODE_ENV !== 'production',
-    })
+    const outcome = isEligibleMultiplayer
+      ? defaultLeaderboardStore.recordMultiplayerMatchResult({
+          matchId,
+          roomCode: this.roomId,
+          humanUsernames,
+          winnerUsername: winnerAccount,
+          winnerUsernames,
+          playerCount: this.gameState.players.length,
+          turnNumber: this.gameState.turnNumber,
+          playerTitles,
+          allowSoloDevTest: false,
+        })
+      : {
+          recorded: false,
+          eligibleForGacha: false,
+          humanCount: humanUsernames.length,
+          winnerUsername: null,
+        }
 
     if (outcome.recorded) {
       for (const s of activeSeats) {

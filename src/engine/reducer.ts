@@ -30,6 +30,7 @@ import { normalizeDiceSkinId } from './diceCatalog'
 import { createEmptyPlayerMatchStats } from './titles'
 import {
   ACTIVE_SKILLS,
+  MAX_PACKET_SNIFFER_USES,
   PASSIVE_SKILLS,
   getActiveSkill,
   getInstantCashBonus,
@@ -5315,7 +5316,8 @@ function resolveTileLanding(
 
   if ((landedTile.type === 'chance' || landedTile.type === 'community_chest') && cardDepth < 2) {
     const deck: CardDeckType = landedTile.type === 'chance' ? 'chance' : 'community_chest'
-    if (player.passiveSkill === 'packet_sniffer') {
+    const snifferUsed = player.packetSnifferUsesUsed ?? 0
+    if (player.passiveSkill === 'packet_sniffer' && snifferUsed < MAX_PACKET_SNIFFER_USES) {
       const order = deck === 'chance' ? state.chanceOrder : state.communityChestOrder
       if (order.length >= 2) {
         const cursor = deck === 'chance' ? state.chanceCursor : state.communityChestCursor
@@ -5324,6 +5326,7 @@ function resolveTileLanding(
         const idx0 = order[pos0]
         const idx1 = order[pos1]
         if (idx0 !== idx1) {
+          const remaining = MAX_PACKET_SNIFFER_USES - snifferUsed
           return {
             state: {
               ...state,
@@ -5333,8 +5336,8 @@ function resolveTileLanding(
                 playerId,
                 cardTitle:
                   deck === 'chance'
-                    ? '🕵️ Packet Sniffer — Pilih 1 dari 2 Kartu Undian'
-                    : '🕵️ Packet Sniffer — Pilih 1 dari 2 Paspor Traveling',
+                    ? '🕵️ Packet Sniffer — Kartu Undian'
+                    : '🕵️ Packet Sniffer — Paspor Traveling',
                 nextPhaseAfter:
                   fallbackPhase === 'awaiting_roll' ? 'awaiting_roll' : 'awaiting_end_turn',
                 diceTotal,
@@ -5343,10 +5346,11 @@ function resolveTileLanding(
                 sniffDeck: deck,
                 sniffCardIndices: [idx0, idx1],
                 sniffTileId: landedTile.id,
+                sniffRevealed: false,
               },
               logs: appendLog(
                 state.logs,
-                `🕵️ Packet Sniffer! ${player.name} mengintip 2 kartu teratas untuk memilih 1!`,
+                `🕵️ Packet Sniffer siap! ${player.name} bisa memilih intip 2 kartu (sisa ${remaining}/${MAX_PACKET_SNIFFER_USES}) atau ambil langsung.`,
               ),
             },
             events,
@@ -8102,6 +8106,89 @@ function handleResolveCardTarget(
     const deck = cardAct.sniffDeck
     const indices = cardAct.sniffCardIndices
     if (!deck || !indices) return { state, events: [] }
+
+    // Step 1: Player chooses whether to spend 1 of 10 uses to peek, or skip to save uses
+    if (!cardAct.sniffRevealed) {
+      if (action.choiceOption === 'sniff_skip') {
+        const clearedState: GameState = { ...state, pendingCardAction: null }
+        const drawn = drawCardFromDeck(clearedState, deck)
+        const card = drawn.card
+        if (!card) {
+          const fallbackPhase = cardAct.nextPhaseAfter ?? 'awaiting_end_turn'
+          return {
+            state: {
+              ...clearedState,
+              phase: fallbackPhase,
+              logs: appendLog(
+                clearedState.logs,
+                `🎴 ${currentPlayer.name} melewati Packet Sniffer (hemat jatah), namun tumpukan kartu kosong.`,
+              ),
+            },
+            events: [],
+          }
+        }
+        const pendingDrawnCard: PendingDrawnCard = {
+          card,
+          deck,
+          cardIndex: drawn.cardIndex,
+          playerId: currentPlayer.id,
+          tileId: cardAct.sniffTileId ?? currentPlayer.position,
+          diceTotal: cardAct.diceTotal ?? 0,
+          allowDoubleRollAgain: Boolean(cardAct.allowDoubleRollAgain),
+          cardDepth: cardAct.cardDepth ?? 0,
+        }
+        const remaining = Math.max(
+          0,
+          MAX_PACKET_SNIFFER_USES - (currentPlayer.packetSnifferUsesUsed ?? 0),
+        )
+        return {
+          state: {
+            ...drawn.state,
+            phase: 'awaiting_card_reveal',
+            lastDrawnCard: { card, playerId: currentPlayer.id },
+            pendingDrawnCard,
+            logs: appendLog(
+              drawn.state.logs,
+              `🎴 ${currentPlayer.name} skip intip (sisa ${remaining}/${MAX_PACKET_SNIFFER_USES}) dan menarik kartu: "${card.title}"!`,
+            ),
+          },
+          events: [{ type: 'CARD_DRAWN', playerId: currentPlayer.id, card }],
+        }
+      }
+
+      if (action.choiceOption === 'sniff_reveal') {
+        const nextUsed = Math.min(
+          MAX_PACKET_SNIFFER_USES,
+          (currentPlayer.packetSnifferUsesUsed ?? 0) + 1,
+        )
+        const remaining = Math.max(0, MAX_PACKET_SNIFFER_USES - nextUsed)
+        const nextPlayers = state.players.map((p) =>
+          p.id === currentPlayer.id ? { ...p, packetSnifferUsesUsed: nextUsed } : p,
+        )
+        return {
+          state: {
+            ...state,
+            players: nextPlayers,
+            pendingCardAction: {
+              ...cardAct,
+              sniffRevealed: true,
+              cardTitle:
+                deck === 'chance'
+                  ? '🕵️ Packet Sniffer — Pilih 1 dari 2 Kartu Undian'
+                  : '🕵️ Packet Sniffer — Pilih 1 dari 2 Paspor Traveling',
+            },
+            logs: appendLog(
+              state.logs,
+              `🕵️ Packet Sniffer! ${currentPlayer.name} mengintip 2 kartu teratas (sisa ${remaining}/${MAX_PACKET_SNIFFER_USES})!`,
+            ),
+          },
+          events: [],
+        }
+      }
+
+      return { state, events: [] }
+    }
+
     const chosenIndex =
       typeof action.targetTileId === 'number' && indices.includes(action.targetTileId)
         ? action.targetTileId
@@ -10618,6 +10705,13 @@ function handleSkipCardAction(state: GameState, currentPlayer: Player): ReducerR
   }
   const isCancellingSkill = Boolean(cardAct.sourceSkillId)
   if (cardAct.kind === 'packet_sniffer' && cardAct.sniffCardIndices) {
+    if (!cardAct.sniffRevealed) {
+      return handleResolveCardTarget(state, currentPlayer, {
+        type: 'RESOLVE_CARD_TARGET',
+        playerId: currentPlayer.id,
+        choiceOption: 'sniff_skip',
+      })
+    }
     return handleResolveCardTarget(state, currentPlayer, {
       type: 'RESOLVE_CARD_TARGET',
       playerId: currentPlayer.id,

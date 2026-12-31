@@ -18,6 +18,8 @@ export interface ActiveSkillDef {
   description: string
 }
 
+export const MAX_PACKET_SNIFFER_USES = 10
+
 export const PASSIVE_SKILLS: readonly PassiveSkillDef[] = [
   {
     id: 'land_broker',
@@ -119,9 +121,9 @@ export const PASSIVE_SKILLS: readonly PassiveSkillDef[] = [
     id: 'packet_sniffer',
     name: 'Packet Sniffer',
     emoji: '🕵️',
-    shortLabel: 'Intip 2 Kartu Pilih 1',
+    shortLabel: 'Intip 2 Kartu (Maks 10×)',
     description:
-      'Saat mendarat di petak Undian atau Paspor Traveling, kamu mengintip 2 kartu teratas dan bebas memilih 1 untuk dipakai!',
+      'Saat mendarat di petak Undian atau Paspor Traveling, kamu bisa memilih untuk mengintip 2 kartu teratas lalu pilih 1 (maks 10× per game), atau skip untuk menghemat jatah!',
   },
 ] as const
 

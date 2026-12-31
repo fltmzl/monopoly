@@ -985,6 +985,13 @@ export function decideBotAction(
     }
 
     if (kind === 'packet_sniffer') {
+      if (!state.pendingCardAction?.sniffRevealed) {
+        return {
+          type: 'RESOLVE_CARD_TARGET',
+          playerId: currentPlayer.id,
+          choiceOption: 'sniff_reveal',
+        }
+      }
       const indices = state.pendingCardAction?.sniffCardIndices
       const deck = state.pendingCardAction?.sniffDeck
       if (indices && deck) {

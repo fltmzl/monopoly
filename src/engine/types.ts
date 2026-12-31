@@ -261,6 +261,7 @@ export interface Player {
   passiveSkill?: PassiveSkillId | null
   activeSkill?: ActiveSkillId | null
   activeSkillCooldown?: number
+  packetSnifferUsesUsed?: number
   rentImmunity?: boolean
   scapegoatBillActive?: boolean
   cursedLowRoll?: boolean
@@ -366,6 +367,7 @@ export interface PendingCardAction {
   sniffDeck?: CardDeckType
   sniffCardIndices?: [number, number]
   sniffTileId?: number
+  sniffRevealed?: boolean
   splitDice?: [number, number]
 }
 
@@ -736,7 +738,7 @@ export type GameAction =
       sourceTileId?: number
       targetPlayerId?: string
       targetGroup?: ColorGroup
-      choiceOption?: 'safe' | 'risk'
+      choiceOption?: 'safe' | 'risk' | 'sniff_reveal' | 'sniff_skip'
       forcedRiskRoll?: number
       trapKind?: HiddenTrapKind
       targetRollTotal?: number
