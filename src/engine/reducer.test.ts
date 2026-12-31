@@ -4179,7 +4179,38 @@ describe('Mega Board 56 Petak (boardPreset: mega_56)', () => {
     })
     expect(sniffRoll.state.phase).toBe('awaiting_card_target')
     expect(sniffRoll.state.pendingCardAction?.kind).toBe('packet_sniffer')
+    expect(sniffRoll.state.pendingCardAction?.sniffRevealed).toBe(false)
     expect(sniffRoll.state.pendingCardAction?.sniffCardIndices).toHaveLength(2)
+
+    // Skip saves uses (stays 0) and draws 1 card directly
+    const sniffSkip = gameReducer(sniffRoll.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      choiceOption: 'sniff_skip',
+    })
+    expect(sniffSkip.state.players[0].packetSnifferUsesUsed ?? 0).toBe(0)
+    expect(sniffSkip.state.pendingCardAction).toBeNull()
+
+    // Reveal consumes 1 of 10 uses
+    const sniffReveal = gameReducer(sniffRoll.state, {
+      type: 'RESOLVE_CARD_TARGET',
+      playerId: 'p1',
+      choiceOption: 'sniff_reveal',
+    })
+    expect(sniffReveal.state.pendingCardAction?.sniffRevealed).toBe(true)
+    expect(sniffReveal.state.players[0].packetSnifferUsesUsed).toBe(1)
+
+    // At 10/10 uses exhausted, landing on Community Chest draws directly without packet_sniffer
+    const exhaustedRoll = gameReducer(
+      {
+        ...sniffState,
+        players: sniffState.players.map((p, i) =>
+          i === 0 ? { ...p, packetSnifferUsesUsed: 10 } : p,
+        ),
+      },
+      { type: 'ROLL_DICE', playerId: 'p1', forcedDice: [1, 1] },
+    )
+    expect(exhaustedRoll.state.pendingCardAction).toBeNull()
   })
 
   it('supports symmetrical property_and_cash combo duel stakes when either challenger or target wins', () => {

@@ -1155,7 +1155,8 @@ export class MonopolyRoom extends Room {
         player.bankrupt ||
         (player.diceSkin !== 'hisoka' &&
           player.diceSkin !== 'magic_moon' &&
-          player.diceSkin !== 'card')
+          player.diceSkin !== 'card' &&
+          player.diceSkin !== 'killua')
       ) {
         return
       }

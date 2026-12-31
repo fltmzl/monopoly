@@ -17,6 +17,7 @@ export type DiceSkinId =
   | 'peach_bunny'
   | 'star_cloud'
   | 'hisoka'
+  | 'killua'
 
 export type DiceSkinRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic'
 export type DicePipStyle = 'circle' | 'square' | 'diamond' | 'star'
@@ -503,6 +504,31 @@ export const DICE_SKINS: readonly DiceSkinDefinition[] = [
     pipEmissiveIntensity: 0.85,
     previewGradient: 'linear-gradient(135deg, #1e0533 0%, #be185d 52%, #38bdf8 100%)',
     faceTextureBasePath: '/dice-skins/hisoka',
+    faceTextureExt: 'webp',
+  },
+  {
+    id: 'killua',
+    name: 'Killua',
+    rarity: 'mythic',
+    unlockMethod: 'gacha',
+    gachaWeight: 10,
+    description:
+      'Dadu Mythic Kanmuru (Godspeed) khas Killua Zoldyck! Berbalut petir listrik biru-putih, cincin Yo-Yo baja, dan efek kejut Narukami ke semua pemain!',
+    bodyColor: '#0c1a36',
+    roughness: 0.13,
+    metalness: 0.44,
+    clearcoat: 0.96,
+    emissiveColor: '#0284c7',
+    emissiveIntensity: 0.36,
+    accent: 'future_tech',
+    accentColor: '#38bdf8',
+    pipStyle: 'star',
+    pipColorPrimary: '#38bdf8',
+    pipColorHighlight: '#e0f2fe',
+    pipEmissive: '#38bdf8',
+    pipEmissiveIntensity: 0.9,
+    previewGradient: 'linear-gradient(135deg, #050a18 0%, #0284c7 52%, #e0f2fe 100%)',
+    faceTextureBasePath: '/dice-skins/killua',
     faceTextureExt: 'webp',
   },
 ] as const

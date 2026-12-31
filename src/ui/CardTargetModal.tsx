@@ -24,6 +24,7 @@ import {
   getColorGroupLabel,
   localizeCardForBoard,
   MAX_COMPLEX_INVESTOR_SHARE,
+  MAX_PACKET_SNIFFER_USES,
   PICKPOCKET_MAX_DISTANCE,
   canFreeUpgradeTile,
   getBoardSize,
@@ -609,7 +610,9 @@ export function CardTargetModal() {
     (pendingCard.kind === 'demolish_house' && selectedTargetTileId !== null) ||
     (pendingCard.kind === 'embargo_group' && selectedTargetGroup !== null) ||
     (pendingCard.kind === 'seize_investor' && selectedTargetGroup !== null) ||
-    (pendingCard.kind === 'packet_sniffer' && selectedTargetTileId !== null) ||
+    (pendingCard.kind === 'packet_sniffer' &&
+      Boolean(pendingCard.sniffRevealed) &&
+      selectedTargetTileId !== null) ||
     (pendingCard.kind === 'skill_spoof' && selectedTargetPlayerId !== null) ||
     (pendingCard.kind === 'packet_split' && selectedSplitSteps !== null) ||
     (pendingCard.kind === 'charter_flight' && selectedTargetTileId !== null) ||
@@ -713,7 +716,9 @@ export function CardTargetModal() {
                             : pendingCard.kind === 'seize_investor'
                               ? 'Pilih 1 komplek untuk merebut paksa saham Investor milik lawan (atau mengusir investor dari komplekmu):'
                               : pendingCard.kind === 'packet_sniffer'
-                                ? 'Kamu mengintip 2 kartu teratas — pilih 1 kartu yang ingin kamu pakai sekarang:'
+                                ? pendingCard.sniffRevealed
+                                  ? 'Kamu mengintip 2 kartu teratas — pilih 1 kartu yang ingin kamu pakai sekarang:'
+                                  : `Gunakan 1 jatah Packet Sniffer untuk mengintip 2 kartu teratas, atau skip untuk langsung ambil 1 kartu & hemat jatah:`
                                 : pendingCard.kind === 'skill_spoof'
                                   ? 'Pilih 1 lawan untuk dikloning dan langsung menjalankan Skill Aktif miliknya:'
                                   : pendingCard.kind === 'packet_split'
@@ -1186,49 +1191,121 @@ export function CardTargetModal() {
 
         {pendingCard.kind === 'packet_sniffer' &&
           pendingCard.sniffDeck &&
-          pendingCard.sniffCardIndices && (
-            <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {pendingCard.sniffCardIndices.map((cardIdx, slotIdx) => {
-                const deckCards =
-                  pendingCard.sniffDeck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
-                const rawCard = deckCards[cardIdx]
-                if (!rawCard) return null
-                const card = localizeCardForBoard(rawCard, game.config)
-                const selected = selectedTargetTileId === cardIdx
-                return (
-                  <button
-                    key={`sniff-${cardIdx}`}
-                    type="button"
-                    onClick={() => setSelectedTargetTileId(cardIdx)}
-                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border-2 p-3 text-left transition ${
-                      selected
-                        ? 'border-amber-300 bg-amber-500/20 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
-                        : 'border-white/15 bg-slate-950/70 text-slate-200 hover:bg-slate-900'
-                    }`}
-                  >
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-1">
-                        <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-200 uppercase">
-                          Kartu #{slotIdx + 1}
-                        </span>
-                        {selected && (
-                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
-                            DIPILIH
-                          </span>
-                        )}
-                      </div>
+          pendingCard.sniffCardIndices &&
+          (() => {
+            const snifferUsed = cardPlayer.packetSnifferUsesUsed ?? 0
+            const snifferRemaining = Math.max(0, MAX_PACKET_SNIFFER_USES - snifferUsed)
+            if (!pendingCard.sniffRevealed) {
+              return (
+                <div className="mb-4 space-y-3">
+                  <div className="flex items-center justify-between rounded-2xl border border-amber-300/35 bg-amber-950/25 px-3.5 py-2.5 text-xs font-bold text-amber-200">
+                    <span>🕵️ Sisa Jatah Packet Sniffer</span>
+                    <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 font-display text-sm font-black text-amber-300">
+                      {snifferRemaining} / {MAX_PACKET_SNIFFER_USES}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={isAnimating}
+                      onClick={() =>
+                        void dispatchAction({
+                          type: 'RESOLVE_CARD_TARGET',
+                          playerId: cardPlayer.id,
+                          choiceOption: 'sniff_reveal',
+                        })
+                      }
+                      className="flex cursor-pointer flex-col items-start gap-1.5 rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-500/25 to-amber-600/15 p-3.5 text-left text-white shadow-[0_0_16px_rgba(251,191,36,0.22)] transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 uppercase">
+                        Pakai 1 Jatah (-1)
+                      </span>
                       <div className="font-display text-sm font-extrabold text-amber-200">
-                        {card.title}
+                        🕵️ Intip 2 Kartu &amp; Pilih 1
                       </div>
-                      <p className="mt-1 text-[11px] leading-snug font-semibold text-slate-300">
-                        {card.description}
+                      <p className="text-[11px] leading-snug font-semibold text-slate-200">
+                        Lihat 2 kartu teratas lalu pilih mana yang paling menguntungkan. Sisa jadi{' '}
+                        {Math.max(0, snifferRemaining - 1)}/{MAX_PACKET_SNIFFER_USES}.
                       </p>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAnimating}
+                      onClick={() =>
+                        void dispatchAction({
+                          type: 'RESOLVE_CARD_TARGET',
+                          playerId: cardPlayer.id,
+                          choiceOption: 'sniff_skip',
+                        })
+                      }
+                      className="flex cursor-pointer flex-col items-start gap-1.5 rounded-2xl border-2 border-white/20 bg-slate-950/75 p-3.5 text-left text-slate-200 transition hover:border-sky-300/60 hover:bg-slate-900 disabled:opacity-50"
+                    >
+                      <span className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[10px] font-black text-sky-200 uppercase">
+                        Hemat Jatah (0)
+                      </span>
+                      <div className="font-display text-sm font-extrabold text-sky-200">
+                        🎴 Skip Intip (Ambil Langsung)
+                      </div>
+                      <p className="text-[11px] leading-snug font-semibold text-slate-300">
+                        Langsung tarik 1 kartu teratas seperti biasa tanpa mengurangi jatah intip.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+              )
+            }
+            return (
+              <div className="mb-4 space-y-2.5">
+                <div className="flex items-center justify-between rounded-xl border border-amber-300/30 bg-amber-950/20 px-3 py-1.5 text-[11px] font-bold text-amber-200">
+                  <span>🕵️ Kartu Terintip — Pilih 1</span>
+                  <span>
+                    Sisa Jatah: {snifferRemaining}/{MAX_PACKET_SNIFFER_USES}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {pendingCard.sniffCardIndices.map((cardIdx, slotIdx) => {
+                    const deckCards =
+                      pendingCard.sniffDeck === 'chance' ? CHANCE_CARDS : COMMUNITY_CHEST_CARDS
+                    const rawCard = deckCards[cardIdx]
+                    if (!rawCard) return null
+                    const card = localizeCardForBoard(rawCard, game.config)
+                    const selected = selectedTargetTileId === cardIdx
+                    return (
+                      <button
+                        key={`sniff-${cardIdx}`}
+                        type="button"
+                        onClick={() => setSelectedTargetTileId(cardIdx)}
+                        className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border-2 p-3 text-left transition ${
+                          selected
+                            ? 'border-amber-300 bg-amber-500/20 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                            : 'border-white/15 bg-slate-950/70 text-slate-200 hover:bg-slate-900'
+                        }`}
+                      >
+                        <div>
+                          <div className="mb-1 flex items-center justify-between gap-1">
+                            <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-black text-sky-200 uppercase">
+                              Kartu #{slotIdx + 1}
+                            </span>
+                            {selected && (
+                              <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                                DIPILIH
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-display text-sm font-extrabold text-amber-200">
+                            {card.title}
+                          </div>
+                          <p className="mt-1 text-[11px] leading-snug font-semibold text-slate-300">
+                            {card.description}
+                          </p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })()}
 
         {pendingCard.kind === 'skill_spoof' && (
           <div className="mb-4 max-h-64 space-y-1.5 overflow-y-auto pr-1 [contain:layout_paint]">
@@ -1791,62 +1868,64 @@ export function CardTargetModal() {
           </div>
         )}
 
-        <div
-          className={`grid gap-2 sm:flex sm:justify-end ${
-            pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split'
-              ? 'grid-cols-2'
-              : 'grid-cols-1'
-          }`}
-        >
-          {pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split' && (
+        {!(pendingCard.kind === 'packet_sniffer' && !pendingCard.sniffRevealed) && (
+          <div
+            className={`grid gap-2 sm:flex sm:justify-end ${
+              pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split'
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+            }`}
+          >
+            {pendingCard.kind !== 'packet_sniffer' && pendingCard.kind !== 'packet_split' && (
+              <GameButton
+                variant="slate"
+                size="sm"
+                className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
+                disabled={isAnimating}
+                title={
+                  pendingCard.sourceSkillId
+                    ? 'Batalkan skill tanpa terkena cooldown'
+                    : 'Lewati aksi kartu'
+                }
+                onClick={() =>
+                  void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
+                }
+              >
+                <span className="truncate">
+                  {pendingCard.sourceSkillId ? 'BATALKAN' : 'LEWATI'}
+                </span>
+              </GameButton>
+            )}
             <GameButton
-              variant="slate"
+              variant="gold"
               size="sm"
               className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
-              disabled={isAnimating}
-              title={
-                pendingCard.sourceSkillId
-                  ? 'Batalkan skill tanpa terkena cooldown'
-                  : 'Lewati aksi kartu'
-              }
+              disabled={isAnimating || !canConfirm}
               onClick={() =>
-                void dispatchAction({ type: 'SKIP_CARD_ACTION', playerId: cardPlayer.id })
+                void dispatchAction({
+                  type: 'RESOLVE_CARD_TARGET',
+                  playerId: cardPlayer.id,
+                  sourceTileId: selectedSourceTileId ?? undefined,
+                  targetTileId: selectedTargetTileId ?? undefined,
+                  targetPlayerId: selectedTargetPlayerId ?? undefined,
+                  targetGroup: selectedTargetGroup ?? undefined,
+                  choiceOption:
+                    pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
+                  trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
+                  targetRollTotal:
+                    pendingCard.kind === 'packet_split'
+                      ? (selectedSplitSteps ?? undefined)
+                      : undefined,
+                  targetRollParity:
+                    pendingCard.kind === 'precision_roll' ? selectedRollParity : undefined,
+                })
               }
             >
-              <span className="truncate">
-                {pendingCard.sourceSkillId ? 'BATALKAN' : 'LEWATI'}
-              </span>
+              <Sparkles className="h-4 w-4" />
+              KONFIRMASI AKSI
             </GameButton>
-          )}
-          <GameButton
-            variant="gold"
-            size="sm"
-            className="w-full px-2.5 py-2.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
-            disabled={isAnimating || !canConfirm}
-            onClick={() =>
-              void dispatchAction({
-                type: 'RESOLVE_CARD_TARGET',
-                playerId: cardPlayer.id,
-                sourceTileId: selectedSourceTileId ?? undefined,
-                targetTileId: selectedTargetTileId ?? undefined,
-                targetPlayerId: selectedTargetPlayerId ?? undefined,
-                targetGroup: selectedTargetGroup ?? undefined,
-                choiceOption:
-                  pendingCard.kind === 'risk_choice' ? selectedChoiceOption : undefined,
-                trapKind: pendingCard.kind === 'place_trap' ? selectedTrapKind : undefined,
-                targetRollTotal:
-                  pendingCard.kind === 'packet_split'
-                    ? (selectedSplitSteps ?? undefined)
-                    : undefined,
-                targetRollParity:
-                  pendingCard.kind === 'precision_roll' ? selectedRollParity : undefined,
-              })
-            }
-          >
-            <Sparkles className="h-4 w-4" />
-            KONFIRMASI AKSI
-          </GameButton>
-        </div>
+          </div>
+        )}
       </GamePanel>
     </GameModal>
   )

@@ -1195,7 +1195,7 @@ interface GameStoreState {
     playerId: string
     playerName: string
     power: number
-    skinId: 'hisoka' | 'magic_moon' | 'card'
+    skinId: 'hisoka' | 'magic_moon' | 'card' | 'killua'
   } | null
   handoffModalOpen: boolean
   handoffTokenInfo: RoomHandoffTokenPayload | null
@@ -2331,18 +2331,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       playerId: string
       playerName: string
       power: number
-      skinId?: 'hisoka' | 'magic_moon' | 'card'
+      skinId?: 'hisoka' | 'magic_moon' | 'card' | 'killua'
     }>('hisoka_charge', (payload) => {
       if (!payload?.active) {
         set({ hisokaCharge: null })
         return
       }
-      const skinId: 'hisoka' | 'magic_moon' | 'card' =
+      const skinId: 'hisoka' | 'magic_moon' | 'card' | 'killua' =
         payload.skinId === 'magic_moon'
           ? 'magic_moon'
           : payload.skinId === 'card'
             ? 'card'
-            : 'hisoka'
+            : payload.skinId === 'killua'
+              ? 'killua'
+              : 'hisoka'
       set({
         hisokaCharge: {
           active: true,
@@ -3550,7 +3552,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       !currentPlayer ||
       (currentPlayer.diceSkin !== 'hisoka' &&
         currentPlayer.diceSkin !== 'magic_moon' &&
-        currentPlayer.diceSkin !== 'card')
+        currentPlayer.diceSkin !== 'card' &&
+        currentPlayer.diceSkin !== 'killua')
     ) {
       return
     }

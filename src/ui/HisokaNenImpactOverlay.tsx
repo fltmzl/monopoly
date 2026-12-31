@@ -1,9 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { withAssetVersion } from '../assetUrl'
 import { soundFX } from '../audio/soundEffects'
 import { useGameStore } from '../store/gameStore'
 
-type MythicBurstSkin = 'hisoka' | 'magic_moon' | 'card'
+type MythicBurstSkin = 'hisoka' | 'magic_moon' | 'card' | 'killua'
+
+const KILLUA_PORTRAIT_URL = withAssetVersion('/dice-skins/killua/face-1.webp')
+
+const KILLUA_SPEED_STREAKS = [
+  { id: 0, y: '10vh', width: '58vw', h: '2px', delay: 0.0, fromLeft: true, color: 'from-transparent via-cyan-200 to-sky-400' },
+  { id: 1, y: '20vh', width: '66vw', h: '3px', delay: 0.03, fromLeft: false, color: 'from-transparent via-white to-cyan-300' },
+  { id: 2, y: '31vh', width: '54vw', h: '2px', delay: 0.06, fromLeft: true, color: 'from-transparent via-sky-300 to-indigo-400' },
+  { id: 3, y: '44vh', width: '70vw', h: '3px', delay: 0.08, fromLeft: false, color: 'from-transparent via-white to-sky-400' },
+  { id: 4, y: '58vh', width: '60vw', h: '2px', delay: 0.11, fromLeft: true, color: 'from-transparent via-cyan-100 to-sky-500' },
+  { id: 5, y: '70vh', width: '64vw', h: '3px', delay: 0.13, fromLeft: false, color: 'from-transparent via-white to-indigo-400' },
+  { id: 6, y: '81vh', width: '52vw', h: '2px', delay: 0.16, fromLeft: true, color: 'from-transparent via-cyan-200 to-sky-400' },
+  { id: 7, y: '90vh', width: '48vw', h: '2px', delay: 0.19, fromLeft: false, color: 'from-transparent via-sky-200 to-cyan-300' },
+] as const
+
+const KILLUA_SPARK_BURST = [
+  { id: 0, sx: '18vw', sy: '14vh', dx: '-12vw', dy: '-8vh', delay: 0.04 },
+  { id: 1, sx: '35vw', sy: '16vh', dx: '-8vw', dy: '12vh', delay: 0.07 },
+  { id: 2, sx: '52vw', sy: '14vh', dx: '4vw', dy: '15vh', delay: 0.02 },
+  { id: 3, sx: '68vw', sy: '16vh', dx: '10vw', dy: '10vh', delay: 0.06 },
+  { id: 4, sx: '82vw', sy: '14vh', dx: '14vw', dy: '-6vh', delay: 0.09 },
+  { id: 5, sx: '26vw', sy: '18vh', dx: '-16vw', dy: '6vh', delay: 0.11 },
+  { id: 6, sx: '74vw', sy: '18vh', dx: '16vw', dy: '8vh', delay: 0.1 },
+] as const
 
 const HISOKA_FLYING_CARDS = [
   { id: 0, glyph: '♠', color: '#f8fafc', bg: '#1e0533', startX: '-12vw', startY: '28vh', endX: '108vw', endY: '14vh', rot: 260, delay: 0.02 },
@@ -53,7 +77,12 @@ export function HisokaNenImpactOverlay() {
   const hisokaCharge = useGameStore((s) => s.hisokaCharge)
   const reportHisokaCharge = useGameStore((s) => s.reportHisokaCharge)
 
-  const [burst, setBurst] = useState<{ id: number; skinId: MythicBurstSkin } | null>(null)
+  const [burst, setBurst] = useState<{
+    id: number
+    skinId: MythicBurstSkin
+    isOpponentHit: boolean
+    rollerName: string
+  } | null>(null)
   const lastHandledNonceRef = useRef<number>(rollNonce)
   const chargePowerRef = useRef<number>(0)
   const chargeSkinRef = useRef<MythicBurstSkin>('hisoka')
@@ -63,7 +92,9 @@ export function HisokaNenImpactOverlay() {
       ? 'magic_moon'
       : hisokaCharge?.skinId === 'card'
         ? 'card'
-        : 'hisoka'
+        : hisokaCharge?.skinId === 'killua'
+          ? 'killua'
+          : 'hisoka'
 
   // Continuous device vibration + bespoke charge SFX while ANY Mythic player holds power
   useEffect(() => {
@@ -76,15 +107,19 @@ export function HisokaNenImpactOverlay() {
         soundFX.playMagicMoonChargePulse(p)
       } else if (sk === 'card') {
         soundFX.playCardCasinoChargePulse(p)
+      } else if (sk === 'killua') {
+        soundFX.playKilluaChargePulse(p)
       } else {
         soundFX.playHisokaChargePulse(p)
       }
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
           navigator.vibrate(
-            sk === 'card'
-              ? [15, 25, 15]
-              : Math.round(20 + p * 44),
+            sk === 'killua'
+              ? [12, 18, 12, 18, 22]
+              : sk === 'card'
+                ? [15, 25, 15]
+                : Math.round(20 + p * 44),
           )
         } catch {
           // Ignore vibrate restrictions
@@ -119,7 +154,8 @@ export function HisokaNenImpactOverlay() {
       !roller ||
       (roller.diceSkin !== 'hisoka' &&
         roller.diceSkin !== 'magic_moon' &&
-        roller.diceSkin !== 'card')
+        roller.diceSkin !== 'card' &&
+        roller.diceSkin !== 'killua')
     ) {
       return
     }
@@ -129,24 +165,31 @@ export function HisokaNenImpactOverlay() {
       soundFX.playMagicMoonBurst()
     } else if (skinId === 'card') {
       soundFX.playCardCasinoBurst()
+    } else if (skinId === 'killua') {
+      soundFX.playKilluaGodspeedBurst()
     } else {
       soundFX.playHisokaBungeeGum()
     }
+    const isOpponentHit = playMode === 'online' ? roller.id !== localPlayerId : false
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(
-          skinId === 'magic_moon'
-            ? [20, 25, 35]
-            : skinId === 'card'
-              ? [18, 20, 18, 20, 35]
-              : [25, 35, 45],
+          skinId === 'killua'
+            ? isOpponentHit
+              ? [45, 20, 55, 20, 85, 25, 50]
+              : [25, 18, 30, 18, 60]
+            : skinId === 'magic_moon'
+              ? [20, 25, 35]
+              : skinId === 'card'
+                ? [18, 20, 18, 20, 35]
+                : [25, 35, 45],
         )
       } catch {
         // Ignore vibrate restrictions
       }
     }
 
-    setBurst({ id: rollNonce, skinId })
+    setBurst({ id: rollNonce, skinId, isOpponentHit, rollerName: roller.name })
 
     const timer = window.setTimeout(() => {
       setBurst((prev) => (prev && prev.id === rollNonce ? null : prev))
@@ -160,7 +203,9 @@ export function HisokaNenImpactOverlay() {
       ? 'magic_moon'
       : hisokaCharge?.skinId === 'card'
         ? 'card'
-        : 'hisoka'
+        : hisokaCharge?.skinId === 'killua'
+          ? 'killua'
+          : 'hisoka'
   const isSelfCharging = Boolean(
     hisokaCharge?.active &&
       (playMode === 'online' ? hisokaCharge.playerId === localPlayerId : true),
@@ -306,32 +351,149 @@ export function HisokaNenImpactOverlay() {
               </>
             )}
 
+            {/* KILLUA (GODSPEED / KANMURU) CHARGE: Dual-Phase Alternating Anime Lightning Storm + Rising Electric Aura + Live Voltage Portrait */}
+            {chargeSkin === 'killua' && (
+              <>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    boxShadow: `inset 0 0 ${Math.round(80 + hisokaCharge.power * 120)}px ${Math.round(18 + hisokaCharge.power * 32)}px rgba(14,165,233,${(0.5 + hisokaCharge.power * 0.42).toFixed(2)}), inset 0 0 ${Math.round(28 + hisokaCharge.power * 44)}px 6px rgba(224,242,254,${(0.36 + hisokaCharge.power * 0.48).toFixed(2)})`,
+                    background: `radial-gradient(circle at 50% 50%, transparent 52%, rgba(7,18,44,${(0.28 + hisokaCharge.power * 0.34).toFixed(2)}) 100%)`,
+                  }}
+                />
+                {/* Phase A crackling forked anime lightning */}
+                <motion.svg
+                  viewBox="0 0 1000 600"
+                  preserveAspectRatio="none"
+                  animate={{ opacity: [1, 0, 0.9, 0] }}
+                  transition={{ duration: 0.24, repeat: Infinity }}
+                  className="absolute inset-0 h-full w-full"
+                >
+                  <defs>
+                    <filter id="killuaGlowChargeA" x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="5" result="blur" />
+                      <feMerge>
+                        <feMergeNode in="blur" />
+                        <feMergeNode in="SourceGraphic" />
+                      </feMerge>
+                    </filter>
+                  </defs>
+                  <g filter="url(#killuaGlowChargeA)" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M -10 20 L 82 65 L 55 118 L 165 152 L 132 212 L 245 245 M 82 65 L 155 32 L 228 52 M 165 152 L 238 118" stroke="#38bdf8" strokeWidth={4 + hisokaCharge.power * 4.5} />
+                    <path d="M -10 20 L 82 65 L 55 118 L 165 152 L 132 212 L 245 245" stroke="#ffffff" strokeWidth={1.8 + hisokaCharge.power * 1.6} />
+                    <path d="M 1010 25 L 915 78 L 948 130 L 835 168 L 870 228 L 760 258 M 915 78 L 842 38 L 775 62 M 835 168 L 768 132" stroke="#38bdf8" strokeWidth={4 + hisokaCharge.power * 4.5} />
+                    <path d="M 1010 25 L 915 78 L 948 130 L 835 168 L 870 228 L 760 258" stroke="#ffffff" strokeWidth={1.8 + hisokaCharge.power * 1.6} />
+                    <path d="M -10 570 L 92 518 L 62 465 L 178 428 L 145 372 M 92 518 L 172 552 L 248 526" stroke="#6366f1" strokeWidth={3.5 + hisokaCharge.power * 4} />
+                    <path d="M -10 570 L 92 518 L 62 465 L 178 428 L 145 372" stroke="#e0f2fe" strokeWidth={1.6 + hisokaCharge.power * 1.4} />
+                    <path d="M 1010 565 L 908 512 L 938 460 L 822 422 L 855 368 M 908 512 L 828 548 L 752 520" stroke="#6366f1" strokeWidth={3.5 + hisokaCharge.power * 4} />
+                    <path d="M 1010 565 L 908 512 L 938 460 L 822 422 L 855 368" stroke="#e0f2fe" strokeWidth={1.6 + hisokaCharge.power * 1.4} />
+                  </g>
+                </motion.svg>
+                {/* Phase B alternating lightning geometry so arcs visibly jump/mutate at anime framerate! */}
+                <motion.svg
+                  viewBox="0 0 1000 600"
+                  preserveAspectRatio="none"
+                  animate={{ opacity: [0, 0.95, 0, 1] }}
+                  transition={{ duration: 0.24, repeat: Infinity }}
+                  className="absolute inset-0 h-full w-full"
+                >
+                  <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M -10 95 L 95 72 L 122 135 L 210 108 L 258 175 M 95 72 L 58 18" stroke="#7dd3fc" strokeWidth={3.5 + hisokaCharge.power * 3.5} />
+                    <path d="M -10 95 L 95 72 L 122 135 L 210 108 L 258 175" stroke="#ffffff" strokeWidth={1.5 + hisokaCharge.power * 1.2} />
+                    <path d="M 1010 100 L 902 78 L 876 142 L 788 114 L 740 182 M 902 78 L 940 20" stroke="#7dd3fc" strokeWidth={3.5 + hisokaCharge.power * 3.5} />
+                    <path d="M 1010 100 L 902 78 L 876 142 L 788 114 L 740 182" stroke="#ffffff" strokeWidth={1.5 + hisokaCharge.power * 1.2} />
+                    <path d="M 120 610 L 160 530 L 215 548 L 275 480 M 880 610 L 840 528 L 785 546 L 725 478" stroke="#38bdf8" strokeWidth={3 + hisokaCharge.power * 3} />
+                    <path d="M 120 610 L 160 530 L 215 548 L 275 480 M 880 610 L 840 528 L 785 546 L 725 478" stroke="#ffffff" strokeWidth={1.4 + hisokaCharge.power * 1.1} />
+                  </g>
+                </motion.svg>
+                {/* Rising Godspeed Electric Aura Glow along bottom edge */}
+                <div
+                  className="absolute inset-x-0 bottom-0 h-28"
+                  style={{
+                    background: `linear-gradient(to top, rgba(56,189,248,${(0.28 + hisokaCharge.power * 0.35).toFixed(2)}), rgba(99,102,241,${(0.12 + hisokaCharge.power * 0.16).toFixed(2)}), transparent)`,
+                  }}
+                />
+                {/* Killua Godspeed Portrait Card with live Kanmuru voltage bar */}
+                <motion.div
+                  animate={{
+                    scale: [0.96 + hisokaCharge.power * 0.1, 1.03 + hisokaCharge.power * 0.12, 0.96 + hisokaCharge.power * 0.1],
+                    boxShadow: [
+                      '0 0 22px rgba(56,189,248,0.8)',
+                      '0 0 42px rgba(224,242,254,1)',
+                      '0 0 22px rgba(56,189,248,0.8)',
+                    ],
+                  }}
+                  transition={{ duration: 0.24, repeat: Infinity }}
+                  className="absolute top-12 right-4 flex items-center gap-2 overflow-hidden rounded-2xl border-2 border-cyan-200 bg-slate-950/92 p-1.5 pr-3 sm:right-6"
+                >
+                  <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-sky-300/90 sm:h-16 sm:w-16">
+                    <img
+                      src={KILLUA_PORTRAIT_URL}
+                      alt="Killua Godspeed"
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-tr from-sky-500/20 via-transparent to-cyan-100/25" />
+                  </div>
+                  <div className="min-w-[86px]">
+                    <div className="font-display text-[10px] font-black tracking-widest text-cyan-200 uppercase">
+                      神速 • KANMURU
+                    </div>
+                    <div className="font-display text-sm font-black text-white">
+                      {chargePct}% VOLT
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-white"
+                        style={{ width: `${Math.max(12, chargePct)}%` }}
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+              </>
+            )}
+
             {/* Ultra-compact top-edge pill for OPPONENTS only */}
             {!isSelfCharging && (
               <div className="absolute top-2 left-1/2 -translate-x-1/2">
                 <div
                   className={`flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md ${
-                    chargeSkin === 'magic_moon'
-                      ? 'border-amber-300/85 bg-[#2e1065]/90 shadow-[0_0_18px_rgba(167,139,250,0.7)]'
-                      : chargeSkin === 'card'
-                        ? 'border-amber-400/90 bg-[#450a0a]/92 shadow-[0_0_18px_rgba(234,179,8,0.7)]'
-                        : 'border-pink-400/85 bg-[#1e0533]/90 shadow-[0_0_18px_rgba(236,72,153,0.65)]'
+                    chargeSkin === 'killua'
+                      ? 'border-sky-300/90 bg-[#071934]/92 shadow-[0_0_20px_rgba(56,189,248,0.8)]'
+                      : chargeSkin === 'magic_moon'
+                        ? 'border-amber-300/85 bg-[#2e1065]/90 shadow-[0_0_18px_rgba(167,139,250,0.7)]'
+                        : chargeSkin === 'card'
+                          ? 'border-amber-400/90 bg-[#450a0a]/92 shadow-[0_0_18px_rgba(234,179,8,0.7)]'
+                          : 'border-pink-400/85 bg-[#1e0533]/90 shadow-[0_0_18px_rgba(236,72,153,0.65)]'
                   }`}
                 >
                   <span className="text-[11px]">
-                    {chargeSkin === 'magic_moon' ? '🌙' : chargeSkin === 'card' ? '♠' : '★'}
+                    {chargeSkin === 'killua'
+                      ? '⚡'
+                      : chargeSkin === 'magic_moon'
+                        ? '🌙'
+                        : chargeSkin === 'card'
+                          ? '♠'
+                          : '★'}
                   </span>
                   <span className="font-display text-[10.5px] font-black tracking-wide text-white uppercase">
                     {hisokaCharge.playerName} •{' '}
-                    {chargeSkin === 'magic_moon'
-                      ? 'MAGIC MOON'
-                      : chargeSkin === 'card'
-                        ? 'VIP ALL-IN'
-                        : 'BUNGEE GUM'}{' '}
+                    {chargeSkin === 'killua'
+                      ? 'KANMURU (GODSPEED)'
+                      : chargeSkin === 'magic_moon'
+                        ? 'MAGIC MOON'
+                        : chargeSkin === 'card'
+                          ? 'VIP ALL-IN'
+                          : 'BUNGEE GUM'}{' '}
                     {chargePct}%
                   </span>
                   <span className="text-[11px]">
-                    {chargeSkin === 'magic_moon' ? '✨' : chargeSkin === 'card' ? '♦' : '💧'}
+                    {chargeSkin === 'killua'
+                      ? '⚡'
+                      : chargeSkin === 'magic_moon'
+                        ? '✨'
+                        : chargeSkin === 'card'
+                          ? '♦'
+                          : '💧'}
                   </span>
                 </div>
               </div>
@@ -348,9 +510,21 @@ export function HisokaNenImpactOverlay() {
           <motion.div
             key={`${burst.skinId}-${burst.id}`}
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            animate={
+              burst.skinId === 'killua'
+                ? {
+                    opacity: 1,
+                    x: burst.isOpponentHit ? [-10, 10, -8, 8, -4, 4, 0] : [-4, 4, -3, 3, 0],
+                    y: burst.isOpponentHit ? [-5, 5, -4, 4, 0] : [0, 0],
+                  }
+                : { opacity: 1 }
+            }
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{
+              opacity: { duration: 0.2 },
+              x: { duration: 0.45 },
+              y: { duration: 0.45 },
+            }}
             className="pointer-events-none fixed inset-0 z-[55] overflow-hidden select-none"
           >
             {/* HISOKA BURST: Bungee Gum Corner Webs + Sideways Razor Playing Cards */}
@@ -454,6 +628,124 @@ export function HisokaNenImpactOverlay() {
                     />
                   </motion.div>
                 ))}
+              </>
+            )}
+
+            {/* KILLUA BURST: Anime Sakuga Impact Flash + 4 Forked Narukami Strikes + Diagonal Electric X-Slash + Epic Kanmuru Cut-In */}
+            {burst.skinId === 'killua' && (
+              <>
+                {/* Split-second Anime Impact Frame Flash (Madhouse sakuga style!) */}
+                <motion.div
+                  initial={{ opacity: 0.72 }}
+                  animate={{ opacity: [0.72, 0, 0.35, 0] }}
+                  transition={{ duration: 0.32, ease: 'easeOut' }}
+                  className="absolute inset-0 bg-gradient-to-br from-cyan-100 via-sky-300 to-indigo-500 mix-blend-screen"
+                />
+                {/* Intense electric storm border vignette */}
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0, 0.98, 0.22, 0.88, 0] }}
+                  transition={{ duration: 1.65, ease: 'easeOut' }}
+                  className="absolute inset-0"
+                  style={{
+                    boxShadow:
+                      'inset 0 0 130px 30px rgba(14,165,233,0.88), inset 0 0 48px 10px rgba(224,242,254,0.75)',
+                    background:
+                      'radial-gradient(circle at 50% 42%, rgba(224,242,254,0.22) 0%, transparent 50%, rgba(7,25,52,0.42) 100%)',
+                  }}
+                />
+                {/* 4 Multi-Branch Narukami Lightning Strikes + Electric Cross-Slash */}
+                <motion.svg
+                  viewBox="0 0 1000 600"
+                  preserveAspectRatio="none"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0, 1, 0.12, 1, 0.35, 0.85, 0] }}
+                  transition={{ duration: 1.45, ease: 'easeOut' }}
+                  className="absolute inset-0 h-full w-full"
+                >
+                  <defs>
+                    <filter id="killuaBurstGlow" x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="6.5" result="blur" />
+                      <feMerge>
+                        <feMergeNode in="blur" />
+                        <feMergeNode in="SourceGraphic" />
+                      </feMerge>
+                    </filter>
+                  </defs>
+                  <g filter="url(#killuaBurstGlow)" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                    {/* Far-left forked strike */}
+                    <path d="M 135 -10 L 98 92 L 165 178 L 88 298 L 152 412 L 85 610 M 98 92 L 35 152 L 12 220 M 165 178 L 238 245 M 88 298 L 28 372" stroke="#38bdf8" strokeWidth="10" />
+                    <path d="M 135 -10 L 98 92 L 165 178 L 88 298 L 152 412 L 85 610" stroke="#ffffff" strokeWidth="4" />
+                    {/* Far-right forked strike */}
+                    <path d="M 865 -10 L 905 96 L 832 184 L 915 305 L 848 418 L 912 610 M 905 96 L 972 162 L 992 232 M 832 184 L 762 252 M 915 305 L 975 382" stroke="#38bdf8" strokeWidth="10" />
+                    <path d="M 865 -10 L 905 96 L 832 184 L 915 305 L 848 418 L 912 610" stroke="#ffffff" strokeWidth="4" />
+                    {/* Diagonal Godspeed Whirlwind Electric Slash #1 */}
+                    <path d="M -20 96 L 230 128 L 460 84 L 710 134 L 1020 92" stroke="#6366f1" strokeWidth="8" opacity="0.92" />
+                    <path d="M -20 96 L 230 128 L 460 84 L 710 134 L 1020 92" stroke="#ffffff" strokeWidth="3.2" />
+                    {/* Secondary lower electric crackle */}
+                    <path d="M -20 520 L 210 492 L 420 538 L 690 488 L 1020 525" stroke="#38bdf8" strokeWidth="6" opacity="0.8" />
+                    <path d="M -20 520 L 210 492 L 420 538 L 690 488 L 1020 525" stroke="#e0f2fe" strokeWidth="2.2" />
+                  </g>
+                </motion.svg>
+                {/* 8 Supersonic Godspeed Afterimage Speed Streaks */}
+                {KILLUA_SPEED_STREAKS.map((st) => (
+                  <motion.div
+                    key={st.id}
+                    initial={{ x: st.fromLeft ? '-70vw' : '115vw', opacity: 0 }}
+                    animate={{ x: st.fromLeft ? '120vw' : '-75vw', opacity: [0, 1, 1, 0] }}
+                    transition={{ duration: 0.38, delay: st.delay, ease: 'easeInOut' }}
+                    style={{ top: st.y, width: st.width, height: st.h }}
+                    className={`absolute left-0 rounded-full bg-gradient-to-r ${st.color} shadow-[0_0_24px_rgba(56,189,248,1)]`}
+                  />
+                ))}
+                {/* Electric Spark Bursts exploding around the Cut-In */}
+                {KILLUA_SPARK_BURST.map((sp) => (
+                  <motion.div
+                    key={sp.id}
+                    initial={{ x: sp.sx, y: sp.sy, scale: 0.4, opacity: 0 }}
+                    animate={{
+                      x: `calc(${sp.sx} + ${sp.dx})`,
+                      y: `calc(${sp.sy} + ${sp.dy})`,
+                      scale: [0.4, 1.35, 0],
+                      opacity: [0, 1, 0],
+                    }}
+                    transition={{ duration: 0.65, delay: sp.delay, ease: 'easeOut' }}
+                    className="absolute top-0 left-0 h-2.5 w-2.5 rotate-45 bg-cyan-100 shadow-[0_0_16px_rgba(56,189,248,1)]"
+                  />
+                ))}
+                {/* EPIC Anime Ultimate Cut-In Banner across upper screen band */}
+                <motion.div
+                  initial={{ x: '-45vw', opacity: 0, scale: 0.88 }}
+                  animate={{ x: ['0vw', '0vw', '38vw'], opacity: [0, 1, 1, 0], scale: [0.92, 1.03, 1, 0.96] }}
+                  transition={{ duration: 1.65, times: [0, 0.14, 0.82, 1], ease: 'easeOut' }}
+                  className="absolute top-10 left-1/2 -translate-x-1/2"
+                >
+                  <div className="relative flex -skew-x-12 items-center gap-3 overflow-visible border-y-[3px] border-r-[3px] border-l-[6px] border-cyan-200 bg-gradient-to-r from-[#030712]/96 via-[#0c2d57]/96 to-[#312e81]/94 px-4 py-2 shadow-[0_0_45px_rgba(56,189,248,0.95)] backdrop-blur-md sm:px-6 sm:py-2.5">
+                    {/* Blazing accent slash bar */}
+                    <div className="pointer-events-none absolute -inset-x-6 top-1/2 h-[2px] -translate-y-1/2 bg-gradient-to-r from-transparent via-cyan-200/70 to-transparent" />
+                    <div className="relative -my-3 h-16 w-16 shrink-0 skew-x-12 overflow-hidden rounded-2xl border-2 border-white bg-slate-950 shadow-[0_0_28px_rgba(56,189,248,1)] sm:h-20 sm:w-20">
+                      <img
+                        src={KILLUA_PORTRAIT_URL}
+                        alt="Killua Godspeed"
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-tr from-sky-500/20 via-transparent to-white/25" />
+                    </div>
+                    <div className="relative z-10 skew-x-12 pr-2">
+                      <div className="flex items-center gap-1.5 text-[10px] font-black tracking-[0.22em] text-sky-300 uppercase">
+                        <span>⚡ 神速 • HUNTER × HUNTER</span>
+                      </div>
+                      <div className="font-display text-sm font-black tracking-[0.12em] text-white uppercase drop-shadow-[0_0_14px_rgba(56,189,248,1)] sm:text-lg">
+                        {burst.isOpponentHit
+                          ? `TERSAMBAR PETIR ${burst.rollerName}!`
+                          : 'KANMURU • GODSPEED!'}
+                      </div>
+                      <div className="text-[10px] font-extrabold tracking-[0.18em] text-cyan-200 uppercase">
+                        {burst.isOpponentHit ? 'NARUKAMI ELECTROCUTION!' : 'NARUKAMI THUNDERBOLT'}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
               </>
             )}
 

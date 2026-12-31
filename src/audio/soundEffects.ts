@@ -871,6 +871,126 @@ class SoundManager {
   }
 
   /**
+   * Signature Killua Zoldyck Kanmuru (Godspeed) + Narukami Thunderbolt electric burst SFX.
+   */
+  playKilluaGodspeedBurst() {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+
+      // 1. High-voltage lightning crackle (bandpass filtered noise burst)
+      const bufSize = Math.floor(ctx.sampleRate * 0.42)
+      const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate)
+      const ch = noiseBuf.getChannelData(0)
+      for (let i = 0; i < bufSize; i += 1) {
+        const env = Math.pow(1 - i / bufSize, 1.8)
+        const spike = i % 37 < 5 ? 1.5 : 0.7
+        ch[i] = (Math.random() * 2 - 1) * env * spike
+      }
+      const noise = ctx.createBufferSource()
+      noise.buffer = noiseBuf
+      const hp = ctx.createBiquadFilter()
+      hp.type = 'bandpass'
+      hp.frequency.setValueAtTime(3400, now)
+      hp.frequency.exponentialRampToValueAtTime(950, now + 0.36)
+      hp.Q.value = 1.6
+      const noiseGain = ctx.createGain()
+      noiseGain.gain.setValueAtTime(0.32, now)
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.4)
+      noise.connect(hp)
+      hp.connect(noiseGain)
+      noiseGain.connect(ctx.destination)
+      noise.start(now)
+
+      // 2. Deep Narukami thunderbolt bass punch
+      const sub = ctx.createOscillator()
+      const subGain = ctx.createGain()
+      sub.type = 'triangle'
+      sub.frequency.setValueAtTime(145, now)
+      sub.frequency.exponentialRampToValueAtTime(38, now + 0.34)
+      subGain.gain.setValueAtTime(0.001, now)
+      subGain.gain.linearRampToValueAtTime(0.28, now + 0.015)
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44)
+      sub.connect(subGain)
+      subGain.connect(ctx.destination)
+      sub.start(now)
+      sub.stop(now + 0.46)
+
+      // 3. Electric Godspeed arc zip (sharp sawtooth sweep)
+      const zap = ctx.createOscillator()
+      const zapFilter = ctx.createBiquadFilter()
+      const zapGain = ctx.createGain()
+      zap.type = 'sawtooth'
+      zap.frequency.setValueAtTime(1850, now + 0.03)
+      zap.frequency.exponentialRampToValueAtTime(3800, now + 0.11)
+      zap.frequency.exponentialRampToValueAtTime(760, now + 0.28)
+      zapFilter.type = 'bandpass'
+      zapFilter.frequency.setValueAtTime(2600, now + 0.03)
+      zapFilter.Q.value = 3.2
+      zapGain.gain.setValueAtTime(0.001, now + 0.03)
+      zapGain.gain.linearRampToValueAtTime(0.16, now + 0.05)
+      zapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32)
+      zap.connect(zapFilter)
+      zapFilter.connect(zapGain)
+      zapGain.connect(ctx.destination)
+      zap.start(now + 0.03)
+      zap.stop(now + 0.34)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 750)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
+   * High-voltage electric crackle pulse played while Killua player is charging Kanmuru.
+   */
+  playKilluaChargePulse(power: number) {
+    if (this.muted) return
+    if (typeof window === 'undefined') return
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const p = Math.max(0, Math.min(1, power))
+
+      // Crisp electric zap harmonic
+      const osc = ctx.createOscillator()
+      const filter = ctx.createBiquadFilter()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      const freq = 520 + p * 1180
+      osc.frequency.setValueAtTime(freq, now)
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.48, now + 0.08)
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.82, now + 0.14)
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(1600 + p * 2200, now)
+      filter.Q.value = 4
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.linearRampToValueAtTime(0.075 + p * 0.085, now + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15)
+      osc.connect(filter)
+      filter.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.16)
+
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {})
+      }, 300)
+    } catch {
+      // Ignore Web Audio errors
+    }
+  }
+
+  /**
    * Shimmering celestial harp & starlight chime burst for Mythic Magic Moon dice.
    */
   playMagicMoonBurst() {

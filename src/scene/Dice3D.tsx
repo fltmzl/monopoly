@@ -1289,6 +1289,40 @@ const SHARED_BUNGEE_GUM_MAT = new THREE.MeshBasicMaterial({
 })
 const BUNGEE_GUM_COLORS = ['#ec4899', '#f472b6', '#d946ef', '#38bdf8', '#fb7185'] as const
 
+const SHARED_KILLUA_ZIGZAG_GEO = (() => {
+  const s = new THREE.Shape()
+  s.moveTo(0.015, 0.14)
+  s.lineTo(-0.048, 0.015)
+  s.lineTo(-0.004, 0.015)
+  s.lineTo(-0.025, -0.14)
+  s.lineTo(0.052, -0.01)
+  s.lineTo(0.006, -0.01)
+  s.closePath()
+  return new THREE.ExtrudeGeometry(s, {
+    depth: 0.014,
+    bevelEnabled: false,
+  })
+})()
+const SHARED_KILLUA_RING_GEO = new THREE.TorusGeometry(0.42, 0.014, 8, 36)
+const SHARED_KILLUA_RING_MAT = new THREE.MeshBasicMaterial({
+  color: '#38bdf8',
+  transparent: true,
+  opacity: 0.78,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const SHARED_KILLUA_BOLT_GEO = new THREE.OctahedronGeometry(0.036, 0)
+const SHARED_KILLUA_BOLT_MAT = new THREE.MeshBasicMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.96,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  toneMapped: false,
+})
+const KILLUA_LIGHTNING_COLORS = ['#ffffff', '#e0f2fe', '#38bdf8', '#7dd3fc', '#6366f1'] as const
+
 const SHARED_CRESCENT_MOON_GEO = (() => {
   const s = new THREE.Shape()
   const outerR = 1.0
@@ -3317,6 +3351,204 @@ export function HisokaBungeeGumFX({
 }
 
 /**
+ * Killua Zoldyck (Hunter x Hunter) Kanmuru (Godspeed) signature 3D aura:
+ * - Twin crossing high-voltage cyan-white electric plasma rings spinning at Godspeed
+ * - Real jagged extruded 3D anime lightning bolts snapping & crackling around the die
+ * - Electric Nen sparks bursting upward at supersonic speed
+ */
+export function KilluaGodspeedFX({
+  active,
+  targetRef,
+  origin = [0, 0, 0],
+  scaleFactor = 1,
+  count = 14,
+  seed = 0,
+}: {
+  active: boolean
+  targetRef?: React.RefObject<THREE.Object3D | null>
+  origin?: [number, number, number]
+  scaleFactor?: number
+  count?: number
+  seed?: number
+}) {
+  const ringRef = useRef<THREE.InstancedMesh>(null)
+  const boltRef = useRef<THREE.InstancedMesh>(null)
+  const sparkRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const rings = useMemo(
+    () => [
+      { speedX: 2.8, speedY: 4.2, tiltZ: 0.65, colorHex: '#38bdf8' },
+      { speedX: -3.2, speedY: -3.6, tiltZ: -0.65, colorHex: '#e0f2fe' },
+    ],
+    [],
+  )
+
+  const bolts = useMemo(
+    () =>
+      Array.from({ length: Math.max(8, Math.round(count * 0.75)) }, (_, i) => {
+        const r1 = hash01((i + 1) * 31.7 + seed * 19.3)
+        const r2 = hash01((i + 1) * 67.1 + seed * 43.7)
+        return {
+          angle: (i / Math.max(8, Math.round(count * 0.75))) * Math.PI * 2,
+          radius: 0.36 + r1 * 0.14,
+          yBase: -0.14 + r2 * 0.42,
+          flickerRate: 11 + r1 * 12,
+          colorHex: KILLUA_LIGHTNING_COLORS[i % KILLUA_LIGHTNING_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  const sparks = useMemo(
+    () =>
+      Array.from({ length: Math.max(10, count) }, (_, i) => {
+        const r1 = hash01((i + 1) * 53.3 + seed * 11.1)
+        const r2 = hash01((i + 1) * 89.9 + seed * 23.5)
+        return {
+          angle: (i / Math.max(10, count)) * Math.PI * 2,
+          speed: 2.2 + r1 * 1.6,
+          radius: 0.34 + r2 * 0.22,
+          riseSpeed: 1.35 + r1 * 0.9,
+          phase: r2 * Math.PI * 2,
+          colorHex: KILLUA_LIGHTNING_COLORS[i % KILLUA_LIGHTNING_COLORS.length],
+        }
+      }),
+    [count, seed],
+  )
+
+  useEffect(() => {
+    const col = new THREE.Color()
+    if (ringRef.current) {
+      rings.forEach((r, i) => {
+        col.set(r.colorHex)
+        ringRef.current!.setColorAt(i, col)
+      })
+      if (ringRef.current.instanceColor) ringRef.current.instanceColor.needsUpdate = true
+    }
+    if (boltRef.current) {
+      bolts.forEach((b, i) => {
+        col.set(b.colorHex)
+        boltRef.current!.setColorAt(i, col)
+      })
+      if (boltRef.current.instanceColor) boltRef.current.instanceColor.needsUpdate = true
+    }
+    if (sparkRef.current) {
+      sparks.forEach((s, i) => {
+        col.set(s.colorHex)
+        sparkRef.current!.setColorAt(i, col)
+      })
+      if (sparkRef.current.instanceColor) sparkRef.current.instanceColor.needsUpdate = true
+    }
+  }, [rings, bolts, sparks])
+
+  useFrame(({ clock }) => {
+    const ringInst = ringRef.current
+    const boltInst = boltRef.current
+    const sparkInst = sparkRef.current
+    if (!ringInst || !boltInst || !sparkInst) return
+
+    if (!active) {
+      dummy.scale.setScalar(0)
+      dummy.updateMatrix()
+      for (let i = 0; i < rings.length; i += 1) ringInst.setMatrixAt(i, dummy.matrix)
+      for (let i = 0; i < bolts.length; i += 1) boltInst.setMatrixAt(i, dummy.matrix)
+      for (let i = 0; i < sparks.length; i += 1) sparkInst.setMatrixAt(i, dummy.matrix)
+      ringInst.instanceMatrix.needsUpdate = true
+      boltInst.instanceMatrix.needsUpdate = true
+      sparkInst.instanceMatrix.needsUpdate = true
+      return
+    }
+
+    const t = clock.elapsedTime
+    const ox = targetRef?.current ? targetRef.current.position.x : origin[0]
+    const oy = targetRef?.current ? targetRef.current.position.y : origin[1]
+    const oz = targetRef?.current ? targetRef.current.position.z : origin[2]
+
+    // 1. Twin crossing electric Godspeed plasma rings pulsing at high frequency
+    for (let i = 0; i < rings.length; i += 1) {
+      const r = rings[i]
+      const pulse = 0.94 + 0.14 * Math.sin(t * 16 + i * 2.1)
+      dummy.position.set(ox, oy, oz)
+      dummy.rotation.set(t * r.speedX + i * 0.9, t * r.speedY, r.tiltZ)
+      dummy.scale.setScalar(scaleFactor * pulse)
+      dummy.updateMatrix()
+      ringInst.setMatrixAt(i, dummy.matrix)
+    }
+    ringInst.instanceMatrix.needsUpdate = true
+
+    // 2. Jagged 3D anime lightning bolts snapping around the die
+    for (let i = 0; i < bolts.length; i += 1) {
+      const b = bolts[i]
+      const snapStep = Math.floor(t * b.flickerRate + i * 2.7)
+      const visible = hash01(snapStep * 29.7 + i * 5.3) > 0.25
+      if (!visible) {
+        dummy.scale.setScalar(0)
+        dummy.updateMatrix()
+        boltInst.setMatrixAt(i, dummy.matrix)
+        continue
+      }
+      const jitterAng = b.angle + hash01(snapStep * 17.3 + i) * Math.PI * 2
+      const rad = (b.radius + hash01(snapStep * 7.1) * 0.08) * scaleFactor
+      const yOff = (b.yBase + (hash01(snapStep * 13.7 + i) - 0.5) * 0.16) * scaleFactor
+      dummy.position.set(ox + Math.cos(jitterAng) * rad, oy + yOff, oz + Math.sin(jitterAng) * rad)
+      dummy.rotation.set(
+        (hash01(snapStep * 3.7 + i) - 0.5) * 0.9,
+        -jitterAng + Math.PI / 2,
+        (hash01(snapStep * 9.3 + i) - 0.5) * 1.1,
+      )
+      const sc = (0.75 + hash01(snapStep * 19.1) * 0.75) * scaleFactor
+      dummy.scale.setScalar(sc)
+      dummy.updateMatrix()
+      boltInst.setMatrixAt(i, dummy.matrix)
+    }
+    boltInst.instanceMatrix.needsUpdate = true
+
+    // 3. Electric plasma sparks darting upward
+    for (let i = 0; i < sparks.length; i += 1) {
+      const s = sparks[i]
+      const cycle = (t * s.riseSpeed + s.phase) % 1
+      const ang = s.angle + t * s.speed
+      const rad = (s.radius + cycle * 0.16) * scaleFactor
+      const sc = Math.sin(cycle * Math.PI) * 0.95 * scaleFactor
+      dummy.position.set(
+        ox + Math.cos(ang) * rad,
+        oy + (-0.22 + cycle * 0.68) * scaleFactor,
+        oz + Math.sin(ang) * rad,
+      )
+      dummy.rotation.set(t * 8 + i, ang, t * 6)
+      dummy.scale.set(sc * 0.5, sc * 1.55, sc * 0.5)
+      dummy.updateMatrix()
+      sparkInst.setMatrixAt(i, dummy.matrix)
+    }
+    sparkInst.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh
+        ref={ringRef}
+        args={[SHARED_KILLUA_RING_GEO, SHARED_KILLUA_RING_MAT, rings.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={boltRef}
+        args={[SHARED_KILLUA_ZIGZAG_GEO, SHARED_KILLUA_BOLT_MAT, bolts.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={sparkRef}
+        args={[SHARED_KILLUA_BOLT_GEO, SHARED_KILLUA_BOLT_MAT, sparks.length]}
+        frustumCulled={false}
+        dispose={null}
+      />
+    </>
+  )
+}
+
+/**
  * Mythic Magic Moon Celestial Galaxy Aura:
  * - Tilted glowing violet-gold lunar orbit ring
  * - Orbiting golden crescent moons
@@ -3699,6 +3931,18 @@ export function DiceSkinAuraFX({
         scaleFactor={scaleFactor}
         count={scaleCount(10)}
         seed={seedOffset + 151}
+      />
+    )
+  }
+  if (skinId === 'killua') {
+    return (
+      <KilluaGodspeedFX
+        active
+        targetRef={targetRef}
+        origin={origin}
+        scaleFactor={scaleFactor}
+        count={scaleCount(14)}
+        seed={seedOffset + 161}
       />
     )
   }
