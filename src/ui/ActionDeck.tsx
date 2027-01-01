@@ -12,6 +12,7 @@ import {
   Clock,
   Copy,
   Dices,
+  Eye,
   FastForward,
   Flame,
   Focus,
@@ -641,6 +642,7 @@ export function TopControls() {
   const freeParkingPot = useGameStore((s) => s.game.freeParkingPot)
   const playMode = useGameStore((s) => s.playMode)
   const onlineRoomId = useGameStore((s) => s.onlineRoomId)
+  const onlineSpectatorCount = useGameStore((s) => s.onlineSpectatorCount)
   const animationSpeed = useGameStore((s) => s.animationSpeed)
   const setAnimationSpeed = useGameStore((s) => s.setAnimationSpeed)
   const cameraMode = useGameStore((s) => s.cameraMode)
@@ -710,6 +712,16 @@ export function TopControls() {
               <span className="font-mono">{onlineRoomId}</span>
               {copiedRoom && <Check className="h-3 w-3 text-emerald-200" />}
             </GamePillButton>
+          )}
+
+          {playMode === 'online' && onlineSpectatorCount > 0 && (
+            <GamePanel className="flex items-center gap-1 rounded-xl border-sky-400/50 bg-sky-950/85 px-2 py-1 text-[0.6875rem] font-extrabold text-sky-200">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+              <Eye className="h-3 w-3 text-sky-300" />
+              <span title={`${onlineSpectatorCount} penonton sedang menyaksikan permainan`}>
+                {onlineSpectatorCount}
+              </span>
+            </GamePanel>
           )}
 
           <GamePanel className="flex items-center gap-1 rounded-xl px-2 py-1 text-[0.6875rem] font-extrabold text-amber-300">
@@ -932,6 +944,16 @@ export function TopControls() {
               <Copy className="h-3 w-3 opacity-75" />
             )}
           </GamePillButton>
+        )}
+
+        {playMode === 'online' && onlineSpectatorCount > 0 && (
+          <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border-sky-400/50 bg-sky-950/85 px-3 py-1.5 text-xs font-extrabold text-sky-200">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
+            <Eye className="h-3.5 w-3.5 text-sky-300" />
+            <span title={`${onlineSpectatorCount} penonton sedang menyaksikan permainan`}>
+              {onlineSpectatorCount} Menonton
+            </span>
+          </GamePanel>
         )}
 
         <GamePanel className="pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold text-amber-300">
