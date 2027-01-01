@@ -223,14 +223,24 @@ export function getWorldMapTexture(): THREE.CanvasTexture {
   const tex = finalizeTexture(canvas)
   cachedWorldMap = tex
 
-  // Load each country's iconic artwork and refresh courtyard collage once ready
+  let rafScheduled = false
+  const scheduleRedraw = () => {
+    if (rafScheduled) return
+    rafScheduled = true
+    requestAnimationFrame(() => {
+      rafScheduled = false
+      renderCourtyard()
+      tex.needsUpdate = true
+    })
+  }
+
+  // Load each country's iconic artwork and batch courtyard collage redraws per frame
   for (const slot of COURTYARD_COLLAGE_SLOTS) {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => {
       loadedImages.set(slot.image, img)
-      renderCourtyard()
-      tex.needsUpdate = true
+      scheduleRedraw()
     }
     img.src = withAssetVersion(slot.image)
   }
@@ -355,13 +365,23 @@ export function getJatengCourtyardTexture(): THREE.CanvasTexture {
   const tex = finalizeTexture(canvas)
   cachedJatengMap = tex
 
+  let rafScheduled = false
+  const scheduleRedraw = () => {
+    if (rafScheduled) return
+    rafScheduled = true
+    requestAnimationFrame(() => {
+      rafScheduled = false
+      renderCourtyard()
+      tex.needsUpdate = true
+    })
+  }
+
   for (const slot of JATENG_COLLAGE_SLOTS) {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => {
       loadedImages.set(slot.image, img)
-      renderCourtyard()
-      tex.needsUpdate = true
+      scheduleRedraw()
     }
     img.src = withAssetVersion(slot.image)
   }

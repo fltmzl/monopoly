@@ -644,17 +644,19 @@ const RentPhaseBoard3D = memo(function RentPhaseBoard3D({
 })
 
 export const TableEnvironment3D = memo(function TableEnvironment3D() {
-  const woodTex = useMemo(() => getWoodTableTexture(), [])
-  const teakDeckTex = useMemo(() => getSunlitTeakDeckTexture(), [])
-  const oceanTex = useMemo(() => getTropicalOceanTexture(), [])
-  const feltTex = useMemo(() => getFeltMatTexture(), [])
-  const tropicalMatTex = useMemo(() => getTropicalMatTexture(), [])
-  const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
   const boardPreset = useGameStore((s) => s.game?.config?.boardPreset ?? 'standard_40')
   const boardSize = getBoardSize(boardPreset)
   const isJateng = boardPreset === 'jateng_56'
   const isTropical = boardPreset === 'mega_56'
   const isMega = boardSize >= 56
+
+  // Only generate procedural textures actually used by the active board preset
+  const woodTex = useMemo(() => (!isJateng && !isTropical ? getWoodTableTexture() : null), [isJateng, isTropical])
+  const teakDeckTex = useMemo(() => (isTropical ? getSunlitTeakDeckTexture() : null), [isTropical])
+  const oceanTex = useMemo(() => (isTropical ? getTropicalOceanTexture() : null), [isTropical])
+  const feltTex = useMemo(() => (!isJateng && !isTropical ? getFeltMatTexture() : null), [isJateng, isTropical])
+  const tropicalMatTex = useMemo(() => (isTropical ? getTropicalMatTexture() : null), [isTropical])
+  const aoTex = useMemo(() => getBoardAOShadowTexture(), [])
   const propOffset = isJateng ? 2.75 : isMega ? 2.05 : 0
   const propBaseY = isJateng ? -1.24 : -0.18
   const feltSize = isMega ? 21.8 : 17.8
@@ -667,7 +669,7 @@ export const TableEnvironment3D = memo(function TableEnvironment3D() {
     : bankVaultBase
 
   useFrame((_, delta) => {
-    if (!isTropical) return
+    if (!isTropical || !oceanTex) return
     oceanTex.offset.x = (oceanTex.offset.x + delta * 0.014) % 1
     oceanTex.offset.y = (oceanTex.offset.y + delta * 0.007) % 1
   })

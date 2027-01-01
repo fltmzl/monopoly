@@ -6,6 +6,7 @@ import { getBoardSize, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { sampleAirportFlightFrame } from './AirportFlight3DFX'
 import { getTokenWorldTarget } from './boardLayout'
+import { MythicPawnAura3D } from './MythicPawnAura3D'
 
 export interface TokenMotionState {
   dx: number
@@ -8587,6 +8588,9 @@ export function Token3D({ player, slotIndex, isCurrentTurn }: Token3DProps) {
             opacity={0.9}
           />
         </mesh>
+      )}
+      {!player.bankrupt && (
+        <MythicPawnAura3D diceSkin={player.diceSkin} isCurrentTurn={isCurrentTurn} />
       )}
       {player.inJail && !player.bankrupt && <JailCage3D />}
       {!CUSTOM_MOTION_TOKENS.has(player.token) && (

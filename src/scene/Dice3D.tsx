@@ -557,11 +557,35 @@ function getTexturedDiceMaterials(skin: DiceSkinDefinition): THREE.MeshPhysicalM
 }
 
 // Custom extruded 3D Golden Crescent Moon & 4-Point Star geometries for Magic Moon die
-function createCrescentMoonGeometry(): THREE.ExtrudeGeometry {
+function createExactCrescentShape(R: number, r: number, d: number, steps = 20): THREE.Shape {
+  const ix = (R * R - r * r + d * d) / (2 * d)
+  const iy = Math.sqrt(Math.max(1e-6, R * R - ix * ix))
+  const aTopOuter = Math.atan2(iy, ix)
+  const aBotOuter = Math.PI * 2 - aTopOuter
+  const aTopInner = Math.atan2(iy, ix - d)
+  const aBotInner = Math.PI * 2 - aTopInner
+
   const shape = new THREE.Shape()
+  for (let i = 0; i <= steps; i += 1) {
+    const a = aTopOuter + (i / steps) * (aBotOuter - aTopOuter)
+    const x = Math.cos(a) * R
+    const y = Math.sin(a) * R
+    if (i === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  for (let i = 0; i <= steps; i += 1) {
+    const a = aBotInner - (i / steps) * (aBotInner - aTopInner)
+    const x = d + Math.cos(a) * r
+    const y = Math.sin(a) * r
+    shape.lineTo(x, y)
+  }
+  shape.closePath()
+  return shape
+}
+
+function createCrescentMoonGeometry(): THREE.ExtrudeGeometry {
   const R = 0.056
-  shape.absarc(0, 0, R, -Math.PI * 0.42, Math.PI * 0.42, false)
-  shape.absarc(0.025, 0, R * 0.78, Math.PI * 0.44, -Math.PI * 0.44, true)
+  const shape = createExactCrescentShape(R, R * 0.86, R * 0.44, 18)
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: 0.008,
     bevelEnabled: true,
@@ -1324,24 +1348,7 @@ const SHARED_KILLUA_BOLT_MAT = new THREE.MeshBasicMaterial({
 const KILLUA_LIGHTNING_COLORS = ['#ffffff', '#e0f2fe', '#38bdf8', '#7dd3fc', '#6366f1'] as const
 
 const SHARED_CRESCENT_MOON_GEO = (() => {
-  const s = new THREE.Shape()
-  const outerR = 1.0
-  const innerR = 0.78
-  const offsetX = 0.36
-  for (let i = 0; i <= 20; i += 1) {
-    const a = -Math.PI * 0.72 + (i / 20) * (Math.PI * 1.44)
-    const x = Math.cos(a) * outerR
-    const y = Math.sin(a) * outerR
-    if (i === 0) s.moveTo(x, y)
-    else s.lineTo(x, y)
-  }
-  for (let i = 20; i >= 0; i -= 1) {
-    const a = -Math.PI * 0.58 + (i / 20) * (Math.PI * 1.16)
-    const x = offsetX + Math.cos(a) * innerR
-    const y = Math.sin(a) * innerR
-    s.lineTo(x, y)
-  }
-  s.closePath()
+  const s = createExactCrescentShape(1.0, 0.86, 0.44, 22)
   const g = new THREE.ShapeGeometry(s, 10)
   g.center()
   return g

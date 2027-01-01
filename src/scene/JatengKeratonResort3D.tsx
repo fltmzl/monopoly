@@ -1,44 +1,139 @@
-import { memo, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
-import { getSunlitTeakDeckTexture } from './boardTextures'
+import { getSunlitTeakDeckTexture, registerManagedTexture } from './boardTextures'
 
 // ============================================================================
-// Procedural High-Res Textures for Golden-Hour Jawa Tengah Panorama
+// Shared Geometries & Materials (eliminates hundreds of duplicate WebGL allocs)
+// ============================================================================
+
+const GEO_BALUSTER = new THREE.CylinderGeometry(0.075, 0.09, 0.78, 6)
+const GEO_PILLAR_POST = new THREE.BoxGeometry(0.36, 1.24, 0.36)
+const GEO_PILLAR_FINIAL = new THREE.SphereGeometry(0.16, 8, 6)
+const GEO_STAIR_STEP = new THREE.BoxGeometry(3.4, 0.16, 0.48)
+const GEO_STAIR_CHEEK = new THREE.BoxGeometry(0.34, 0.68, 1.9)
+
+const GEO_CANDI_L1 = new THREE.BoxGeometry(2.1, 0.5, 2.1)
+const GEO_CANDI_L2 = new THREE.BoxGeometry(1.65, 0.72, 1.65)
+const GEO_CANDI_L3 = new THREE.BoxGeometry(1.28, 0.56, 1.28)
+const GEO_CANDI_L4 = new THREE.BoxGeometry(0.92, 0.52, 0.92)
+const GEO_CANDI_L5 = new THREE.BoxGeometry(0.58, 0.48, 0.58)
+const GEO_CANDI_TOP = new THREE.ConeGeometry(0.32, 0.62, 4)
+
+const GEO_BASIN_BOWL = new THREE.CylinderGeometry(0.65, 0.42, 0.5, 10)
+const GEO_BASIN_WATER = new THREE.CylinderGeometry(0.56, 0.56, 0.06, 10)
+const GEO_FLOWER_SMALL = new THREE.SphereGeometry(0.1, 6, 5)
+
+const GEO_KAMBOJA_TRUNK = new THREE.CylinderGeometry(0.14, 0.22, 1.8, 6)
+const GEO_KAMBOJA_CANOPY = new THREE.DodecahedronGeometry(0.62, 0)
+
+const GEO_PALM_SEGMENTS = [0, 1, 2, 3, 4].map(
+  (seg) => new THREE.CylinderGeometry(0.2 - seg * 0.02, 0.24 - seg * 0.02, 1.0, 6),
+)
+const GEO_PALM_FROND = new THREE.SphereGeometry(0.8, 7, 5)
+
+const GEO_FIREFLY = new THREE.SphereGeometry(0.075, 6, 5)
+const GEO_MIST_PUFF = new THREE.SphereGeometry(1, 10, 8)
+
+const RICE_TIERS = [
+  { r: 10.5, h: 0.75, y: 0.0, col: '#5c9438' },
+  { r: 8.8, h: 0.75, y: 0.7, col: '#6fa842' },
+  { r: 7.2, h: 0.75, y: 1.4, col: '#82ba4c' },
+  { r: 5.6, h: 0.75, y: 2.1, col: '#6aa23e' },
+  { r: 4.0, h: 0.7, y: 2.8, col: '#8ec455' },
+] as const
+
+const GEO_RICE_CYLS = RICE_TIERS.map(
+  (tier) => new THREE.CylinderGeometry(tier.r * 0.95, tier.r, tier.h, 16),
+)
+const GEO_RICE_RIMS = RICE_TIERS.map(
+  (tier) => new THREE.TorusGeometry(tier.r * 0.95, 0.08, 5, 18),
+)
+const MAT_RICE_TIERS = RICE_TIERS.map(
+  (tier) => new THREE.MeshStandardMaterial({ color: tier.col, roughness: 0.86 }),
+)
+const MAT_RICE_RIM = new THREE.MeshStandardMaterial({ color: '#b9a468', roughness: 0.9 })
+
+const MAT_VOLCANO = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.95,
+  metalness: 0.0,
+})
+const MAT_TEAK_DARK = new THREE.MeshStandardMaterial({ color: '#6e3a1a', roughness: 0.58 })
+const MAT_TEAK_MID = new THREE.MeshStandardMaterial({ color: '#7c4420', roughness: 0.6 })
+const MAT_TEAK_LIGHT = new THREE.MeshStandardMaterial({ color: '#8f5126', roughness: 0.54 })
+const MAT_TEAK_BALUSTER = new THREE.MeshStandardMaterial({ color: '#8a4c23', roughness: 0.58 })
+const MAT_BRASS_FINIAL = new THREE.MeshStandardMaterial({
+  color: '#b46a2c',
+  roughness: 0.42,
+  metalness: 0.25,
+})
+const MAT_GOLD_TRIM = new THREE.MeshStandardMaterial({
+  color: '#eab308',
+  metalness: 0.7,
+  roughness: 0.28,
+})
+
+const MAT_STAIR_A = new THREE.MeshStandardMaterial({ color: '#b7a992', roughness: 0.82 })
+const MAT_STAIR_B = new THREE.MeshStandardMaterial({ color: '#a89a84', roughness: 0.82 })
+const MAT_STAIR_CHEEK = new THREE.MeshStandardMaterial({ color: '#968975', roughness: 0.85 })
+
+const MAT_CANDI_DARK = new THREE.MeshStandardMaterial({ color: '#5c5752', roughness: 0.88 })
+const MAT_CANDI_LIGHT = new THREE.MeshStandardMaterial({ color: '#6b655f', roughness: 0.86 })
+
+const MAT_BASIN_BOWL = new THREE.MeshStandardMaterial({ color: '#8c6844', roughness: 0.72 })
+const MAT_BASIN_WATER = new THREE.MeshStandardMaterial({
+  color: '#3b8268',
+  roughness: 0.25,
+  metalness: 0.15,
+})
+const MAT_FLOWER = new THREE.MeshStandardMaterial({
+  color: '#fef9c3',
+  emissive: '#fde047',
+  emissiveIntensity: 0.25,
+  roughness: 0.4,
+})
+
+const MAT_KAMBOJA_TRUNK = new THREE.MeshStandardMaterial({ color: '#6e5642', roughness: 0.86 })
+const MAT_KAMBOJA_LEAF = new THREE.MeshStandardMaterial({ color: '#3c8236', roughness: 0.75 })
+const MAT_PALM_TRUNK = new THREE.MeshStandardMaterial({ color: '#7c5636', roughness: 0.88 })
+const MAT_PALM_FROND_A = new THREE.MeshStandardMaterial({ color: '#3f8a36', roughness: 0.76 })
+const MAT_PALM_FROND_B = new THREE.MeshStandardMaterial({ color: '#4fa13f', roughness: 0.76 })
+const MAT_FIREFLY = new THREE.MeshBasicMaterial({ color: '#fef08a' })
+
+// ============================================================================
+// Procedural Optimized Textures for Golden-Hour Jawa Tengah Panorama
 // ============================================================================
 
 let cachedJatengSkyTex: THREE.CanvasTexture | null = null
 function getJatengSkyTexture(): THREE.CanvasTexture {
   if (cachedJatengSkyTex) return cachedJatengSkyTex
   const c = document.createElement('canvas')
-  c.width = 1024
-  c.height = 512
+  c.width = 512
+  c.height = 256
   const ctx = c.getContext('2d')!
 
-  // Bright, warm golden-hour sunrise over Central Java (matches Merapi / Borobudur morning glow!)
-  const grad = ctx.createLinearGradient(0, 0, 0, 512)
-  grad.addColorStop(0.0, '#78a2be') // Soft golden-morning sky blue
-  grad.addColorStop(0.24, '#b5c8c4') // Pale sunlit turquoise-cream
-  grad.addColorStop(0.46, '#e8d7ae') // Warm sunlit mist
-  grad.addColorStop(0.68, '#fae2a6') // Golden glow
-  grad.addColorStop(0.84, '#fde8b2') // Radiant horizon light
-  grad.addColorStop(1.0, '#d8c58c') // Lower valley mist blend
+  const grad = ctx.createLinearGradient(0, 0, 0, 256)
+  grad.addColorStop(0.0, '#78a2be')
+  grad.addColorStop(0.24, '#b5c8c4')
+  grad.addColorStop(0.46, '#e8d7ae')
+  grad.addColorStop(0.68, '#fae2a6')
+  grad.addColorStop(0.84, '#fde8b2')
+  grad.addColorStop(1.0, '#d8c58c')
   ctx.fillStyle = grad
-  ctx.fillRect(0, 0, 1024, 512)
+  ctx.fillRect(0, 0, 512, 256)
 
-  // Warm radiant golden sun on upper-left horizon
-  const sunX = 390
-  const sunY = 310
-  const sunHalo = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, 270)
+  const sunX = 195
+  const sunY = 155
+  const sunHalo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 135)
   sunHalo.addColorStop(0, 'rgba(255, 254, 240, 1)')
   sunHalo.addColorStop(0.2, 'rgba(255, 242, 188, 0.88)')
   sunHalo.addColorStop(0.55, 'rgba(253, 214, 134, 0.35)')
   sunHalo.addColorStop(1, 'rgba(253, 214, 134, 0)')
   ctx.fillStyle = sunHalo
-  ctx.fillRect(0, 0, 1024, 512)
+  ctx.fillRect(0, 0, 512, 256)
 
-  // Soft sunlit golden clouds
   const drawCloud = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
     const cg = ctx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, rx)
     cg.addColorStop(0, `rgba(255, 250, 232, ${alpha})`)
@@ -55,12 +150,12 @@ function getJatengSkyTexture(): THREE.CanvasTexture {
   }
 
   const clouds = [
-    [160, 210, 145, 32, 0.48],
-    [320, 240, 175, 36, 0.55],
-    [560, 225, 190, 34, 0.45],
-    [760, 215, 165, 36, 0.5],
-    [910, 250, 130, 28, 0.4],
-    [470, 175, 210, 30, 0.36],
+    [80, 105, 72, 16, 0.48],
+    [160, 120, 88, 18, 0.55],
+    [280, 112, 95, 17, 0.45],
+    [380, 108, 82, 18, 0.5],
+    [455, 125, 65, 14, 0.4],
+    [235, 88, 105, 15, 0.36],
   ]
   for (const [cx, cy, rx, ry, a] of clouds) {
     drawCloud(cx, cy, rx, ry, a)
@@ -69,6 +164,7 @@ function getJatengSkyTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
+  registerManagedTexture(tex)
   cachedJatengSkyTex = tex
   return tex
 }
@@ -77,20 +173,18 @@ let cachedValleyTex: THREE.CanvasTexture | null = null
 function getJatengValleyTexture(): THREE.CanvasTexture {
   if (cachedValleyTex) return cachedValleyTex
   const c = document.createElement('canvas')
-  c.width = 1024
-  c.height = 1024
+  c.width = 512
+  c.height = 512
   const ctx = c.getContext('2d')!
 
-  // Bright lush sunlit Central Java emerald valley
-  const baseGrad = ctx.createRadialGradient(512, 512, 95, 512, 512, 540)
+  const baseGrad = ctx.createRadialGradient(256, 256, 48, 256, 256, 270)
   baseGrad.addColorStop(0, '#4f8536')
   baseGrad.addColorStop(0.45, '#5d963e')
   baseGrad.addColorStop(0.78, '#6fa048')
-  baseGrad.addColorStop(1, '#c8c488') // Golden horizon mist blend
+  baseGrad.addColorStop(1, '#c8c488')
   ctx.fillStyle = baseGrad
-  ctx.fillRect(0, 0, 1024, 1024)
+  ctx.fillRect(0, 0, 512, 512)
 
-  // Organic curved Sawah Terasering (terraced rice paddies)
   const terraceColors = [
     'rgba(126, 178, 66, 0.55)',
     'rgba(95, 152, 52, 0.5)',
@@ -98,33 +192,32 @@ function getJatengValleyTexture(): THREE.CanvasTexture {
     'rgba(74, 130, 46, 0.48)',
     'rgba(176, 204, 94, 0.42)',
   ]
-  for (let ring = 0; ring < 28; ring += 1) {
-    const r = 110 + ring * 16.5
+  for (let ring = 0; ring < 20; ring += 1) {
+    const r = 55 + ring * 11.2
     ctx.strokeStyle = terraceColors[ring % terraceColors.length]
-    ctx.lineWidth = 12
+    ctx.lineWidth = 7.5
     ctx.beginPath()
-    for (let a = 0; a <= 72; a += 1) {
-      const ang = (a / 72) * Math.PI * 2
+    for (let a = 0; a <= 48; a += 1) {
+      const ang = (a / 48) * Math.PI * 2
       const wobble =
-        Math.sin(ang * 3 + ring * 0.48) * 18 +
-        Math.cos(ang * 5 - ring * 0.3) * 10
-      const x = 512 + Math.cos(ang) * (r + wobble)
-      const y = 512 + Math.sin(ang) * (r + wobble)
+        Math.sin(ang * 3 + ring * 0.48) * 9 +
+        Math.cos(ang * 5 - ring * 0.3) * 5
+      const x = 256 + Math.cos(ang) * (r + wobble)
+      const y = 256 + Math.sin(ang) * (r + wobble)
       if (a === 0) ctx.moveTo(x, y)
       else ctx.lineTo(x, y)
     }
     ctx.closePath()
     ctx.stroke()
 
-    // Warm sunlit pematang sawah bund lines
     ctx.strokeStyle = 'rgba(235, 210, 145, 0.28)'
-    ctx.lineWidth = 2.2
+    ctx.lineWidth = 1.4
     ctx.stroke()
   }
 
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
+  registerManagedTexture(tex)
   cachedValleyTex = tex
   return tex
 }
@@ -133,24 +226,23 @@ let cachedStonePlazaTex: THREE.CanvasTexture | null = null
 function getStonePlazaTexture(): THREE.CanvasTexture {
   if (cachedStonePlazaTex) return cachedStonePlazaTex
   const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 512
+  c.width = 256
+  c.height = 256
   const ctx = c.getContext('2d')!
 
   ctx.fillStyle = '#b4a58d'
-  ctx.fillRect(0, 0, 512, 512)
+  ctx.fillRect(0, 0, 256, 256)
 
-  // Warm Javanese carved sandstone flagstones with subtle moss joints
-  const tileSize = 64
-  for (let y = 0; y < 512; y += tileSize) {
+  const tileSize = 32
+  for (let y = 0; y < 256; y += tileSize) {
     const offset = (y / tileSize) % 2 === 0 ? 0 : tileSize / 2
-    for (let x = -tileSize; x < 512 + tileSize; x += tileSize) {
+    for (let x = -tileSize; x < 256 + tileSize; x += tileSize) {
       const shade = ((x * 13 + y * 29) % 24) - 12
       ctx.fillStyle = `rgb(${182 + shade}, ${166 + shade}, ${140 + shade})`
-      ctx.fillRect(x + offset + 2, y + 2, tileSize - 4, tileSize - 4)
+      ctx.fillRect(x + offset + 1, y + 1, tileSize - 2, tileSize - 2)
       ctx.strokeStyle = 'rgba(72, 86, 54, 0.38)'
-      ctx.lineWidth = 2
-      ctx.strokeRect(x + offset + 2, y + 2, tileSize - 4, tileSize - 4)
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(x + offset + 1, y + 1, tileSize - 2, tileSize - 2)
     }
   }
 
@@ -159,7 +251,7 @@ function getStonePlazaTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(5, 5)
-  tex.anisotropy = 4
+  registerManagedTexture(tex)
   cachedStonePlazaTex = tex
   return tex
 }
@@ -168,9 +260,10 @@ let cachedGununganTex: THREE.CanvasTexture | null = null
 function getGununganWayangTexture(): THREE.CanvasTexture {
   if (cachedGununganTex) return cachedGununganTex
   const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 640
+  c.width = 256
+  c.height = 320
   const ctx = c.getContext('2d')!
+  ctx.scale(0.5, 0.5)
   ctx.clearRect(0, 0, 512, 640)
 
   const drawKayonPath = (inset = 0) => {
@@ -184,7 +277,6 @@ function getGununganWayangTexture(): THREE.CanvasTexture {
     ctx.closePath()
   }
 
-  // Radiant golden carved Gunungan (matches artwork!)
   drawKayonPath(0)
   const outerGrad = ctx.createLinearGradient(0, 30, 0, 590)
   outerGrad.addColorStop(0, '#fef08a')
@@ -248,13 +340,13 @@ function getGununganWayangTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
+  registerManagedTexture(tex)
   cachedGununganTex = tex
   return tex
 }
 
 // ============================================================================
-// Sunlit Misty Javanese Volcano (Smooth Merapi / Slamet Silhouette)
+// Sunlit Misty Javanese Volcano (Optimized Mesh, No Distant Shadow Overhead)
 // ============================================================================
 
 function createOrganicMountainGeometry(
@@ -263,17 +355,16 @@ function createOrganicMountainGeometry(
   seed: number,
   hasCrater = false,
 ): THREE.BufferGeometry {
-  const radialSegs = 44
-  const heightSegs = 18
+  const radialSegs = 28
+  const heightSegs = 12
   const positions: number[] = []
   const colors: number[] = []
   const indices: number[] = []
 
-  // Soft sunlit pastel atmospheric colors matching golden-hour Central Java artwork!
-  const cFoot = new THREE.Color('#6a9752') // Sunlit lush green foothill
-  const cMid = new THREE.Color('#77966d') // Misty sage-olive mid-slope
-  const cUpper = new THREE.Color('#97a495') // Soft sunlit mountain haze
-  const cPeak = new THREE.Color('#cbbd9e') // Warm golden-lit volcanic summit
+  const cFoot = new THREE.Color('#6a9752')
+  const cMid = new THREE.Color('#77966d')
+  const cUpper = new THREE.Color('#97a495')
+  const cPeak = new THREE.Color('#cbbd9e')
   const tmpColor = new THREE.Color()
 
   for (let iy = 0; iy <= heightSegs; iy += 1) {
@@ -331,6 +422,7 @@ function OrganicVolcano3D({
   seed,
   hasCrater = false,
   withMist = false,
+  animate = true,
 }: {
   position: [number, number, number]
   baseRadius: number
@@ -338,6 +430,7 @@ function OrganicVolcano3D({
   seed: number
   hasCrater?: boolean
   withMist?: boolean
+  animate?: boolean
 }) {
   const geo = useMemo(
     () => createOrganicMountainGeometry(baseRadius, height, seed, hasCrater),
@@ -346,7 +439,7 @@ function OrganicVolcano3D({
   const mistRef = useRef<THREE.Group>(null)
 
   useFrame(({ clock }) => {
-    if (!mistRef.current) return
+    if (!animate || !mistRef.current) return
     const t = clock.elapsedTime
     mistRef.current.position.y = height * 0.94 + Math.sin(t * 0.45 + seed) * 0.35
     mistRef.current.rotation.y = t * 0.06
@@ -354,9 +447,7 @@ function OrganicVolcano3D({
 
   return (
     <group position={position}>
-      <mesh geometry={geo} receiveShadow>
-        <meshStandardMaterial vertexColors roughness={0.95} metalness={0.0} />
-      </mesh>
+      <mesh geometry={geo} material={MAT_VOLCANO} />
       {withMist && (
         <group ref={mistRef} position={[0, height * 0.94, 0]}>
           {[
@@ -364,8 +455,7 @@ function OrganicVolcano3D({
             [2.0, 0.6, 0.5, 3.4, 1.0, 0.18],
             [-1.6, 1.1, -0.4, 3.6, 1.1, 0.14],
           ].map(([mx, my, mz, rx, ry, op], idx) => (
-            <mesh key={idx} position={[mx, my, mz]} scale={[rx, ry, rx * 0.75]}>
-              <sphereGeometry args={[1, 14, 10]} />
+            <mesh key={idx} position={[mx, my, mz]} scale={[rx, ry, rx * 0.75]} geometry={GEO_MIST_PUFF}>
               <meshBasicMaterial color="#fff3d1" transparent opacity={op} depthWrite={false} />
             </mesh>
           ))}
@@ -376,38 +466,33 @@ function OrganicVolcano3D({
 }
 
 // ============================================================================
-// 3D Sculpted Sawah Terasering (Layered Curved Green Rice Terrace Hills)
+// 3D Sculpted Sawah Terasering (Shared Geometries & Materials)
 // ============================================================================
 
 function RiceTerraceHill3D({
   position,
   scale = 1,
   rotY = 0,
+  showRims = true,
 }: {
   position: [number, number, number]
   scale?: number
   rotY?: number
+  showRims?: boolean
 }) {
-  const tiers = [
-    { r: 10.5, h: 0.75, y: 0.0, col: '#5c9438' },
-    { r: 8.8, h: 0.75, y: 0.7, col: '#6fa842' },
-    { r: 7.2, h: 0.75, y: 1.4, col: '#82ba4c' },
-    { r: 5.6, h: 0.75, y: 2.1, col: '#6aa23e' },
-    { r: 4.0, h: 0.7, y: 2.8, col: '#8ec455' },
-  ]
   return (
     <group position={position} rotation={[0, rotY, 0]} scale={[scale * 1.35, scale, scale * 0.85]}>
-      {tiers.map((tier, idx) => (
+      {RICE_TIERS.map((tier, idx) => (
         <group key={idx} position={[0, tier.y, 0]}>
-          <mesh receiveShadow>
-            <cylinderGeometry args={[tier.r * 0.95, tier.r, tier.h, 24]} />
-            <meshStandardMaterial color={tier.col} roughness={0.86} />
-          </mesh>
-          {/* Warm sunlit mud-bund rim */}
-          <mesh position={[0, tier.h * 0.46, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[tier.r * 0.95, 0.08, 6, 28]} />
-            <meshStandardMaterial color="#b9a468" roughness={0.9} />
-          </mesh>
+          <mesh geometry={GEO_RICE_CYLS[idx]} material={MAT_RICE_TIERS[idx]} />
+          {showRims && (
+            <mesh
+              position={[0, tier.h * 0.46, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
+              geometry={GEO_RICE_RIMS[idx]}
+              material={MAT_RICE_RIM}
+            />
+          )}
         </group>
       ))}
     </group>
@@ -415,59 +500,103 @@ function RiceTerraceHill3D({
 }
 
 // ============================================================================
-// Carved Javanese Teakwood Balustrade & Stone Courtyard Stairs
+// Instanced Javanese Teakwood Balustrade Perimeter (152 meshes -> ~11 draw calls!)
 // ============================================================================
 
-function TeakBalustradeSegment3D({
-  position,
-  length,
-  rotY = 0,
-}: {
+interface BalustradeSegmentSpec {
   position: [number, number, number]
   length: number
   rotY?: number
-}) {
-  const balusterCount = Math.max(2, Math.floor(length / 0.85))
-  const balusters = useMemo(() => {
-    const arr: number[] = []
-    for (let i = 1; i < balusterCount; i += 1) {
-      arr.push(-length / 2 + (i / balusterCount) * length)
+}
+
+function InstancedTeakBalustrades3D({ segments }: { segments: BalustradeSegmentSpec[] }) {
+  const balusterRef = useRef<THREE.InstancedMesh>(null)
+  const pillarRef = useRef<THREE.InstancedMesh>(null)
+  const finialRef = useRef<THREE.InstancedMesh>(null)
+
+  const { balusterMatrices, pillarMatrices, finialMatrices } = useMemo(() => {
+    const bMats: THREE.Matrix4[] = []
+    const pMats: THREE.Matrix4[] = []
+    const fMats: THREE.Matrix4[] = []
+    const dummy = new THREE.Object3D()
+    const segGroup = new THREE.Object3D()
+
+    for (const seg of segments) {
+      segGroup.position.set(seg.position[0], seg.position[1], seg.position[2])
+      segGroup.rotation.set(0, seg.rotY ?? 0, 0)
+      segGroup.updateMatrix()
+
+      // 2 end pillars + 2 finials per segment
+      for (const px of [-seg.length / 2, seg.length / 2]) {
+        dummy.position.set(px, 0.62, 0)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(1, 1, 1)
+        dummy.updateMatrix()
+        pMats.push(new THREE.Matrix4().multiplyMatrices(segGroup.matrix, dummy.matrix))
+
+        dummy.position.set(px, 1.32, 0)
+        dummy.updateMatrix()
+        fMats.push(new THREE.Matrix4().multiplyMatrices(segGroup.matrix, dummy.matrix))
+      }
+
+      // Turned balusters spaced along segment
+      const count = Math.max(2, Math.floor(seg.length / 0.95))
+      for (let i = 1; i < count; i += 1) {
+        const bx = -seg.length / 2 + (i / count) * seg.length
+        dummy.position.set(bx, 0.58, 0)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(1, 1, 1)
+        dummy.updateMatrix()
+        bMats.push(new THREE.Matrix4().multiplyMatrices(segGroup.matrix, dummy.matrix))
+      }
     }
-    return arr
-  }, [balusterCount, length])
+
+    return { balusterMatrices: bMats, pillarMatrices: pMats, finialMatrices: fMats }
+  }, [segments])
+
+  useLayoutEffect(() => {
+    if (balusterRef.current) {
+      balusterMatrices.forEach((m, i) => balusterRef.current!.setMatrixAt(i, m))
+      balusterRef.current.instanceMatrix.needsUpdate = true
+    }
+    if (pillarRef.current) {
+      pillarMatrices.forEach((m, i) => pillarRef.current!.setMatrixAt(i, m))
+      pillarRef.current.instanceMatrix.needsUpdate = true
+    }
+    if (finialRef.current) {
+      finialMatrices.forEach((m, i) => finialRef.current!.setMatrixAt(i, m))
+      finialRef.current.instanceMatrix.needsUpdate = true
+    }
+  }, [balusterMatrices, pillarMatrices, finialMatrices])
 
   return (
-    <group position={position} rotation={[0, rotY, 0]}>
-      {/* Bottom carved plinth rail */}
-      <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
-        <boxGeometry args={[length, 0.24, 0.24]} />
-        <meshStandardMaterial color="#7c4420" roughness={0.62} />
-      </mesh>
-      {/* Top rounded handrail */}
-      <mesh position={[0, 1.02, 0]} castShadow receiveShadow>
-        <boxGeometry args={[length, 0.16, 0.28]} />
-        <meshStandardMaterial color="#8f5126" roughness={0.52} />
-      </mesh>
-      {/* End pillars with golden ball finials */}
-      {[-length / 2, length / 2].map((px, idx) => (
-        <group key={idx} position={[px, 0, 0]}>
-          <mesh position={[0, 0.62, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.36, 1.24, 0.36]} />
-            <meshStandardMaterial color="#6e3a1a" roughness={0.58} />
+    <group>
+      {/* Top & bottom rails per segment (lightweight boxes, no shadow casting) */}
+      {segments.map((seg, idx) => (
+        <group key={idx} position={seg.position} rotation={[0, seg.rotY ?? 0, 0]}>
+          <mesh position={[0, 0.14, 0]} material={MAT_TEAK_MID}>
+            <boxGeometry args={[seg.length, 0.24, 0.24]} />
           </mesh>
-          <mesh position={[0, 1.32, 0]} castShadow>
-            <sphereGeometry args={[0.16, 10, 8]} />
-            <meshStandardMaterial color="#b46a2c" roughness={0.42} metalness={0.25} />
+          <mesh position={[0, 1.02, 0]} material={MAT_TEAK_LIGHT}>
+            <boxGeometry args={[seg.length, 0.16, 0.28]} />
           </mesh>
         </group>
       ))}
-      {/* Turned teak balusters */}
-      {balusters.map((bx, idx) => (
-        <mesh key={idx} position={[bx, 0.58, 0]} castShadow>
-          <cylinderGeometry args={[0.075, 0.09, 0.78, 8]} />
-          <meshStandardMaterial color="#8a4c23" roughness={0.58} />
-        </mesh>
-      ))}
+      <instancedMesh
+        ref={balusterRef}
+        args={[GEO_BALUSTER, MAT_TEAK_BALUSTER, balusterMatrices.length]}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={pillarRef}
+        args={[GEO_PILLAR_POST, MAT_TEAK_DARK, pillarMatrices.length]}
+        dispose={null}
+      />
+      <instancedMesh
+        ref={finialRef}
+        args={[GEO_PILLAR_FINIAL, MAT_BRASS_FINIAL, finialMatrices.length]}
+        dispose={null}
+      />
     </group>
   )
 }
@@ -485,19 +614,12 @@ function StoneCourtyardStairs3D({
         <mesh
           key={step}
           position={[0, -0.05 - step * 0.14, 0.32 + step * 0.42]}
-          castShadow
-          receiveShadow
-        >
-          <boxGeometry args={[3.4, 0.16, 0.48]} />
-          <meshStandardMaterial color={step % 2 === 0 ? '#b7a992' : '#a89a84'} roughness={0.82} />
-        </mesh>
+          geometry={GEO_STAIR_STEP}
+          material={step % 2 === 0 ? MAT_STAIR_A : MAT_STAIR_B}
+        />
       ))}
-      {/* Carved stone side cheek walls */}
       {[-1.85, 1.85].map((sx, idx) => (
-        <mesh key={idx} position={[sx, -0.2, 0.95]} castShadow receiveShadow>
-          <boxGeometry args={[0.34, 0.68, 1.9]} />
-          <meshStandardMaterial color="#968975" roughness={0.85} />
-        </mesh>
+        <mesh key={idx} position={[sx, -0.2, 0.95]} geometry={GEO_STAIR_CHEEK} material={MAT_STAIR_CHEEK} />
       ))}
     </group>
   )
@@ -506,6 +628,17 @@ function StoneCourtyardStairs3D({
 // ============================================================================
 // Authentic 3D Javanese Pendopo Joglo Pavilion (Right Side of Courtyard)
 // ============================================================================
+
+const GEO_PENDOPO_PILLAR_BASE = new THREE.CylinderGeometry(0.24, 0.3, 0.32, 8)
+const GEO_PENDOPO_PILLAR_INNER = new THREE.CylinderGeometry(0.16, 0.2, 3.2, 8)
+const GEO_PENDOPO_PILLAR_OUTER = new THREE.CylinderGeometry(0.16, 0.2, 2.6, 8)
+const GEO_BENCH_LEG = new THREE.BoxGeometry(0.16, 0.36, 0.16)
+const MAT_PENDOPO_STONE = new THREE.MeshStandardMaterial({ color: '#a69882', roughness: 0.82 })
+const MAT_PENDOPO_FLOOR = new THREE.MeshStandardMaterial({ color: '#c99765', roughness: 0.58 })
+const MAT_PENDOPO_BASE = new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.82 })
+const MAT_BENCH_LEG = new THREE.MeshStandardMaterial({ color: '#5c2f14', roughness: 0.62 })
+const MAT_JOGLO_ROOF_A = new THREE.MeshStandardMaterial({ color: '#b85a2b', roughness: 0.72 })
+const MAT_JOGLO_ROOF_B = new THREE.MeshStandardMaterial({ color: '#c46230', roughness: 0.68 })
 
 function PendopoJogloPavilion3D({
   position,
@@ -527,20 +660,15 @@ function PendopoJogloPavilion3D({
 
   return (
     <group position={position} rotation={[0, rotY, 0]}>
-      {/* Raised stone & teak pendopo floor */}
-      <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.25, 0]} material={MAT_PENDOPO_STONE}>
         <boxGeometry args={[7.4, 0.5, 7.4]} />
-        <meshStandardMaterial color="#a69882" roughness={0.82} />
       </mesh>
-      <mesh position={[0, 0.54, 0]} receiveShadow>
+      <mesh position={[0, 0.54, 0]} material={MAT_PENDOPO_FLOOR}>
         <boxGeometry args={[6.9, 0.12, 6.9]} />
-        <meshStandardMaterial color="#c99765" roughness={0.58} />
       </mesh>
 
-      {/* Low Javanese wooden bale-bale bench inside */}
-      <mesh position={[0.4, 0.95, 0]} castShadow>
+      <mesh position={[0.4, 0.95, 0]} material={MAT_TEAK_MID}>
         <boxGeometry args={[2.6, 0.16, 1.5]} />
-        <meshStandardMaterial color="#7c4420" roughness={0.55} />
       </mesh>
       {[
         [-0.7, 0.72, -0.55],
@@ -548,50 +676,38 @@ function PendopoJogloPavilion3D({
         [-0.7, 0.72, 0.55],
         [1.5, 0.72, 0.55],
       ].map(([lx, ly, lz], idx) => (
-        <mesh key={idx} position={[lx, ly, lz]}>
-          <boxGeometry args={[0.16, 0.36, 0.16]} />
-          <meshStandardMaterial color="#5c2f14" roughness={0.62} />
-        </mesh>
+        <mesh key={idx} position={[lx, ly, lz]} geometry={GEO_BENCH_LEG} material={MAT_BENCH_LEG} />
       ))}
 
-      {/* Carved teak Soko Guru & outer columns */}
       {pillars.map(([px, pz], idx) => {
         const isInner = Math.abs(px) < 2
         return (
           <group key={idx} position={[px, 0.6, pz]}>
-            <mesh position={[0, 0.16, 0]}>
-              <cylinderGeometry args={[0.24, 0.3, 0.32, 8]} />
-              <meshStandardMaterial color="#57534e" roughness={0.82} />
-            </mesh>
-            <mesh position={[0, isInner ? 1.85 : 1.55, 0]} castShadow>
-              <cylinderGeometry args={[0.16, 0.2, isInner ? 3.2 : 2.6, 10]} />
-              <meshStandardMaterial color="#6e3a1a" roughness={0.52} />
-            </mesh>
+            <mesh position={[0, 0.16, 0]} geometry={GEO_PENDOPO_PILLAR_BASE} material={MAT_PENDOPO_BASE} />
+            <mesh
+              position={[0, isInner ? 1.85 : 1.55, 0]}
+              geometry={isInner ? GEO_PENDOPO_PILLAR_INNER : GEO_PENDOPO_PILLAR_OUTER}
+              material={MAT_TEAK_DARK}
+            />
           </group>
         )
       })}
 
-      {/* Lower wide terracotta Joglo roof (Penanggap) */}
-      <mesh position={[0, 4.15, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
+      <mesh position={[0, 4.15, 0]} rotation={[0, Math.PI / 4, 0]} material={MAT_JOGLO_ROOF_A}>
         <coneGeometry args={[6.2, 2.2, 4]} />
-        <meshStandardMaterial color="#b85a2b" roughness={0.72} />
       </mesh>
-      {/* Upper steep Joglo crown roof (Brunjung) */}
-      <mesh position={[0, 5.85, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+      <mesh position={[0, 5.85, 0]} rotation={[0, Math.PI / 4, 0]} material={MAT_JOGLO_ROOF_B}>
         <coneGeometry args={[3.1, 2.35, 4]} />
-        <meshStandardMaterial color="#c46230" roughness={0.68} />
       </mesh>
-      {/* Golden ridge finial (Mustaka) */}
-      <mesh position={[0, 7.15, 0]}>
-        <coneGeometry args={[0.22, 0.55, 8]} />
-        <meshStandardMaterial color="#eab308" metalness={0.7} roughness={0.28} />
+      <mesh position={[0, 7.15, 0]} material={MAT_GOLD_TRIM}>
+        <coneGeometry args={[0.22, 0.55, 6]} />
       </mesh>
     </group>
   )
 }
 
 // ============================================================================
-// Carved Javanese Stone Candi Shrine + Palm Tree + Kamboja Flower Basin
+// Carved Javanese Stone Candi Shrine + Palm Grove + Kamboja Basin & Trees
 // ============================================================================
 
 function CandiShrine3D({
@@ -603,75 +719,78 @@ function CandiShrine3D({
 }) {
   return (
     <group position={position} scale={scale}>
-      <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.1, 0.5, 2.1]} />
-        <meshStandardMaterial color="#5c5752" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 0.85, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.65, 0.72, 1.65]} />
-        <meshStandardMaterial color="#69635d" roughness={0.86} />
-      </mesh>
-      <mesh position={[0, 1.48, 0]} castShadow>
-        <boxGeometry args={[1.28, 0.56, 1.28]} />
-        <meshStandardMaterial color="#59544e" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 2.02, 0]} castShadow>
-        <boxGeometry args={[0.92, 0.52, 0.92]} />
-        <meshStandardMaterial color="#6b655f" roughness={0.86} />
-      </mesh>
-      <mesh position={[0, 2.52, 0]} castShadow>
-        <boxGeometry args={[0.58, 0.48, 0.58]} />
-        <meshStandardMaterial color="#57524c" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 3.0, 0]} castShadow>
-        <coneGeometry args={[0.32, 0.62, 4]} />
-        <meshStandardMaterial color="#736c65" roughness={0.85} />
-      </mesh>
+      <mesh position={[0, 0.25, 0]} geometry={GEO_CANDI_L1} material={MAT_CANDI_DARK} />
+      <mesh position={[0, 0.85, 0]} geometry={GEO_CANDI_L2} material={MAT_CANDI_LIGHT} />
+      <mesh position={[0, 1.48, 0]} geometry={GEO_CANDI_L3} material={MAT_CANDI_DARK} />
+      <mesh position={[0, 2.02, 0]} geometry={GEO_CANDI_L4} material={MAT_CANDI_LIGHT} />
+      <mesh position={[0, 2.52, 0]} geometry={GEO_CANDI_L5} material={MAT_CANDI_DARK} />
+      <mesh position={[0, 3.0, 0]} geometry={GEO_CANDI_TOP} material={MAT_CANDI_LIGHT} />
     </group>
   )
 }
 
-function JatengPalmTree3D({
-  position,
-  scale = 1,
-  rotY = 0,
-}: {
+interface PalmSpec {
   position: [number, number, number]
-  scale?: number
-  rotY?: number
+  scale: number
+  rotY: number
+}
+
+function JatengPalmGrove3D({
+  palms,
+  animate = true,
+}: {
+  palms: PalmSpec[]
+  animate?: boolean
 }) {
-  const crownRef = useRef<THREE.Group>(null)
+  const crownRefs = useRef<(THREE.Group | null)[]>([])
 
   useFrame(({ clock }) => {
-    if (!crownRef.current) return
-    crownRef.current.rotation.z = Math.sin(clock.elapsedTime * 1.1 + rotY) * 0.04
+    if (!animate) return
+    const t = clock.elapsedTime * 1.1
+    for (let i = 0; i < palms.length; i += 1) {
+      const crown = crownRefs.current[i]
+      if (crown) {
+        crown.rotation.z = Math.sin(t + palms[i].rotY) * 0.04
+      }
+    }
   })
 
   return (
-    <group position={position} rotation={[0, rotY, 0]} scale={scale}>
-      {[0, 1, 2, 3, 4].map((seg) => (
-        <mesh
-          key={seg}
-          position={[seg * 0.14, 0.5 + seg * 0.92, 0]}
-          rotation={[0, 0, -0.07 * seg]}
-        >
-          <cylinderGeometry args={[0.2 - seg * 0.02, 0.24 - seg * 0.02, 1.0, 8]} />
-          <meshStandardMaterial color="#7c5636" roughness={0.88} />
-        </mesh>
+    <group>
+      {palms.map((palm, pIdx) => (
+        <group key={pIdx} position={palm.position} rotation={[0, palm.rotY, 0]} scale={palm.scale}>
+          {GEO_PALM_SEGMENTS.map((geo, seg) => (
+            <mesh
+              key={seg}
+              position={[seg * 0.14, 0.5 + seg * 0.92, 0]}
+              rotation={[0, 0, -0.07 * seg]}
+              geometry={geo}
+              material={MAT_PALM_TRUNK}
+            />
+          ))}
+          <group
+            ref={(el) => {
+              crownRefs.current[pIdx] = el
+            }}
+            position={[0.62, 4.95, 0]}
+          >
+            {[0, 1, 2, 3, 4, 5, 6].map((idx) => {
+              const ang = (idx / 7) * Math.PI * 2
+              return (
+                <group key={idx} rotation={[0, ang, 0]}>
+                  <mesh
+                    position={[1.15, -0.15, 0]}
+                    rotation={[0, 0, -0.35]}
+                    scale={[1.6, 0.12, 0.48]}
+                    geometry={GEO_PALM_FROND}
+                    material={idx % 2 === 0 ? MAT_PALM_FROND_A : MAT_PALM_FROND_B}
+                  />
+                </group>
+              )
+            })}
+          </group>
+        </group>
       ))}
-      <group ref={crownRef} position={[0.62, 4.95, 0]}>
-        {[0, 1, 2, 3, 4, 5, 6].map((idx) => {
-          const ang = (idx / 7) * Math.PI * 2
-          return (
-            <group key={idx} rotation={[0, ang, 0]}>
-              <mesh position={[1.15, -0.15, 0]} rotation={[0, 0, -0.35]} scale={[1.6, 0.12, 0.48]}>
-                <sphereGeometry args={[0.8, 10, 6]} />
-                <meshStandardMaterial color={idx % 2 === 0 ? '#3f8a36' : '#4fa13f'} roughness={0.76} />
-              </mesh>
-            </group>
-          )
-        })}
-      </group>
     </group>
   )
 }
@@ -679,16 +798,8 @@ function JatengPalmTree3D({
 function KambojaFlowerBasin3D({ position }: { position: [number, number, number] }) {
   return (
     <group position={position}>
-      {/* Carved stone lotus bowl */}
-      <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.65, 0.42, 0.5, 14]} />
-        <meshStandardMaterial color="#8c6844" roughness={0.72} />
-      </mesh>
-      <mesh position={[0, 0.5, 0]}>
-        <cylinderGeometry args={[0.56, 0.56, 0.06, 14]} />
-        <meshStandardMaterial color="#3b8268" roughness={0.25} metalness={0.15} />
-      </mesh>
-      {/* Floating white & yellow frangipani flowers */}
+      <mesh position={[0, 0.25, 0]} geometry={GEO_BASIN_BOWL} material={MAT_BASIN_BOWL} />
+      <mesh position={[0, 0.5, 0]} geometry={GEO_BASIN_WATER} material={MAT_BASIN_WATER} />
       {[
         [-0.2, 0.55, 0.12],
         [0.18, 0.55, -0.14],
@@ -696,10 +807,7 @@ function KambojaFlowerBasin3D({ position }: { position: [number, number, number]
         [-0.14, 0.55, -0.18],
         [0.24, 0.55, 0.08],
       ].map(([fx, fy, fz], idx) => (
-        <mesh key={idx} position={[fx, fy, fz]}>
-          <sphereGeometry args={[0.1, 8, 6]} />
-          <meshStandardMaterial color="#fef9c3" emissive="#fde047" emissiveIntensity={0.25} roughness={0.4} />
-        </mesh>
+        <mesh key={idx} position={[fx, fy, fz]} geometry={GEO_FLOWER_SMALL} material={MAT_FLOWER} />
       ))}
     </group>
   )
@@ -716,29 +824,20 @@ function KambojaTree3D({
 }) {
   return (
     <group position={position} rotation={[0, rotY, 0]} scale={scale}>
-      <mesh position={[0, 0.9, 0]} castShadow>
-        <cylinderGeometry args={[0.14, 0.22, 1.8, 8]} />
-        <meshStandardMaterial color="#6e5642" roughness={0.86} />
-      </mesh>
+      <mesh position={[0, 0.9, 0]} geometry={GEO_KAMBOJA_TRUNK} material={MAT_KAMBOJA_TRUNK} />
       {[
         [-0.55, 1.9, 0.2],
         [0.55, 2.0, -0.18],
         [0.0, 2.25, 0.12],
       ].map(([bx, by, bz], idx) => (
         <group key={idx} position={[bx, by, bz]}>
-          <mesh scale={[1.3, 0.78, 1.2]}>
-            <dodecahedronGeometry args={[0.62, 1]} />
-            <meshStandardMaterial color="#3c8236" roughness={0.75} />
-          </mesh>
+          <mesh scale={[1.3, 0.78, 1.2]} geometry={GEO_KAMBOJA_CANOPY} material={MAT_KAMBOJA_LEAF} />
           {[
             [0.28, 0.3, 0.2],
             [-0.24, 0.28, 0.24],
             [0.06, 0.34, -0.22],
           ].map(([fx, fy, fz], fIdx) => (
-            <mesh key={fIdx} position={[fx, fy, fz]}>
-              <sphereGeometry args={[0.11, 8, 6]} />
-              <meshStandardMaterial color="#fefce8" emissive="#facc15" emissiveIntensity={0.25} roughness={0.4} />
-            </mesh>
+            <mesh key={fIdx} position={[fx, fy, fz]} geometry={GEO_FLOWER_SMALL} material={MAT_FLOWER} />
           ))}
         </group>
       ))}
@@ -750,15 +849,13 @@ function GununganWayang3D({ position }: { position: [number, number, number] }) 
   const gununganTex = useMemo(() => getGununganWayangTexture(), [])
   return (
     <group position={position}>
-      <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.18, 0]} material={MAT_TEAK_DARK}>
         <boxGeometry args={[2.2, 0.36, 0.68]} />
-        <meshStandardMaterial color="#6e3a1a" roughness={0.55} />
       </mesh>
-      <mesh position={[0, 0.39, 0]}>
+      <mesh position={[0, 0.39, 0]} material={MAT_GOLD_TRIM}>
         <boxGeometry args={[1.95, 0.08, 0.56]} />
-        <meshStandardMaterial color="#eab308" metalness={0.72} roughness={0.25} />
       </mesh>
-      <mesh position={[0, 1.95, 0]} castShadow>
+      <mesh position={[0, 1.95, 0]}>
         <planeGeometry args={[2.55, 3.2]} />
         <meshStandardMaterial
           map={gununganTex}
@@ -774,7 +871,8 @@ function GununganWayang3D({ position }: { position: [number, number, number] }) 
 }
 
 function FloatingFireflies3D() {
-  const groupRef = useRef<THREE.Group>(null)
+  const instRef = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
   const seeds = useMemo(
     () =>
       Array.from({ length: 16 }, (_, i) => {
@@ -791,33 +889,43 @@ function FloatingFireflies3D() {
   )
 
   useFrame(({ clock }) => {
-    const g = groupRef.current
-    if (!g) return
+    const inst = instRef.current
+    if (!inst) return
     const t = clock.elapsedTime
-    g.children.forEach((child, idx) => {
-      const s = seeds[idx]
-      if (!s) return
-      child.position.y = s.y + Math.sin(t * 1.3 + s.phase) * 0.32
-      child.position.x = s.x + Math.cos(t * 0.65 + s.phase) * 0.25
+    for (let i = 0; i < seeds.length; i += 1) {
+      const s = seeds[i]
       const pulse = 0.65 + Math.sin(t * 3.0 + s.phase) * 0.35
-      child.scale.setScalar(pulse)
-    })
+      dummy.position.set(
+        s.x + Math.cos(t * 0.65 + s.phase) * 0.25,
+        s.y + Math.sin(t * 1.3 + s.phase) * 0.32,
+        s.z,
+      )
+      dummy.scale.setScalar(pulse)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
   })
 
   return (
-    <group ref={groupRef}>
-      {seeds.map((s, idx) => (
-        <mesh key={idx} position={[s.x, s.y, s.z]}>
-          <sphereGeometry args={[0.075, 8, 6]} />
-          <meshBasicMaterial color="#fef08a" />
-        </mesh>
-      ))}
-    </group>
+    <instancedMesh
+      ref={instRef}
+      args={[GEO_FIREFLY, MAT_FIREFLY, seeds.length]}
+      frustumCulled={false}
+      dispose={null}
+    />
   )
 }
 
+const JATENG_PALMS: PalmSpec[] = [
+  { position: [-22.0, -0.75, -18.0], scale: 1.45, rotY: 0.4 },
+  { position: [21.5, -0.75, -16.5], scale: 1.35, rotY: -0.8 },
+  { position: [-24.0, -0.75, 8.5], scale: 1.25, rotY: 1.6 },
+  { position: [24.5, -0.75, -6.0], scale: 1.3, rotY: -2.1 },
+]
+
 // ============================================================================
-// Main Jawa Tengah & Keraton Jogja 3D Environment (Matches Golden-Hour Artwork!)
+// Main Jawa Tengah & Keraton Jogja 3D Environment
 // ============================================================================
 
 export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
@@ -831,45 +939,67 @@ export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
   const stonePlazaTex = useMemo(() => getStonePlazaTexture(), [])
   const batterySaver = useGameStore((s) => s.batterySaver)
   const graphicsQuality = useGameStore((s) => s.graphicsQuality)
+  const isLightMode = batterySaver || graphicsQuality === 'low'
   const railEdge = deckHalf - 0.35
+
+  const balustradeSegments = useMemo<BalustradeSegmentSpec[]>(
+    () => [
+      { position: [-7.6, -0.19, -railEdge], length: 15.0 },
+      { position: [7.6, -0.19, -railEdge], length: 15.0 },
+      { position: [-9.5, -0.19, railEdge], length: 11.4 },
+      { position: [9.5, -0.19, railEdge], length: 11.4 },
+      { position: [-railEdge, -0.19, -9.5], length: 11.4, rotY: Math.PI / 2 },
+      { position: [-railEdge, -0.19, 9.5], length: 11.4, rotY: Math.PI / 2 },
+      { position: [railEdge, -0.19, -9.5], length: 11.4, rotY: Math.PI / 2 },
+      { position: [railEdge, -0.19, 9.5], length: 11.4, rotY: Math.PI / 2 },
+    ],
+    [railEdge],
+  )
 
   return (
     <group position={[0, -1.07, 0]}>
       {/* Golden-hour Central Java Sky Dome */}
       <mesh position={[0, 14, 0]}>
-        <sphereGeometry args={[165, 32, 20]} />
+        <sphereGeometry args={[165, 24, 14]} />
         <meshBasicMaterial map={skyTex} side={THREE.BackSide} fog={false} />
       </mesh>
 
       {/* Lush Sunlit Emerald Valley & Curved Rice Paddies */}
-      <mesh position={[0, -0.78, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[0, -0.78, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[280, 280]} />
         <meshStandardMaterial map={valleyTex} roughness={0.88} metalness={0.02} />
       </mesh>
 
       {/* Sculpted 3D Sawah Terasering Hills rising gently behind left & back */}
-      <RiceTerraceHill3D position={[-25, -0.82, -24]} scale={1.25} rotY={0.4} />
-      <RiceTerraceHill3D position={[23, -0.82, -28]} scale={1.15} rotY={-0.35} />
-      <RiceTerraceHill3D position={[-32, -0.82, -2]} scale={1.05} rotY={0.9} />
+      <RiceTerraceHill3D position={[-25, -0.82, -24]} scale={1.25} rotY={0.4} showRims={!isLightMode} />
+      <RiceTerraceHill3D position={[23, -0.82, -28]} scale={1.15} rotY={-0.35} showRims={!isLightMode} />
+      <RiceTerraceHill3D position={[-32, -0.82, -2]} scale={1.05} rotY={0.9} showRims={!isLightMode} />
 
       {/* Misty Golden-Hour Volcanic Mountain Panorama (Merapi / Slamet / Menoreh) */}
-      <OrganicVolcano3D position={[16, -0.9, -68]} baseRadius={34} height={24.5} seed={2.4} hasCrater withMist />
-      <OrganicVolcano3D position={[-28, -0.9, -62]} baseRadius={30} height={17.5} seed={1.1} />
-      <OrganicVolcano3D position={[-62, -0.9, -30]} baseRadius={28} height={14.5} seed={4.2} />
-      <OrganicVolcano3D position={[62, -0.9, -28]} baseRadius={26} height={15.0} seed={5.6} />
+      <OrganicVolcano3D
+        position={[16, -0.9, -68]}
+        baseRadius={34}
+        height={24.5}
+        seed={2.4}
+        hasCrater
+        withMist
+        animate={!isLightMode}
+      />
+      <OrganicVolcano3D position={[-28, -0.9, -62]} baseRadius={30} height={17.5} seed={1.1} animate={false} />
+      <OrganicVolcano3D position={[-62, -0.9, -30]} baseRadius={28} height={14.5} seed={4.2} animate={false} />
+      <OrganicVolcano3D position={[62, -0.9, -28]} baseRadius={26} height={15.0} seed={5.6} animate={false} />
 
-      {/* Lower Carved Sandstone Courtyard Plaza (extends beyond main teak deck) */}
-      <mesh position={[0, -0.7, 0]} receiveShadow>
+      {/* Lower Carved Sandstone Courtyard Plaza */}
+      <mesh position={[0, -0.7, 0]}>
         <boxGeometry args={[40, 0.2, 40]} />
         <meshStandardMaterial map={stonePlazaTex} roughness={0.84} />
       </mesh>
 
       {/* Elevated Warm Sunlit Teakwood Pendopo Courtyard Deck */}
-      <mesh position={[0, -0.44, 0]} receiveShadow>
+      <mesh position={[0, -0.44, 0]}>
         <boxGeometry args={[32.2, 0.34, 32.2]} />
         <meshStandardMaterial color="#8f6338" roughness={0.72} />
       </mesh>
-      {/* Subtle gilded brass rim framing the teak deck perimeter */}
       <mesh position={[0, -0.27, 0]}>
         <boxGeometry args={[31.26, 0.1, 31.26]} />
         <meshStandardMaterial color="#d97706" metalness={0.55} roughness={0.35} />
@@ -879,19 +1009,8 @@ export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
         <meshStandardMaterial map={teakDeckTex} color="#e6bf8a" roughness={0.52} metalness={0.04} />
       </mesh>
 
-      {/* Carved Javanese Teakwood Balustrade Railings framing all 4 edges (with stair openings!) */}
-      {/* Back side (full carved railing framing the Gunungan!) */}
-      <TeakBalustradeSegment3D position={[-7.6, -0.19, -railEdge]} length={15.0} />
-      <TeakBalustradeSegment3D position={[7.6, -0.19, -railEdge]} length={15.0} />
-      {/* Front side (with central stair entryway) */}
-      <TeakBalustradeSegment3D position={[-9.5, -0.19, railEdge]} length={11.4} />
-      <TeakBalustradeSegment3D position={[9.5, -0.19, railEdge]} length={11.4} />
-      {/* Left side (with central stair entryway) */}
-      <TeakBalustradeSegment3D position={[-railEdge, -0.19, -9.5]} length={11.4} rotY={Math.PI / 2} />
-      <TeakBalustradeSegment3D position={[-railEdge, -0.19, 9.5]} length={11.4} rotY={Math.PI / 2} />
-      {/* Right side (with stairway to the Pendopo Joglo!) */}
-      <TeakBalustradeSegment3D position={[railEdge, -0.19, -9.5]} length={11.4} rotY={Math.PI / 2} />
-      <TeakBalustradeSegment3D position={[railEdge, -0.19, 9.5]} length={11.4} rotY={Math.PI / 2} />
+      {/* Instanced Carved Javanese Teakwood Balustrade Railings */}
+      <InstancedTeakBalustrades3D segments={balustradeSegments} />
 
       {/* Carved Stone Stairways descending from the terrace */}
       <StoneCourtyardStairs3D position={[0, -0.19, deckHalf + 0.1]} rotY={0} />
@@ -904,30 +1023,27 @@ export const JatengKeratonResort3D = memo(function JatengKeratonResort3D({
       {/* Ornate Golden Gunungan Wayang centered at the back balustrade */}
       <GununganWayang3D position={[0, -0.19, -railEdge + 0.25]} />
 
-      {/* Carved Stone Candi Shrines flanking the courtyard (like Borobudur/Prambanan in the artwork) */}
+      {/* Carved Stone Candi Shrines flanking the courtyard */}
       <CandiShrine3D position={[-12.5, -0.6, -deckHalf - 2.6]} scale={1.15} />
       <CandiShrine3D position={[11.8, -0.6, -deckHalf - 2.6]} scale={1.15} />
       <CandiShrine3D position={[-deckHalf - 2.8, -0.6, -11.0]} scale={1.0} />
       <CandiShrine3D position={[-deckHalf - 2.8, -0.6, 12.2]} scale={1.05} />
 
-      {/* Stone Flower Basins with floating white/yellow Kamboja blossoms at terrace edges */}
+      {/* Stone Flower Basins with floating Kamboja blossoms */}
       <KambojaFlowerBasin3D position={[-13.8, -0.19, -4.4]} />
       <KambojaFlowerBasin3D position={[13.8, -0.19, -4.4]} />
       <KambojaFlowerBasin3D position={[-13.8, -0.19, 4.4]} />
       <KambojaFlowerBasin3D position={[13.8, -0.19, 4.4]} />
 
-      {/* Blossoming Kamboja Trees & Tropical Palm Trees framing the valley */}
+      {/* Blossoming Kamboja Trees & Tropical Palm Grove */}
       <KambojaTree3D position={[-17.6, -0.6, -5.2]} scale={1.15} rotY={0.5} />
       <KambojaTree3D position={[5.8, -0.6, -deckHalf - 2.4]} scale={1.0} rotY={-0.4} />
       <KambojaTree3D position={[18.2, -0.6, 11.2]} scale={1.05} rotY={1.1} />
 
-      <JatengPalmTree3D position={[-22.0, -0.75, -18.0]} scale={1.45} rotY={0.4} />
-      <JatengPalmTree3D position={[21.5, -0.75, -16.5]} scale={1.35} rotY={-0.8} />
-      <JatengPalmTree3D position={[-24.0, -0.75, 8.5]} scale={1.25} rotY={1.6} />
-      <JatengPalmTree3D position={[24.5, -0.75, -6.0]} scale={1.3} rotY={-2.1} />
+      <JatengPalmGrove3D palms={JATENG_PALMS} animate={!isLightMode} />
 
-      {/* Gently drifting golden fireflies (disabled in Battery Saver / Low graphics) */}
-      {!batterySaver && graphicsQuality !== 'low' && <FloatingFireflies3D />}
+      {/* Gently drifting golden fireflies (1 InstancedMesh; disabled in Battery Saver / Low) */}
+      {!isLightMode && <FloatingFireflies3D />}
     </group>
   )
 })
