@@ -1326,11 +1326,25 @@ export class MonopolyRoom extends Room {
           timestamp: Date.now(),
         }
         this.chatMessages = [...this.chatMessages.slice(-(MAX_CHAT_HISTORY - 1)), msg]
-        this.broadcast('chat_message', msg)
+        for (const targetClient of this.clients) {
+          if (!this.spectatorSessionIds.has(targetClient.sessionId)) {
+            targetClient.send('chat_message', msg)
+          }
+        }
       },
     )
 
     this.onMessage('request_sync', (client) => {
+      if (this.spectatorSessionIds.has(client.sessionId)) {
+        client.send('welcome', {
+          roomId: this.roomId,
+          sessionId: client.sessionId,
+          playerId: '',
+          isSpectator: true,
+        } satisfies RoomWelcomePayload)
+        client.send('room_snapshot', this.getSnapshot(true))
+        return
+      }
       const seat = this.seats.find((s) => s.sessionId === client.sessionId)
       const pending = seat
         ? null
@@ -1344,7 +1358,7 @@ export class MonopolyRoom extends Room {
       if (this.pausedByHost) {
         client.send('session_paused', this.buildPausedPayload())
       }
-      client.send('room_snapshot', this.getSnapshot())
+      client.send('room_snapshot', this.getSnapshot(false))
     })
 
     this.onMessage('create_handoff_token', (client) => {
@@ -1527,7 +1541,7 @@ export class MonopolyRoom extends Room {
         playerId: '',
         isSpectator: true,
       } satisfies RoomWelcomePayload)
-      client.send('room_snapshot', this.getSnapshot())
+      client.send('room_snapshot', this.getSnapshot(true))
       this.broadcastSnapshot()
       return
     }
@@ -2363,7 +2377,7 @@ export class MonopolyRoom extends Room {
     }))
   }
 
-  private getSnapshot(): RoomSnapshot {
+  private getSnapshot(forSpectator = false): RoomSnapshot {
     return {
       roomId: this.roomId,
       actionSeq: this.actionSeq,
@@ -2374,7 +2388,7 @@ export class MonopolyRoom extends Room {
       teamColors: this.teamColors,
       seats: this.seats,
       game: this.gameState,
-      chatMessages: this.chatMessages,
+      chatMessages: forSpectator ? [] : this.chatMessages,
       saveId: this.saveId,
       isResumedRoom: this.isResumedRoom,
       pausedByHost: this.pausedByHost,
@@ -2389,10 +2403,22 @@ export class MonopolyRoom extends Room {
       turnRemainingMs:
         this.turnDeadlineAt !== null ? Math.max(0, this.turnDeadlineAt - Date.now()) : null,
       afkTurnPlayerId: this.afkTurnPlayerId,
+      spectatorCount: this.spectatorSessionIds.size,
     }
   }
 
   private broadcastSnapshot() {
-    this.broadcast('room_snapshot', this.getSnapshot())
+    const playerSnapshot = this.getSnapshot(false)
+    if (this.spectatorSessionIds.size === 0) {
+      this.broadcast('room_snapshot', playerSnapshot)
+      return
+    }
+    const spectatorSnapshot: RoomSnapshot = { ...playerSnapshot, chatMessages: [] }
+    for (const client of this.clients) {
+      client.send(
+        'room_snapshot',
+        this.spectatorSessionIds.has(client.sessionId) ? spectatorSnapshot : playerSnapshot,
+      )
+    }
   }
 }

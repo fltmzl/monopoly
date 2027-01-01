@@ -2390,6 +2390,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     })
 
     room.onMessage<ChatMessage>('chat_message', (msg) => {
+      if (isSpectator || get().isSpectating) return
       const toastId = ++emoteCounter
       const myPlayerId = get().localPlayerId
       const isMentionedMe = Boolean(
@@ -3397,6 +3398,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     sendChatMessage: (text, emote, mentionedPlayerIds) => {
+      if (get().isSpectating) return
       activeRoomInstance?.send('chat', { text, emote, mentionedPlayerIds })
     },
 
