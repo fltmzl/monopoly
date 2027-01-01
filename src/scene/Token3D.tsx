@@ -6,6 +6,7 @@ import { getBoardSize, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { sampleAirportFlightFrame } from './AirportFlight3DFX'
 import { getTokenWorldTarget } from './boardLayout'
+import { ElephantTokenModel } from './ElephantToken3D'
 import { MythicPawnAura3D } from './MythicPawnAura3D'
 
 export interface TokenMotionState {
@@ -54,6 +55,7 @@ const CUSTOM_MOTION_TOKENS = new Set<TokenShape>([
   'monkey',
   'supra',
   'shinchan',
+  'elephant',
 ])
 
 function PlaneTokenModel({
@@ -8169,6 +8171,10 @@ export function TokenModel({
 
   if (shape === 'shinchan') {
     return <ShinchanShiroTokenModel color={color} motionRef={motionRef} />
+  }
+
+  if (shape === 'elephant') {
+    return <ElephantTokenModel color={color} motionRef={motionRef} />
   }
 
   // Default: top hat (sculpted velvet magician top hat with curved brim & golden buckle)

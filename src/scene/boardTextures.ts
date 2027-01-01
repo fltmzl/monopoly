@@ -1635,6 +1635,14 @@ function drawTokenIconVector(
         'M11 15.8a1 1 0 1 0 2 0',
       ])
       break
+    case 'elephant':
+      drawCircle(ctx, 12, 11.5, 5.5)
+      strokeSvgPaths(ctx, [
+        'M6.5 9.5C3.5 9 3 14.5 6.5 14.5',
+        'M17.5 9.5C20.5 9 21 14.5 17.5 14.5',
+        'M12 14.5v3.5c0 1.4 1.8 1.6 2.4 0.6',
+      ])
+      break
   }
 
   ctx.restore()

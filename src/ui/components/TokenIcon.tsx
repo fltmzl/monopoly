@@ -207,5 +207,25 @@ export function TokenIcon({
           <circle cx="12" cy="15.8" r="1.3" />
         </svg>
       )
+    case 'elephant':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+        >
+          {/* Cute chubby elephant head with big floppy ears & curled trunk */}
+          <path d="M6.8 9.2C3.4 8.6 2.8 14.8 6.8 14.6" />
+          <path d="M17.2 9.2C20.6 8.6 21.2 14.8 17.2 14.6" />
+          <circle cx="12" cy="11.5" r="5.5" />
+          <circle cx="10.2" cy="10.8" r="0.9" fill="currentColor" />
+          <circle cx="13.8" cy="10.8" r="0.9" fill="currentColor" />
+          <path d="M12 14.2v3.6c0 1.4 1.8 1.6 2.4 0.5" />
+        </svg>
+      )
   }
 }

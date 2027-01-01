@@ -327,6 +327,7 @@ export const TOKEN_OPTIONS: { value: TokenShape; label: string }[] = [
   { value: 'monkey', label: 'Monyet' },
   { value: 'supra', label: 'Supra Geter' },
   { value: 'shinchan', label: 'Shinchan' },
+  { value: 'elephant', label: 'Gajah' },
 ]
 
 function sleep(ms: number): Promise<void> {
