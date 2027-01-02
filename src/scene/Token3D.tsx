@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefOb
 import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { withAssetVersion } from '../assetUrl'
 import { getBoardSize, type Player, type TokenShape } from '../engine'
 import { useGameStore } from '../store/gameStore'
 import { sampleAirportFlightFrame } from './AirportFlight3DFX'
 import { getTokenWorldTarget } from './boardLayout'
+import { registerManagedTexture } from './boardTextures'
 import { ElephantTokenModel } from './ElephantToken3D'
 import { MythicPawnAura3D } from './MythicPawnAura3D'
 
@@ -4202,235 +4204,85 @@ function CowboyTokenModel({
 
 const BARBIE_SPARKLES = [0, 1, 2, 3, 4, 5]
 const BARBIE_PEARL_ANGLES = Array.from({ length: 12 }, (_, i) => (i / 12) * Math.PI * 2)
-const BARBIE_HAIR_STRANDS = [-0.58, -0.34, -0.11, 0.11, 0.34, 0.58]
 
-let cachedBarbieFaceTex: THREE.CanvasTexture | null = null
-function getBarbieFaceTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null
-  if (cachedBarbieFaceTex) return cachedBarbieFaceTex
+const BARBIE_SKIN_HEX = '#eec7aa'
+let cachedBarbieFaceTex: THREE.Texture | null = null
+let barbieFaceLoaderStarted = false
+const barbieFaceListeners = new Set<(tex: THREE.Texture) => void>()
 
-  const W = 512
-  const H = 512
-  const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = H
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
+function useBarbieFaceTexture(): THREE.Texture | null {
+  const [tex, setTex] = useState<THREE.Texture | null>(() => cachedBarbieFaceTex)
 
-  // Luminous warm Barbie vinyl skin base
-  ctx.fillStyle = '#f6d0b4'
-  ctx.fillRect(0, 0, W, H)
+  useEffect(() => {
+    if (cachedBarbieFaceTex) {
+      setTex(cachedBarbieFaceTex)
+      return
+    }
+    const onLoaded = (loaded: THREE.Texture) => setTex(loaded)
+    barbieFaceListeners.add(onLoaded)
 
-  const cx = W / 2
-  const cy = 264
-
-  // Compensate for SphereGeometry's 2:1 equirectangular UV stretch (adjusted for head x=0.86, y=1.05)
-  // so circles & Barbie's big wide-open eyes render with true, non-squinty proportions!
-  ctx.save()
-  ctx.translate(cx, cy)
-  ctx.scale(0.61, 1.0)
-  ctx.translate(-cx, -cy)
-
-  // Soft facial glow highlight
-  const faceGlow = ctx.createRadialGradient(cx, cy - 8, 8, cx, cy, 130)
-  faceGlow.addColorStop(0, 'rgba(255, 242, 232, 0.45)')
-  faceGlow.addColorStop(0.6, 'rgba(248, 214, 188, 0.14)')
-  faceGlow.addColorStop(1, 'rgba(246, 208, 180, 0)')
-  ctx.fillStyle = faceGlow
-  ctx.fillRect(0, 0, W, H)
-
-  // Soft airbrushed rosy-pink Barbie cheek blush
-  for (const dir of [-1, 1]) {
-    const bx = cx + dir * 56
-    const by = cy + 28
-    const blush = ctx.createRadialGradient(bx, by, 2, bx, by, 28)
-    blush.addColorStop(0, 'rgba(244, 114, 182, 0.36)')
-    blush.addColorStop(0.65, 'rgba(244, 114, 182, 0.12)')
-    blush.addColorStop(1, 'rgba(244, 114, 182, 0)')
-    ctx.fillStyle = blush
-    ctx.beginPath()
-    ctx.arc(bx, by, 28, 0, Math.PI * 2)
-    ctx.fill()
-  }
-
-  // Big, wide-open sparkling sky-blue Barbie doll eyes, soft eyeshadow, curved lashes & arched brows
-  for (const dir of [-1, 1]) {
-    const ex = cx + dir * 36
-    const ey = cy - 6
-
-    // Soft rose-pink eyeshadow glow above eye
-    const shadow = ctx.createRadialGradient(ex + dir * 2, ey - 10, 4, ex + dir * 2, ey - 10, 28)
-    shadow.addColorStop(0, 'rgba(236, 152, 192, 0.44)')
-    shadow.addColorStop(0.65, 'rgba(236, 152, 192, 0.14)')
-    shadow.addColorStop(1, 'rgba(236, 152, 192, 0)')
-    ctx.fillStyle = shadow
-    ctx.beginPath()
-    ctx.ellipse(ex + dir * 2, ey - 10, 26, 18, dir * -0.08, 0, Math.PI * 2)
-    ctx.fill()
-
-    // Delicate upper eyelid crease
-    ctx.strokeStyle = 'rgba(164, 108, 82, 0.42)'
-    ctx.lineWidth = 2.0
-    ctx.beginPath()
-    ctx.moveTo(ex - dir * 18, ey - 13)
-    ctx.quadraticCurveTo(ex, ey - 28, ex + dir * 20, ey - 14)
-    ctx.stroke()
-
-    // Wide-open, big, pretty rounded-almond white sclera
-    ctx.save()
-    ctx.beginPath()
-    ctx.moveTo(ex - dir * 19, ey + 2)
-    ctx.bezierCurveTo(ex - dir * 12, ey - 21, ex + dir * 12, ey - 22, ex + dir * 20, ey - 1)
-    ctx.bezierCurveTo(ex + dir * 13, ey + 17, ex - dir * 11, ey + 17, ex - dir * 19, ey + 2)
-    ctx.closePath()
-    ctx.fillStyle = '#ffffff'
-    ctx.fill()
-    ctx.clip()
-
-    // Large sparkling sky-blue Barbie iris (true circle on 3D sphere!)
-    const ix = ex - dir * 0.5
-    const iy = ey - 1
-    ctx.fillStyle = '#1e3a8a'
-    ctx.beginPath()
-    ctx.arc(ix, iy, 14.5, 0, Math.PI * 2)
-    ctx.fill()
-
-    const irisGrad = ctx.createRadialGradient(ix, iy + 3, 2, ix, iy, 13.0)
-    irisGrad.addColorStop(0, '#a5f3fc')
-    irisGrad.addColorStop(0.48, '#38bdf8')
-    irisGrad.addColorStop(1, '#1d4ed8')
-    ctx.fillStyle = irisGrad
-    ctx.beginPath()
-    ctx.arc(ix, iy, 13.0, 0, Math.PI * 2)
-    ctx.fill()
-
-    // Deep glossy dark pupil
-    ctx.fillStyle = '#0f172a'
-    ctx.beginPath()
-    ctx.arc(ix, iy, 6.8, 0, Math.PI * 2)
-    ctx.fill()
-
-    // Big bright Princess Barbie catchlights
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(ix - 4.5, iy - 4.8, 4.2, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.beginPath()
-    ctx.arc(ix + 4.4, iy + 3.8, 2.1, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-
-    // Lush curved black upper eyeliner with cute winged tip
-    ctx.strokeStyle = '#181210'
-    ctx.lineWidth = 3.8
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(ex - dir * 19, ey + 1.5)
-    ctx.bezierCurveTo(ex - dir * 12, ey - 21.5, ex + dir * 12, ey - 22.5, ex + dir * 21.5, ey - 3)
-    ctx.lineTo(ex + dir * 26, ey - 7.5)
-    ctx.stroke()
-
-    // Cute feathery outer eyelashes
-    ctx.lineWidth = 2.1
-    for (let l = 0; l < 3; l++) {
-      const lx = ex + dir * (11 + l * 4.5)
-      const ly = ey - 15 + l * 3.8
-      ctx.beginPath()
-      ctx.moveTo(lx, ly)
-      ctx.quadraticCurveTo(lx + dir * 5, ly - 5, lx + dir * 9, ly - 7)
-      ctx.stroke()
+    if (!barbieFaceLoaderStarted) {
+      barbieFaceLoaderStarted = true
+      const loader = new THREE.TextureLoader()
+      loader.load(withAssetVersion('/tokens/barbie-face.webp'), (loaded) => {
+        loaded.colorSpace = THREE.SRGBColorSpace
+        loaded.wrapS = THREE.ClampToEdgeWrapping
+        loaded.wrapT = THREE.ClampToEdgeWrapping
+        loaded.needsUpdate = true
+        registerManagedTexture(loaded)
+        cachedBarbieFaceTex = loaded
+        for (const fn of barbieFaceListeners) fn(loaded)
+        barbieFaceListeners.clear()
+      })
     }
 
-    // Soft subtle lower lash line
-    ctx.strokeStyle = 'rgba(72, 46, 38, 0.36)'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(ex - dir * 14, ey + 9)
-    ctx.quadraticCurveTo(ex, ey + 16.5, ex + dir * 16, ey + 7)
-    ctx.stroke()
+    return () => {
+      barbieFaceListeners.delete(onLoaded)
+    }
+  }, [])
 
-    // Gracefully arched golden-brown eyebrow
-    ctx.strokeStyle = '#926234'
-    ctx.lineWidth = 3.6
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(ex - dir * 18, ey - 28)
-    ctx.quadraticCurveTo(ex + dir * 2, ey - 39, ex + dir * 22, ey - 25)
-    ctx.stroke()
-  }
-
-  // Delicate nose highlight & subtle tip shadow
-  ctx.strokeStyle = 'rgba(255, 246, 236, 0.55)'
-  ctx.lineWidth = 4.0
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(cx, cy - 6)
-  ctx.lineTo(cx, cy + 16)
-  ctx.stroke()
-
-  ctx.fillStyle = 'rgba(186, 130, 102, 0.32)'
-  ctx.beginPath()
-  ctx.ellipse(cx, cy + 21, 7.5, 3.6, 0, 0, Math.PI * 2)
-  ctx.fill()
-
-  // Sweet Dainty Glossy Rose-Pink Cupid's-Bow Barbie Smile
-  const my = cy + 44
-  ctx.fillStyle = '#db3e84'
-  ctx.beginPath()
-  ctx.moveTo(cx - 20, my)
-  ctx.quadraticCurveTo(cx - 9, my - 9.5, cx, my - 4.8)
-  ctx.quadraticCurveTo(cx + 9, my - 9.5, cx + 20, my)
-  ctx.quadraticCurveTo(cx, my + 3, cx - 20, my)
-  ctx.closePath()
-  ctx.fill()
-
-  const lipGrad = ctx.createLinearGradient(cx, my, cx, my + 15)
-  lipGrad.addColorStop(0, '#ec4899')
-  lipGrad.addColorStop(0.55, '#f472b6')
-  lipGrad.addColorStop(1, '#db3e84')
-  ctx.fillStyle = lipGrad
-  ctx.beginPath()
-  ctx.moveTo(cx - 18.5, my + 0.5)
-  ctx.quadraticCurveTo(cx, my + 16.5, cx + 18.5, my + 0.5)
-  ctx.quadraticCurveTo(cx, my + 3.5, cx - 18.5, my + 0.5)
-  ctx.closePath()
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
-  ctx.beginPath()
-  ctx.ellipse(cx, my + 1.5, 11.5, 2.4, 0, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)'
-  ctx.beginPath()
-  ctx.ellipse(cx - 2.5, my + 7.2, 6.2, 1.8, -0.08, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.restore()
-
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.needsUpdate = true
-  cachedBarbieFaceTex = tex
   return tex
 }
 
 let cachedBarbieHeadGeo: THREE.SphereGeometry | null = null
 function getBarbieHeadGeometry(): THREE.SphereGeometry {
   if (cachedBarbieHeadGeo) return cachedBarbieHeadGeo
-  const geo = new THREE.SphereGeometry(0.058, 36, 28)
+  // World-aligned oval doll head: front of face is +Z, left-right is ±X, up-down is ±Y.
+  const geo = new THREE.SphereGeometry(0.056, 48, 36)
   const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute
+
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i)
     let y = pos.getY(i)
     let z = pos.getZ(i)
-    const yn = y / 0.058
-    const jawTaper = yn < 0 ? 1 - 0.17 * yn * yn : 1
-    x *= 0.86 * jawTaper
-    z *= 0.92 * jawTaper
-    y *= 1.05
+    const yn = y / 0.056
+
+    // Refined oval fashion-doll skull with sleek V-jawline
+    const templeSlim = yn > 0.08 && yn < 0.55 ? 1 - 0.05 * Math.exp(-Math.pow((yn - 0.28) / 0.22, 2)) : 1
+    const jawTaper = yn < -0.05 ? 1 - 0.30 * Math.pow((-yn - 0.05) / 0.95, 1.4) : 1
+    const chinDepthTaper = yn < -0.28 ? 1 - 0.24 * Math.pow((-yn - 0.28) / 0.72, 1.35) : 1
+
+    x *= 0.82 * templeSlim * jawTaper
+    z *= 0.88 * chinDepthTaper
+    y *= 1.04
+
+    // Smoothly flatten the front face plane (+Z) so the CGI face texture looks crisp, pretty & undistorted (no bulging ball!)
+    if (z > 0.015) {
+      z = 0.015 + (z - 0.015) * 0.42
+    }
+
     pos.setXYZ(i, x, y, z)
+
+    if (z > 0.001) {
+      const u = THREE.MathUtils.clamp(0.5 + x / 0.122, 0.02, 0.98)
+      const v = THREE.MathUtils.clamp(0.522 + y / 0.130, 0.02, 0.98)
+      uv.setXY(i, u, v)
+    } else {
+      uv.setXY(i, 0.02, 0.98)
+    }
   }
+  uv.needsUpdate = true
   geo.computeVertexNormals()
   cachedBarbieHeadGeo = geo
   return geo
@@ -4439,16 +4291,39 @@ function getBarbieHeadGeometry(): THREE.SphereGeometry {
 let cachedBarbieSkirtGeo: THREE.LatheGeometry | null = null
 function getBarbieSkirtGeometry(): THREE.LatheGeometry {
   if (cachedBarbieSkirtGeo) return cachedBarbieSkirtGeo
+  // Strictly bottom-to-top profile (increasing Y) so outward normals are correct!
   const pts: THREE.Vector2[] = []
-  const steps = 16
+  const steps = 18
   for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    // Chic, flared A-line skater mini-dress showing off Barbie's long slender legs!
-    const y = -t * 0.148
-    const r = 0.028 + 0.072 * Math.pow(t, 0.85) + 0.008 * Math.sin(t * Math.PI)
+    const t = i / steps // 0 = hem (bottom), 1 = waist (top)
+    const y = -0.162 * (1 - t) + 0.003 * t
+    const inv = 1 - t
+    // Flowing A-line silhouette: snug high waist flaring softly into natural satin drape
+    const r = 0.025 + 0.076 * Math.pow(inv, 0.86) + 0.009 * Math.sin(inv * Math.PI)
     pts.push(new THREE.Vector2(r, y))
   }
-  const geo = new THREE.LatheGeometry(pts, 32)
+  const geo = new THREE.LatheGeometry(pts, 48)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const ang = Math.atan2(z, x)
+    const t = THREE.MathUtils.clamp((y + 0.162) / 0.165, 0, 1) // 0 at hem, 1 at waist
+    const flareWeight = Math.pow(1 - t, 1.15)
+    // Soft flowing satin fabric pleats + subtle asymmetric hem ripple
+    const pleat =
+      (Math.sin(ang * 9 + t * 0.4) * 0.0075 + Math.cos(ang * 5 - 0.5) * 0.0035) * flareWeight
+    const r = Math.hypot(x, z)
+    if (r > 0.0001) {
+      const scale = (r + pleat) / r
+      // Slight elliptical hip proportion (wider X than Z near waist)
+      const ellipX = 1 + 0.08 * t
+      const ellipZ = 1 - 0.1 * t
+      const hemWave = Math.sin(ang * 9) * 0.0032 * flareWeight
+      pos.setXYZ(i, x * scale * ellipX, y + hemWave, z * scale * ellipZ)
+    }
+  }
   geo.computeVertexNormals()
   cachedBarbieSkirtGeo = geo
   return geo
@@ -4457,19 +4332,302 @@ function getBarbieSkirtGeometry(): THREE.LatheGeometry {
 let cachedBarbieBodiceGeo: THREE.LatheGeometry | null = null
 function getBarbieBodiceGeometry(): THREE.LatheGeometry {
   if (cachedBarbieBodiceGeo) return cachedBarbieBodiceGeo
-  // Ultra-slender hourglass Barbie waist -> graceful feminine bust
+  // Strictly bottom-to-top profile: cinched hourglass waist -> contoured ribcage -> sweetheart neckline
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.027, 0.0),
-    new THREE.Vector2(0.029, 0.028),
-    new THREE.Vector2(0.038, 0.062),
-    new THREE.Vector2(0.044, 0.092),
-    new THREE.Vector2(0.041, 0.114),
-    new THREE.Vector2(0.034, 0.128),
+    new THREE.Vector2(0.025, 0.0),
+    new THREE.Vector2(0.0255, 0.022),
+    new THREE.Vector2(0.030, 0.048),
+    new THREE.Vector2(0.037, 0.074),
+    new THREE.Vector2(0.040, 0.096),
+    new THREE.Vector2(0.038, 0.114),
+    new THREE.Vector2(0.033, 0.125),
+    new THREE.Vector2(0.022, 0.132),
   ]
-  const geo = new THREE.LatheGeometry(pts, 28)
+  const geo = new THREE.LatheGeometry(pts, 36)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i)
+    let y = pos.getY(i)
+    let z = pos.getZ(i)
+    const yn = THREE.MathUtils.clamp(y / 0.132, 0, 1)
+
+    // Natural feminine torso cross-section: wider across shoulders/ribcage (X) than depth (Z)
+    x *= 1.12 + 0.14 * yn
+    z *= 0.76
+
+    // Graceful sculpted bust contour on front (+Z) and gentle lumbar arch on back (-Z)
+    if (z > 0) {
+      const bustY = Math.exp(-Math.pow((yn - 0.68) / 0.22, 2))
+      const bustSplit = 0.78 + 0.22 * Math.cos(Math.min(Math.PI, Math.abs(x) * 65))
+      z += 0.0135 * bustY * bustSplit
+      // Subtle sweetheart neckline dip at center-front top
+      if (yn > 0.85) {
+        y -= 0.008 * Math.exp(-Math.pow(x / 0.018, 2)) * ((yn - 0.85) / 0.15)
+      }
+    } else {
+      // Gentle feminine lower-back curve
+      const backArch = Math.exp(-Math.pow((yn - 0.26) / 0.22, 2))
+      z += 0.0045 * backArch
+    }
+    pos.setXYZ(i, x, y, z)
+  }
   geo.computeVertexNormals()
   cachedBarbieBodiceGeo = geo
   return geo
+}
+
+let cachedBarbieLegGeo: THREE.LatheGeometry | null = null
+function getBarbieLegGeometry(): THREE.LatheGeometry {
+  if (cachedBarbieLegGeo) return cachedBarbieLegGeo
+  // Strictly bottom-to-top anatomical leg: delicate ankle -> sculpted calf -> slim knee -> tapered thigh
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.0072, -0.228),
+    new THREE.Vector2(0.0082, -0.212),
+    new THREE.Vector2(0.0115, -0.184),
+    new THREE.Vector2(0.0144, -0.152),
+    new THREE.Vector2(0.0132, -0.125),
+    new THREE.Vector2(0.0116, -0.104),
+    new THREE.Vector2(0.0142, -0.072),
+    new THREE.Vector2(0.0172, -0.032),
+    new THREE.Vector2(0.0178, -0.006),
+    new THREE.Vector2(0.009, 0.004),
+  ]
+  const geo = new THREE.LatheGeometry(pts, 20)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    let z = pos.getZ(i)
+    // Natural posterior calf curve (-Z) and subtle anterior knee contour (+Z)
+    const calfCurve = Math.exp(-Math.pow((y + 0.152) / 0.035, 2))
+    const kneeCurve = Math.exp(-Math.pow((y + 0.104) / 0.022, 2))
+    z -= 0.0032 * calfCurve
+    z += 0.0018 * kneeCurve
+    pos.setXYZ(i, x * 0.94, y, z)
+  }
+  geo.computeVertexNormals()
+  cachedBarbieLegGeo = geo
+  return geo
+}
+
+let cachedBarbieArmGeo: THREE.LatheGeometry | null = null
+function getBarbieArmGeometry(): THREE.LatheGeometry {
+  if (cachedBarbieArmGeo) return cachedBarbieArmGeo
+  // Strictly bottom-to-top slender arm + graceful tapered hand (no ball-hand!)
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.0022, -0.122), // delicate fingertips
+    new THREE.Vector2(0.0062, -0.111), // tapered fingers
+    new THREE.Vector2(0.0074, -0.098), // slender palm
+    new THREE.Vector2(0.0062, -0.090), // delicate wrist
+    new THREE.Vector2(0.0086, -0.068), // slim forearm
+    new THREE.Vector2(0.0082, -0.048), // subtle elbow
+    new THREE.Vector2(0.0102, -0.022), // slender upper arm
+    new THREE.Vector2(0.0114, -0.004), // smooth deltoid cap
+    new THREE.Vector2(0.002, 0.005),
+  ]
+  const geo = new THREE.LatheGeometry(pts, 16)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i)
+    const y = pos.getY(i)
+    let z = pos.getZ(i)
+    // Flatten hand slightly so it reads as an elegant slender palm instead of a ball
+    if (y < -0.09) {
+      const handT = THREE.MathUtils.clamp((-0.09 - y) / 0.032, 0, 1)
+      x *= 1 - 0.38 * handT
+      z *= 1 + 0.16 * handT
+    }
+    pos.setXYZ(i, x, y, z)
+  }
+  geo.computeVertexNormals()
+  cachedBarbieArmGeo = geo
+  return geo
+}
+
+let cachedBarbieShoeGeo: THREE.BufferGeometry | null = null
+function getBarbieShoeGeometry(): THREE.BufferGeometry {
+  if (cachedBarbieShoeGeo) return cachedBarbieShoeGeo
+  // Sleek pointed-toe fashion pump silhouette (no chunky capsule!)
+  const shape = new THREE.Shape()
+  shape.moveTo(-0.0095, -0.012)
+  shape.quadraticCurveTo(-0.011, 0.008, -0.0075, 0.023)
+  shape.quadraticCurveTo(0, 0.034, 0.0075, 0.023)
+  shape.quadraticCurveTo(0.011, 0.008, 0.0095, -0.012)
+  shape.quadraticCurveTo(0, -0.016, -0.0095, -0.012)
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.008,
+    bevelEnabled: true,
+    bevelThickness: 0.0025,
+    bevelSize: 0.002,
+    bevelSegments: 3,
+  })
+  geo.rotateX(Math.PI / 2)
+  geo.computeVertexNormals()
+  cachedBarbieShoeGeo = geo
+  return geo
+}
+
+let cachedBarbiePurseGeo: THREE.BufferGeometry | null = null
+function getBarbiePurseGeometry(): THREE.BufferGeometry {
+  if (cachedBarbiePurseGeo) return cachedBarbiePurseGeo
+  // Structured trapezoidal designer mini-handbag (sleek, not a squashed sphere or raw box)
+  const shape = new THREE.Shape()
+  shape.moveTo(-0.018, -0.014)
+  shape.lineTo(0.018, -0.014)
+  shape.quadraticCurveTo(0.021, -0.014, 0.020, -0.010)
+  shape.lineTo(0.015, 0.012)
+  shape.quadraticCurveTo(0.014, 0.015, 0.011, 0.015)
+  shape.lineTo(-0.011, 0.015)
+  shape.quadraticCurveTo(-0.014, 0.015, -0.015, 0.012)
+  shape.lineTo(-0.020, -0.010)
+  shape.quadraticCurveTo(-0.021, -0.014, -0.018, -0.014)
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.009,
+    bevelEnabled: true,
+    bevelThickness: 0.0028,
+    bevelSize: 0.0022,
+    bevelSegments: 3,
+  })
+  geo.center()
+  geo.computeVertexNormals()
+  cachedBarbiePurseGeo = geo
+  return geo
+}
+
+function createTaperedHairRibbonGeo(
+  curve: THREE.CatmullRomCurve3,
+  tubularSegs: number,
+  radialSegs: number,
+  rootRx: number,
+  rootRz: number,
+  tipRx: number,
+  tipRz: number,
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegs, false)
+  const positions: number[] = []
+  const indices: number[] = []
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs
+    const p = curve.getPointAt(t)
+    const N = frames.normals[i]
+    const B = frames.binormals[i]
+    // Smooth natural taper: fuller near crown/mid-wave, tapering gracefully to fine silky point
+    const taper = Math.pow(1 - t, 0.72)
+    const rx = tipRx + (rootRx - tipRx) * taper
+    const rz = tipRz + (rootRz - tipRz) * taper
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const ang = (j / radialSegs) * Math.PI * 2
+      const ca = Math.cos(ang) * rx
+      const sa = Math.sin(ang) * rz
+      const vx = p.x + N.x * ca + B.x * sa
+      const vy = p.y + N.y * ca + B.y * sa
+      const vz = p.z + N.z * ca + B.z * sa
+      positions.push(vx, vy, vz)
+    }
+  }
+
+  const ringStride = radialSegs + 1
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * ringStride + j
+      const b = (i + 1) * ringStride + j
+      const c = (i + 1) * ringStride + (j + 1)
+      const d = i * ringStride + (j + 1)
+      indices.push(a, d, b)
+      indices.push(b, d, c)
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+let cachedBarbieHairCapGeo: THREE.BufferGeometry | null = null
+function getBarbieHairCapGeometry(): THREE.BufferGeometry {
+  if (cachedBarbieHairCapGeo) return cachedBarbieHairCapGeo
+  // Sculpted wavy crown hair cap with natural center part & fine wave ridges (not a plain ball!)
+  const geo = new THREE.SphereGeometry(0.056, 36, 24)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i)
+    let y = pos.getY(i)
+    let z = pos.getZ(i)
+    const yn = y / 0.056
+    const ang = Math.atan2(x, z)
+    // Fit snugly over sculpted oval head with volume on crown & back
+    x *= 0.92
+    y *= 1.08
+    z *= 0.98
+    // Subtle center-part valley on top & gentle longitudinal silk-strand ripples
+    const partGroove = yn > 0.35 ? Math.exp(-Math.pow(x / 0.009, 2)) * 0.0045 * ((yn - 0.35) / 0.65) : 0
+    const strandRipple = Math.sin(ang * 14) * 0.0014 * (1 - Math.abs(yn) * 0.5)
+    const r = Math.hypot(x, z)
+    if (r > 0.0001) {
+      const s = (r + strandRipple) / r
+      x *= s
+      z *= s
+    }
+    // Keep hair cap strictly behind the flattened front face plane so it never pokes through her eyes/forehead!
+    if (z > 0.022 && yn < 0.72) {
+      z = 0.022
+    }
+    y -= partGroove
+    pos.setXYZ(i, x, y, z)
+  }
+  geo.computeVertexNormals()
+  cachedBarbieHairCapGeo = geo
+  return geo
+}
+
+let cachedBarbieHairLocks: { geo: THREE.BufferGeometry; shade: string }[] | null = null
+function getBarbieHairLocks(): { geo: THREE.BufferGeometry; shade: string }[] {
+  if (cachedBarbieHairLocks) return cachedBarbieHairLocks
+  const specs = [
+    { x: -0.044, z: 0.002, len: 0.175, curlX: -0.022, waveAmp: 0.011, rx: 0.0115, rz: 0.0075, shade: '#f6d97e' },
+    { x: -0.029, z: -0.008, len: 0.205, curlX: -0.014, waveAmp: 0.013, rx: 0.0135, rz: 0.0085, shade: '#fbe7a6' },
+    { x: -0.014, z: -0.013, len: 0.222, curlX: -0.006, waveAmp: 0.014, rx: 0.0145, rz: 0.009, shade: '#f6d97e' },
+    { x: 0.0, z: -0.015, len: 0.228, curlX: 0.004, waveAmp: 0.014, rx: 0.015, rz: 0.0092, shade: '#fbe7a6' },
+    { x: 0.014, z: -0.013, len: 0.222, curlX: 0.008, waveAmp: 0.014, rx: 0.0145, rz: 0.009, shade: '#f6d97e' },
+    { x: 0.029, z: -0.008, len: 0.205, curlX: 0.015, waveAmp: 0.013, rx: 0.0135, rz: 0.0085, shade: '#fbe7a6' },
+    { x: 0.044, z: 0.002, len: 0.175, curlX: 0.022, waveAmp: 0.011, rx: 0.0115, rz: 0.0075, shade: '#f6d97e' },
+  ]
+  cachedBarbieHairLocks = specs.map((s, idx) => {
+    const dir = idx % 2 === 0 ? 1 : -1
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s.x * 0.78, 0.006, s.z),
+      new THREE.Vector3(s.x * 1.04, -s.len * 0.24, s.z - 0.014),
+      new THREE.Vector3(s.x * 1.08 + s.waveAmp * dir * 0.7, -s.len * 0.52, s.z - 0.006),
+      new THREE.Vector3(s.x * 1.04 - s.waveAmp * dir * 0.65, -s.len * 0.78, s.z - 0.018),
+      new THREE.Vector3(s.x + s.curlX, -s.len, s.z - 0.005),
+    ])
+    return {
+      geo: createTaperedHairRibbonGeo(curve, 18, 10, s.rx, s.rz, 0.0018, 0.0014),
+      shade: s.shade,
+    }
+  })
+  return cachedBarbieHairLocks
+}
+
+let cachedBarbieBangsGeos: { left: THREE.BufferGeometry; right: THREE.BufferGeometry } | null = null
+function getBarbieBangsGeos(): { left: THREE.BufferGeometry; right: THREE.BufferGeometry } {
+  if (cachedBarbieBangsGeos) return cachedBarbieBangsGeos
+  const makeSide = (side: -1 | 1) => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.004, 0.052, 0.022),
+      new THREE.Vector3(side * 0.024, 0.041, 0.034),
+      new THREE.Vector3(side * 0.044, 0.014, 0.026),
+      new THREE.Vector3(side * 0.048, -0.024, 0.016),
+      new THREE.Vector3(side * 0.043, -0.070, 0.020),
+    ])
+    return createTaperedHairRibbonGeo(curve, 18, 10, 0.0145, 0.0085, 0.0018, 0.0014)
+  }
+  cachedBarbieBangsGeos = { left: makeSide(-1), right: makeSide(1) }
+  return cachedBarbieBangsGeos
 }
 
 // Slender & Gorgeous Fashion Barbie with high-res painted doll face, silky champagne-blonde waves,
@@ -4502,7 +4660,14 @@ function BarbieTokenModel({
   const skirtGeo = useMemo(() => getBarbieSkirtGeometry(), [])
   const bodiceGeo = useMemo(() => getBarbieBodiceGeometry(), [])
   const headGeo = useMemo(() => getBarbieHeadGeometry(), [])
-  const faceTexture = useMemo(() => getBarbieFaceTexture(), [])
+  const legGeo = useMemo(() => getBarbieLegGeometry(), [])
+  const armGeo = useMemo(() => getBarbieArmGeometry(), [])
+  const shoeGeo = useMemo(() => getBarbieShoeGeometry(), [])
+  const purseGeo = useMemo(() => getBarbiePurseGeometry(), [])
+  const hairCapGeo = useMemo(() => getBarbieHairCapGeometry(), [])
+  const hairLocks = useMemo(() => getBarbieHairLocks(), [])
+  const bangsGeos = useMemo(() => getBarbieBangsGeos(), [])
+  const faceTexture = useBarbieFaceTexture()
 
   useFrame((state, delta) => {
     const body = bodyRef.current
@@ -4735,261 +4900,208 @@ function BarbieTokenModel({
       ))}
 
       <group ref={bodyRef}>
-        {/* Long, slender Barbie legs & dainty strappy high-heel sandals */}
+        {/* Anatomically sculpted slender Barbie legs & sleek pointed stiletto pumps */}
         {[
-          { ref: leftLegRef, x: 0.025 },
-          { ref: rightLegRef, x: -0.025 },
+          { ref: leftLegRef, x: 0.023 },
+          { ref: rightLegRef, x: -0.023 },
         ].map((leg, idx) => (
-          <group key={idx} ref={leg.ref} position={[leg.x, 0.305, 0]}>
-            <mesh position={[0, -0.115, 0]} castShadow>
-              <capsuleGeometry args={[0.0145, 0.185, 8, 12]} />
-              <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
+          <group key={idx} ref={leg.ref} position={[leg.x, 0.304, 0]}>
+            <mesh geometry={legGeo} castShadow>
+              <meshPhysicalMaterial color={BARBIE_SKIN_HEX} roughness={0.34} clearcoat={0.12} />
             </mesh>
             {/* Dainty ankle strap */}
             <mesh position={[0, -0.214, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.0155, 0.0028, 6, 14]} />
-              <meshStandardMaterial color={color} roughness={0.22} metalness={0.22} />
+              <torusGeometry args={[0.0092, 0.0018, 6, 14]} />
+              <meshStandardMaterial color={color} roughness={0.22} metalness={0.24} />
             </mesh>
-            {/* Sleek high-heel sandal sole & toe */}
-            <mesh position={[0, -0.232, 0.012]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <capsuleGeometry args={[0.013, 0.024, 6, 10]} />
-              <meshStandardMaterial color={color} roughness={0.2} metalness={0.22} />
+            {/* Sleek pointed-toe high-heel pump */}
+            <mesh geometry={shoeGeo} position={[0, -0.225, 0.004]} castShadow>
+              <meshPhysicalMaterial
+                color={color}
+                roughness={0.18}
+                metalness={0.18}
+                clearcoat={0.75}
+              />
             </mesh>
-            {/* Slim stiletto heel */}
-            <mesh position={[0, -0.237, -0.01]} castShadow>
-              <cylinderGeometry args={[0.004, 0.003, 0.024, 8]} />
-              <meshStandardMaterial color={color} roughness={0.2} metalness={0.22} />
+            {/* Fine stiletto heel pin */}
+            <mesh position={[0, -0.237, -0.009]} castShadow>
+              <cylinderGeometry args={[0.0028, 0.002, 0.024, 8]} />
+              <meshStandardMaterial color={color} roughness={0.18} metalness={0.28} />
             </mesh>
           </group>
         ))}
 
-        {/* Chic Flared A-Line Mini-Skater Dress (shows off slim waist & long slender legs!) */}
-        <group ref={skirtRef} position={[0, 0.34, 0]}>
+        {/* Flowing Pleated Satin A-Line Dress (DoubleSide so hem underside never disappears on twirl) */}
+        <group ref={skirtRef} position={[0, 0.342, 0]}>
           <mesh geometry={skirtGeo} castShadow>
             <meshPhysicalMaterial
               color={color}
-              roughness={0.28}
-              metalness={0.1}
-              clearcoat={0.38}
-              clearcoatRoughness={0.22}
+              roughness={0.24}
+              metalness={0.08}
+              clearcoat={0.45}
+              clearcoatRoughness={0.2}
+              side={THREE.DoubleSide}
             />
-          </mesh>
-          {/* Crisp white satin hem trim */}
-          <mesh position={[0, -0.146, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.099, 0.0065, 10, 32]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.28} />
           </mesh>
         </group>
 
-        {/* Sparkling Gold Waist Ribbon & Cute Back Bow */}
-        <mesh position={[0, 0.342, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.031, 0.006, 8, 24]} />
-          <meshStandardMaterial color="#fbbf24" roughness={0.18} metalness={0.85} />
+        {/* Sleek Gold Waist Belt & Tiny Diamond Buckle */}
+        <mesh position={[0, 0.344, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.12, 0.82, 1]}>
+          <torusGeometry args={[0.0265, 0.0042, 8, 28]} />
+          <meshStandardMaterial color="#fbbf24" roughness={0.18} metalness={0.88} />
         </mesh>
-        <mesh position={[0, 0.343, 0.035]} rotation={[0, 0, Math.PI / 4]}>
-          <octahedronGeometry args={[0.0075, 0]} />
+        <mesh position={[0, 0.345, 0.025]} rotation={[0, 0, Math.PI / 4]}>
+          <octahedronGeometry args={[0.006, 0]} />
           <meshStandardMaterial
             color="#fef08a"
             emissive="#fbbf24"
             emissiveIntensity={0.45}
             roughness={0.12}
-            metalness={0.85}
+            metalness={0.88}
           />
         </mesh>
-        <group position={[0, 0.342, -0.035]}>
-          <mesh>
-            <sphereGeometry args={[0.009, 8, 8]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.26} />
-          </mesh>
-          {[-1, 1].map((side) => (
-            <mesh
-              key={`backbow-${side}`}
-              position={[side * 0.019, 0.004, -0.004]}
-              rotation={[0.1, side * 0.25, -side * 0.22]}
-              scale={[1.35, 0.8, 0.42]}
-            >
-              <sphereGeometry args={[0.015, 10, 8]} />
-              <meshStandardMaterial color="#ffffff" roughness={0.26} />
-            </mesh>
-          ))}
-        </group>
 
-        {/* Ultra-Slender Sculpted Hourglass Bodice */}
-        <mesh geometry={bodiceGeo} position={[0, 0.34, 0]} castShadow>
+        {/* Anatomically Sculpted Hourglass Bodice with Sweetheart Neckline */}
+        <mesh geometry={bodiceGeo} position={[0, 0.342, 0]} castShadow>
           <meshPhysicalMaterial
             color={color}
-            roughness={0.28}
-            metalness={0.1}
-            clearcoat={0.38}
-            clearcoatRoughness={0.22}
+            roughness={0.24}
+            metalness={0.08}
+            clearcoat={0.45}
+            clearcoatRoughness={0.2}
           />
         </mesh>
-        {/* Chic white off-shoulder ribbon neckline trim */}
-        <mesh position={[0, 0.456, 0.004]} rotation={[Math.PI / 2, 0, 0]} scale={[1.05, 0.9, 1]}>
-          <torusGeometry args={[0.039, 0.005, 8, 24]} />
-          <meshStandardMaterial color="#ffffff" roughness={0.28} />
-        </mesh>
 
-        {/* Delicate slender shoulders, graceful neck & pearl necklace */}
-        <mesh position={[0, 0.466, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <capsuleGeometry args={[0.0145, 0.068, 8, 12]} />
-          <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
+        {/* Smooth Sculpted Upper Chest, Collarbone, Slender Neck & Delicate Pearl Choker */}
+        <mesh position={[0, 0.468, -0.002]} scale={[1.38, 0.62, 0.72]} castShadow>
+          <sphereGeometry args={[0.032, 20, 14]} />
+          <meshPhysicalMaterial color={BARBIE_SKIN_HEX} roughness={0.34} clearcoat={0.12} />
         </mesh>
-        <mesh position={[0, 0.492, 0]} castShadow>
-          <cylinderGeometry args={[0.015, 0.0175, 0.044, 16]} />
-          <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
+        <mesh position={[0, 0.495, 0]} castShadow>
+          <cylinderGeometry args={[0.0128, 0.0158, 0.044, 18]} />
+          <meshPhysicalMaterial color={BARBIE_SKIN_HEX} roughness={0.34} clearcoat={0.12} />
         </mesh>
         {BARBIE_PEARL_ANGLES.map((ang, pIdx) => (
           <mesh
             key={`pearl-${pIdx}`}
-            position={[Math.cos(ang) * 0.022, 0.474, Math.sin(ang) * 0.022]}
+            position={[Math.cos(ang) * 0.0185, 0.478, Math.sin(ang) * 0.017]}
           >
-            <sphereGeometry args={[0.0038, 8, 8]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.12} metalness={0.28} />
+            <sphereGeometry args={[0.0028, 8, 8]} />
+            <meshStandardMaterial color="#ffffff" roughness={0.12} metalness={0.3} />
           </mesh>
         ))}
 
-        {/* Slender left arm carrying cute pearl-gold mini clutch purse */}
-        <group ref={leftArmRef} position={[0.052, 0.46, 0]} rotation={[-0.36, 0, 0.28]}>
-          <mesh position={[0, -0.055, 0]} castShadow>
-            <capsuleGeometry args={[0.0108, 0.088, 8, 12]} />
-            <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
+        {/* Sculpted Slender Left Arm & Structured Designer Mini-Handbag */}
+        <group ref={leftArmRef} position={[0.048, 0.464, 0]} rotation={[-0.36, 0, 0.28]}>
+          <mesh geometry={armGeo} castShadow>
+            <meshPhysicalMaterial color={BARBIE_SKIN_HEX} roughness={0.34} clearcoat={0.12} />
           </mesh>
-          <mesh position={[0, -0.104, 0]}>
-            <sphereGeometry args={[0.012, 10, 10]} />
-            <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
-          </mesh>
-          <group ref={purseRef} position={[0.005, -0.1, 0.008]}>
-            <mesh position={[0, -0.011, 0]}>
-              <torusGeometry args={[0.014, 0.0026, 6, 16, Math.PI]} />
-              <meshStandardMaterial color="#fbbf24" roughness={0.2} metalness={0.85} />
+          <group ref={purseRef} position={[0.004, -0.108, 0.006]}>
+            <mesh position={[0, -0.008, 0]}>
+              <torusGeometry args={[0.011, 0.0018, 6, 16, Math.PI]} />
+              <meshStandardMaterial color="#fbbf24" roughness={0.2} metalness={0.88} />
             </mesh>
-            <mesh position={[0, -0.036, 0]} scale={[0.52, 0.96, 1.15]} castShadow>
-              <sphereGeometry args={[0.022, 14, 12]} />
-              <meshPhysicalMaterial color="#fff1f5" roughness={0.18} clearcoat={0.65} />
+            <mesh geometry={purseGeo} position={[0, -0.025, 0]} rotation={[0, Math.PI / 2, 0]} castShadow>
+              <meshPhysicalMaterial color="#fff1f5" roughness={0.18} clearcoat={0.7} />
             </mesh>
-            <mesh position={[0.012, -0.033, 0]}>
-              <octahedronGeometry args={[0.005, 0]} />
+            <mesh position={[0.008, -0.021, 0]}>
+              <octahedronGeometry args={[0.0036, 0]} />
               <meshStandardMaterial color="#fbbf24" roughness={0.18} metalness={0.88} />
             </mesh>
           </group>
           {/* Cute open pink-and-gold Barbie compact mirror (appears & tilts toward face during idle touch-up!) */}
-          <group ref={mirrorRef} position={[-0.008, -0.106, -0.012]} rotation={[0.45, -0.35, 0.2]} visible={false}>
+          <group ref={mirrorRef} position={[-0.008, -0.112, -0.012]} rotation={[0.45, -0.35, 0.2]} visible={false}>
             {/* Gold outer compact rim */}
             <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <cylinderGeometry args={[0.028, 0.028, 0.006, 20]} />
+              <cylinderGeometry args={[0.026, 0.026, 0.005, 20]} />
               <meshStandardMaterial color="#f59e0b" roughness={0.2} metalness={0.85} />
             </mesh>
             {/* Glam pink compact back lid (facing viewer) + tiny crystal jewel */}
-            <mesh position={[0, 0, -0.0032]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.025, 0.025, 0.002, 20]} />
+            <mesh position={[0, 0, -0.0028]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.023, 0.023, 0.002, 20]} />
               <meshPhysicalMaterial color="#ec4899" roughness={0.2} clearcoat={0.8} />
             </mesh>
-            <mesh position={[0, 0, -0.0055]}>
-              <octahedronGeometry args={[0.0065, 0]} />
+            <mesh position={[0, 0, -0.005]}>
+              <octahedronGeometry args={[0.0058, 0]} />
               <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={0.4} roughness={0.12} metalness={0.8} />
             </mesh>
             {/* Shiny reflective mirror glass (facing Barbie's face!) */}
-            <mesh position={[0, 0, 0.0032]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.024, 0.024, 0.002, 20]} />
+            <mesh position={[0, 0, 0.0028]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.022, 0.022, 0.002, 20]} />
               <meshPhysicalMaterial color="#e0f2fe" roughness={0.04} metalness={0.92} clearcoat={1} />
             </mesh>
             {/* Hinged open powder pan base */}
-            <mesh position={[0, -0.028, 0.016]} rotation={[0.75, 0, 0]}>
-              <cylinderGeometry args={[0.024, 0.024, 0.006, 18]} />
+            <mesh position={[0, -0.026, 0.015]} rotation={[0.75, 0, 0]}>
+              <cylinderGeometry args={[0.022, 0.022, 0.005, 18]} />
               <meshStandardMaterial color="#f472b6" roughness={0.32} />
             </mesh>
           </group>
         </group>
 
-        {/* Slender right arm waving cutely & holding lipstick/blush puff during idle touch-up */}
-        <group ref={rightArmRef} position={[-0.052, 0.46, 0]} rotation={[0, 0, -0.26]}>
-          <mesh position={[0, -0.055, 0]} castShadow>
-            <capsuleGeometry args={[0.0108, 0.088, 8, 12]} />
-            <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
-          </mesh>
-          <mesh position={[0, -0.104, 0]}>
-            <sphereGeometry args={[0.012, 10, 10]} />
-            <meshStandardMaterial color="#f6d0b4" roughness={0.38} />
+        {/* Sculpted Slender Right Arm waving & holding lipstick during idle touch-up */}
+        <group ref={rightArmRef} position={[-0.048, 0.464, 0]} rotation={[0, 0, -0.26]}>
+          <mesh geometry={armGeo} castShadow>
+            <meshPhysicalMaterial color={BARBIE_SKIN_HEX} roughness={0.34} clearcoat={0.12} />
           </mesh>
           {/* Cute golden Barbie lipstick tube with glossy rose-pink tip (for touch-up dabbing!) */}
-          <group ref={makeupStickRef} position={[0.008, -0.105, -0.008]} rotation={[-0.65, 0, -0.45]} visible={false}>
+          <group ref={makeupStickRef} position={[0.006, -0.112, -0.008]} rotation={[-0.65, 0, -0.45]} visible={false}>
             <mesh position={[0, 0.01, 0]}>
-              <cylinderGeometry args={[0.0052, 0.0052, 0.022, 10]} />
+              <cylinderGeometry args={[0.0046, 0.0046, 0.02, 10]} />
               <meshStandardMaterial color="#fbbf24" roughness={0.18} metalness={0.88} />
             </mesh>
-            <mesh position={[0, 0.025, 0]}>
-              <coneGeometry args={[0.0046, 0.012, 10]} />
+            <mesh position={[0, 0.023, 0]}>
+              <coneGeometry args={[0.004, 0.011, 10]} />
               <meshPhysicalMaterial color="#ec4899" roughness={0.14} clearcoat={0.9} />
             </mesh>
           </group>
         </group>
 
-        {/* Delicate Painted Barbie Doll Head, Sparkling Tiara & Flowing Champagne-Blonde Waves */}
-        <group ref={headRef} position={[0, 0.548, 0.002]}>
-          <mesh geometry={headGeo} rotation={[0, -Math.PI / 2, 0]} castShadow>
+        {/* Sculpted Realistic Doll Head, Delicate Tiara & Flowing Wavy Champagne-Blonde Hair */}
+        <group ref={headRef} position={[0, 0.552, 0.002]}>
+          <mesh geometry={headGeo} castShadow>
             <meshPhysicalMaterial
+              key={faceTexture ? 'barbie-face-tex' : 'barbie-face-skin'}
               map={faceTexture ?? undefined}
-              color="#ffffff"
-              roughness={0.32}
-              clearcoat={0.2}
-              clearcoatRoughness={0.38}
+              color={faceTexture ? '#ffffff' : BARBIE_SKIN_HEX}
+              roughness={0.34}
+              clearcoat={0.14}
+              clearcoatRoughness={0.42}
             />
           </mesh>
 
-          {/* Subtle tiny sculpted 3D nose */}
-          <mesh position={[0, -0.005, 0.052]} scale={[0.56, 0.7, 0.72]}>
-            <sphereGeometry args={[0.0058, 12, 10]} />
-            <meshStandardMaterial color="#f6d0b4" roughness={0.36} />
-          </mesh>
-
-          {/* Small ears + pearl stud earrings */}
+          {/* Small delicate ears + pearl drop earrings */}
           {[-1, 1].map((side) => (
-            <group key={`ear-${side}`} position={[side * 0.048, -0.005, -0.003]}>
-              <mesh scale={[0.42, 0.82, 0.62]}>
-                <sphereGeometry args={[0.0105, 10, 8]} />
-                <meshStandardMaterial color="#ecc3a5" roughness={0.38} />
+            <group key={`ear-${side}`} position={[side * 0.044, -0.006, -0.004]}>
+              <mesh scale={[0.38, 0.78, 0.58]}>
+                <sphereGeometry args={[0.009, 10, 8]} />
+                <meshStandardMaterial color="#e5bb9d" roughness={0.36} />
               </mesh>
-              <mesh position={[side * 0.0025, -0.011, 0.002]}>
-                <sphereGeometry args={[0.0048, 10, 8]} />
-                <meshStandardMaterial color="#ffffff" roughness={0.12} metalness={0.25} />
+              <mesh position={[side * 0.002, -0.011, 0.002]}>
+                <sphereGeometry args={[0.0038, 8, 8]} />
+                <meshStandardMaterial color="#ffffff" roughness={0.12} metalness={0.28} />
               </mesh>
             </group>
           ))}
 
-          {/* Silky Champagne-Blonde Parted Hair Crown & Face-Framing Waves */}
-          <mesh position={[0, 0.012, -0.014]} scale={[1.03, 1.04, 1.03]} castShadow>
-            <sphereGeometry args={[0.06, 24, 18]} />
-            <meshPhysicalMaterial color="#f6d97e" roughness={0.25} metalness={0.08} clearcoat={0.28} />
+          {/* Sculpted Center-Parted Wavy Hair Crown + Sweeping Tapered Curtain Bangs (zero plain spheres!) */}
+          <mesh geometry={hairCapGeo} position={[0, 0.012, -0.015]} scale={[0.99, 1.01, 1.0]} castShadow>
+            <meshPhysicalMaterial color="#f5d576" roughness={0.24} metalness={0.08} clearcoat={0.3} />
           </mesh>
-          <mesh position={[0.027, 0.046, 0.01]} rotation={[0.14, 0.25, -0.48]} scale={[1.05, 0.54, 1.08]} castShadow>
-            <sphereGeometry args={[0.032, 16, 12]} />
-            <meshPhysicalMaterial color="#fbe7a6" roughness={0.24} clearcoat={0.28} />
+          <mesh geometry={bangsGeos.left} castShadow>
+            <meshPhysicalMaterial color="#fbe7a6" roughness={0.22} clearcoat={0.3} />
           </mesh>
-          <mesh position={[-0.029, 0.045, 0.01]} rotation={[0.14, -0.25, 0.5]} scale={[1.02, 0.52, 1.06]} castShadow>
-            <sphereGeometry args={[0.031, 16, 12]} />
-            <meshPhysicalMaterial color="#f6d97e" roughness={0.25} clearcoat={0.26} />
+          <mesh geometry={bangsGeos.right} castShadow>
+            <meshPhysicalMaterial color="#f6d97e" roughness={0.22} clearcoat={0.3} />
           </mesh>
-          {[-1, 1].map((side) => (
-            <mesh
-              key={`cheekwave-${side}`}
-              position={[side * 0.052, -0.022, 0.003]}
-              rotation={[0.08, side * 0.14, -side * 0.1]}
-              castShadow
-            >
-              <capsuleGeometry args={[0.0145, 0.082, 8, 12]} />
-              <meshPhysicalMaterial color="#fbe7a6" roughness={0.24} clearcoat={0.26} />
-            </mesh>
-          ))}
 
-          {/* Dainty Sparkling Princess Tiara */}
-          <group position={[0, 0.056, 0.017]} rotation={[-0.22, 0, 0]}>
+          {/* Delicate Sculpted Princess Tiara */}
+          <group position={[0, 0.056, 0.015]} rotation={[-0.22, 0, 0]}>
             <mesh rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.038, 0.0032, 8, 22, Math.PI * 1.15]} />
-              <meshStandardMaterial color="#fbbf24" roughness={0.18} metalness={0.9} />
+              <torusGeometry args={[0.036, 0.0024, 8, 24, Math.PI * 1.15]} />
+              <meshStandardMaterial color="#fbbf24" roughness={0.16} metalness={0.92} />
             </mesh>
-            <mesh position={[0, 0.015, 0.036]}>
-              <octahedronGeometry args={[0.009, 0]} />
+            <mesh position={[0, 0.013, 0.034]}>
+              <octahedronGeometry args={[0.0075, 0]} />
               <meshStandardMaterial
                 color="#fbcfe8"
                 emissive="#f472b6"
@@ -4999,46 +5111,31 @@ function BarbieTokenModel({
               />
             </mesh>
             {[-1, 1].map((side) => (
-              <mesh key={`tiara-gem-${side}`} position={[side * 0.017, 0.01, 0.032]}>
-                <octahedronGeometry args={[0.0058, 0]} />
+              <mesh key={`tiara-gem-${side}`} position={[side * 0.016, 0.008, 0.03]}>
+                <octahedronGeometry args={[0.0048, 0]} />
                 <meshStandardMaterial
                   color="#fef08a"
                   emissive="#fbbf24"
                   emissiveIntensity={0.45}
                   roughness={0.12}
-                  metalness={0.75}
+                  metalness={0.78}
                 />
               </mesh>
             ))}
           </group>
 
-          {/* Long Flowing Silky Champagne-Blonde Hair cascading gracefully down her slender back */}
-          <group ref={hairFlowRef} position={[0, 0.01, -0.04]}>
-            {BARBIE_HAIR_STRANDS.map((offset, idx) => {
-              const absO = Math.abs(offset)
-              const len = 0.18 - absO * 0.032
-              return (
-                <group
-                  key={`strand-${idx}`}
-                  position={[offset * 0.082, -0.02, -0.014 + absO * 0.018]}
-                  rotation={[0.14, offset * 0.22, -offset * 0.12]}
-                >
-                  <mesh position={[0, -len * 0.46, 0]} castShadow>
-                    <capsuleGeometry args={[0.0175 - absO * 0.0035, len, 8, 12]} />
-                    <meshPhysicalMaterial
-                      color={idx % 2 === 0 ? '#f6d97e' : '#fbe7a6'}
-                      roughness={0.25}
-                      metalness={0.08}
-                      clearcoat={0.26}
-                    />
-                  </mesh>
-                  <mesh position={[0, -len * 0.94, -0.008]} rotation={[-0.38, 0, 0]}>
-                    <sphereGeometry args={[0.0165 - absO * 0.0035, 10, 8]} />
-                    <meshPhysicalMaterial color="#fbe7a6" roughness={0.24} clearcoat={0.26} />
-                  </mesh>
-                </group>
-              )
-            })}
+          {/* Layered S-Wave Tapered Hair Locks cascading gracefully down her back (zero capsules/balls!) */}
+          <group ref={hairFlowRef} position={[0, 0.004, -0.042]}>
+            {hairLocks.map((lock, idx) => (
+              <mesh key={`hair-lock-${idx}`} geometry={lock.geo} castShadow>
+                <meshPhysicalMaterial
+                  color={lock.shade}
+                  roughness={0.23}
+                  metalness={0.08}
+                  clearcoat={0.28}
+                />
+              </mesh>
+            ))}
           </group>
         </group>
       </group>
