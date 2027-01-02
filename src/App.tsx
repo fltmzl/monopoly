@@ -11,6 +11,7 @@ import {
   triggerVersionReload,
 } from './versionCheck'
 import { ActionDeck, TopControls } from './ui/ActionDeck'
+import { TileSearchDock } from './ui/TileSearchDock'
 import { AmnestyModal } from './ui/AmnestyModal'
 import { AuctionModal } from './ui/AuctionModal'
 import { BuyPropertyModal, TileInspector } from './ui/BuyPropertyModal'
@@ -335,6 +336,7 @@ export function App() {
         <>
           <PlayerHUD />
           <TopControls />
+          <TileSearchDock />
           {import.meta.env.DEV && <DevPanel />}
           {playMode === 'online' && !isSpectating && <ChatEmoteDock />}
           <EventBanner />

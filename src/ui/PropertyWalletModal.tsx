@@ -410,7 +410,7 @@ export function PropertyWalletModal() {
     <>
       <GameModal
         open={Boolean(player && !inspectTile)}
-        maxWidthClass="max-w-xl short:max-w-[46rem]"
+        maxWidthClass="max-w-2xl short:max-w-[46rem]"
         zIndexClass="z-40"
         onBackdropClick={closeModal}
       >
@@ -464,90 +464,92 @@ export function PropertyWalletModal() {
               </button>
             </div>
 
-            <GamePanel className="flex min-h-0 w-full flex-1 flex-col overflow-hidden p-3.5 short:p-3 sm:p-5">
+            <GamePanel className="flex min-h-0 w-full flex-1 flex-col overflow-hidden p-3 short:p-3 sm:p-5">
             {/* Active Player Wallet Header */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-4 py-2.5">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow"
-                  style={{ backgroundColor: player.color }}
-                >
-                  <TokenIcon shape={player.token} className="h-6 w-6" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <h2 className="truncate font-display text-lg font-extrabold text-white">
+            <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-white/15 bg-slate-950/60 px-3 py-2.5 sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                  <div
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-white/40 text-white shadow sm:h-11 sm:w-11"
+                    style={{ backgroundColor: player.color }}
+                  >
+                    <TokenIcon shape={player.token} className="h-5 w-5 sm:h-6 sm:w-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate font-display text-base font-extrabold text-white sm:text-lg">
                       Dompet Kartu {player.name}
                     </h2>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-sky-200">
-                    <span>Uang: ${player.cash.toLocaleString()}</span>
-                    <span>•</span>
-                    <span>{ownedTiles.length} Properti</span>
-                    {completeGroups.size > 0 && (
-                      <>
-                        <span>•</span>
-                        <span className="text-amber-300">
-                          {completeGroups.size} Komplek Penuh (2x Sewa)
-                        </span>
-                      </>
-                    )}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-sky-200 sm:text-xs">
+                      <span className="whitespace-nowrap">
+                        Uang: ${player.cash.toLocaleString()}
+                      </span>
+                      <span className="opacity-60">•</span>
+                      <span className="whitespace-nowrap">{ownedTiles.length} Properti</span>
+                      {completeGroups.size > 0 && (
+                        <>
+                          <span className="opacity-60">•</span>
+                          <span className="whitespace-nowrap text-amber-300">
+                            {completeGroups.size} Komplek Penuh (2x Sewa)
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-              {canHostKickPlayer && player && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {confirmKickPlayerId === player.id ? (
-                    <>
+                {canHostKickPlayer && player && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {confirmKickPlayerId === player.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKickPlayerId(null)}
+                          className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-700"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            kickOnlinePlayer(player.id)
+                            setConfirmKickPlayerId(null)
+                            closeModal()
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow hover:bg-rose-500"
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                          Ya, Kick → Bot
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => setConfirmKickPlayerId(null)}
-                        className="cursor-pointer rounded-xl border border-white/15 bg-slate-800 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-700"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          kickOnlinePlayer(player.id)
-                          setConfirmKickPlayerId(null)
-                          closeModal()
-                        }}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow hover:bg-rose-500"
+                        title="Keluarkan pemain AFK agar sementara dimainkan Bot AI (pemain tetap bisa join kembali kapan saja)"
+                        onClick={() => setConfirmKickPlayerId(player.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/45 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/80 hover:bg-rose-900/80"
                       >
                         <UserX className="h-3.5 w-3.5" />
-                        Ya, Kick → Bot
+                        Kick → Bot
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      title="Keluarkan pemain AFK agar sementara dimainkan Bot AI (pemain tetap bisa join kembali kapan saja)"
-                      onClick={() => setConfirmKickPlayerId(player.id)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-400/45 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-200 transition hover:border-rose-400/80 hover:bg-rose-900/80"
-                    >
-                      <UserX className="h-3.5 w-3.5" />
-                      Kick → Bot
-                    </button>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
               {phase === 'awaiting_debt_settlement' &&
                 pendingDebt &&
                 pendingDebt.playerId === player.id && (
                   <div
-                    className={`rounded-xl border px-3 py-1.5 text-right text-xs font-extrabold ${
+                    className={`flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
                       player.cash >= pendingDebt.amount
                         ? 'border-emerald-400/50 bg-emerald-950/50 text-emerald-300'
                         : 'border-rose-400/50 bg-rose-950/50 text-rose-200'
                     }`}
                   >
-                    <div>Tagihan: ${pendingDebt.amount.toLocaleString()}</div>
-                    <div className="text-[10px]">
+                    <span>Tagihan: ${pendingDebt.amount.toLocaleString()}</span>
+                    <span className="text-[11px]">
                       {player.cash >= pendingDebt.amount
                         ? 'Dana Cukup! Tutup untuk Bayar'
                         : `Kurang $${(pendingDebt.amount - player.cash).toLocaleString()} — Klik kartu untuk jual/gadai`}
-                    </div>
+                    </span>
                   </div>
                 )}
             </div>

@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Save,
   ScrollText,
+  Search,
   Settings,
   Swords,
   Terminal,
@@ -660,6 +661,11 @@ export function TopControls() {
   }
   const setSettingsModalOpen = useGameStore((s) => s.setSettingsModalOpen)
   const setManualBookOpen = useGameStore((s) => s.setManualBookOpen)
+  const tileSearchOpen = useGameStore((s) => s.tileSearchOpen)
+  const setTileSearchOpen = useGameStore((s) => s.setTileSearchOpen)
+  const tileSearchActive = useGameStore(
+    (s) => s.tileSearchQuery.trim().length > 0 || s.tileSearchFilter === 'mortgaged',
+  )
   const openHandoffQrModal = useGameStore((s) => s.openHandoffQrModal)
   const localPlayerId = useGameStore((s) => s.localPlayerId)
   const pauseAndSaveOnlineGame = useGameStore((s) => s.pauseAndSaveOnlineGame)
@@ -757,6 +763,19 @@ export function TopControls() {
               <span>${freeParkingPot.toLocaleString()}</span>
             </GamePanel>
           )}
+
+          <GamePillButton
+            tone={tileSearchActive ? 'amber' : 'slate'}
+            active={tileSearchOpen || tileSearchActive}
+            title="Cari Petak di Peta"
+            onClick={() => {
+              setMobileMenuOpen(false)
+              setTileSearchOpen(!tileSearchOpen)
+            }}
+            className="px-2 py-1"
+          >
+            <Search className="h-3.5 w-3.5" />
+          </GamePillButton>
 
           {fsSupported && (
             <GamePillButton
@@ -977,6 +996,17 @@ export function TopControls() {
             <RotateCcw className="h-3.5 w-3.5" />
           </GamePillButton>
         )}
+
+        <GamePillButton
+          tone={tileSearchActive ? 'amber' : 'sky'}
+          active={tileSearchOpen || tileSearchActive}
+          title="Cari petak di semua peta (Ctrl+K)"
+          onClick={() => setTileSearchOpen(!tileSearchOpen)}
+          className="px-2.5"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">CARI PETAK</span>
+        </GamePillButton>
 
         <GamePillButton
           tone="sky"

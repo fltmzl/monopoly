@@ -1153,6 +1153,9 @@ interface GameStoreState {
   manualBookOpen: boolean
   selectedTileId: number | null
   hoveredTileId: number | null
+  tileSearchOpen: boolean
+  tileSearchQuery: string
+  tileSearchFilter: 'all' | 'unowned' | 'owned' | 'mortgaged'
   walletPlayerId: string | null
   tradeModalOpen: boolean
   amnestyModalOpen: boolean
@@ -1248,6 +1251,9 @@ interface GameStoreState {
   setManualBookOpen: (open: boolean) => void
   setSelectedTileId: (tileId: number | null) => void
   setHoveredTileId: (tileId: number | null) => void
+  setTileSearchOpen: (open: boolean) => void
+  setTileSearchQuery: (query: string) => void
+  setTileSearchFilter: (filter: 'all' | 'unowned' | 'owned' | 'mortgaged') => void
   setWalletPlayerId: (playerId: string | null) => void
   setTradeModalOpen: (open: boolean) => void
   setAmnestyModalOpen: (open: boolean) => void
@@ -2535,6 +2541,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     manualBookOpen: false,
     selectedTileId: null,
     hoveredTileId: null,
+    tileSearchOpen: false,
+    tileSearchQuery: '',
+    tileSearchFilter: 'all',
     walletPlayerId: null,
     tradeModalOpen: false,
     amnestyModalOpen: false,
@@ -2657,6 +2666,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         displayDice: [1, 1],
         selectedTileId: null,
         hoveredTileId: null,
+        tileSearchOpen: false,
+        tileSearchQuery: '',
+        tileSearchFilter: 'all',
         walletPlayerId: null,
         tradeModalOpen: false,
         amnestyModalOpen: false,
@@ -2707,6 +2719,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeBanner: null,
         selectedTileId: null,
         hoveredTileId: null,
+        tileSearchOpen: false,
+        tileSearchQuery: '',
+        tileSearchFilter: 'all',
         walletPlayerId: null,
         tradeModalOpen: false,
         amnestyModalOpen: false,
@@ -3642,6 +3657,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   setManualBookOpen: (open) => set({ manualBookOpen: open }),
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredTileId: (tileId) => set({ hoveredTileId: tileId }),
+  setTileSearchOpen: (open) =>
+    set((s) => ({
+      tileSearchOpen: open,
+      tileSearchQuery: open ? s.tileSearchQuery : '',
+      tileSearchFilter: open ? s.tileSearchFilter : 'all',
+    })),
+  setTileSearchQuery: (query) => set({ tileSearchQuery: query }),
+  setTileSearchFilter: (filter) => set({ tileSearchFilter: filter }),
   setWalletPlayerId: (playerId) => set({ walletPlayerId: playerId }),
   setTradeModalOpen: (open) => {
     const state = get()

@@ -23,6 +23,7 @@ import {
 } from './landmarkGeometry'
 import {
   COLOR_GROUP_HEX,
+  filterBoardTiles,
   formatRentMultiplier,
   getBoardSize,
   getBoardTiles,
@@ -2270,6 +2271,7 @@ interface TileMeshProps {
   hiddenTrapKind?: HiddenTrapKind | null
   rentPhase?: number
   isSelected: boolean
+  isSearchMatch?: boolean
   onSelect: (tileId: number) => void
   onHoverChange: (tileId: number | null) => void
 }
@@ -2295,6 +2297,7 @@ const TileMesh = memo(function TileMesh({
   hiddenTrapKind = null,
   rentPhase = 1,
   isSelected,
+  isSearchMatch = false,
   onSelect,
   onHoverChange,
 }: TileMeshProps) {
@@ -2335,7 +2338,8 @@ const TileMesh = memo(function TileMesh({
 
   const highlightTex = useMemo(() => {
     if (activeRentImpact) return getTileHighlightTexture('#f43f5e', 0.35)
-    if (isSelected) return getTileHighlightTexture('#fde047', 0.16)
+    if (isSelected) return getTileHighlightTexture('#fde047', 0.22)
+    if (isSearchMatch) return getTileHighlightTexture('#f97316', 0.38)
     if (hovered) return getTileHighlightTexture('#ffffff', 0.12)
     if (isFestival) return getTileHighlightTexture('#f472b6', 0.28)
     if (isInPathTrail) return getTileHighlightTexture('#22d3ee', 0.22)
@@ -2347,6 +2351,7 @@ const TileMesh = memo(function TileMesh({
   }, [
     activeRentImpact,
     isSelected,
+    isSearchMatch,
     hovered,
     isFestival,
     isInPathTrail,
@@ -2364,10 +2369,12 @@ const TileMesh = memo(function TileMesh({
         : activeRentImpact
           ? impactBump
           : isSelected
-            ? 0.055
-            : isInPathTrail
-              ? 0.035
-              : 0
+            ? 0.065
+            : isSearchMatch
+              ? 0.055
+              : isInPathTrail
+                ? 0.035
+                : 0
       if (activeRentImpact || Math.abs(g.position.y - targetY) > 0.0005) {
         const nextY = THREE.MathUtils.lerp(g.position.y, targetY, Math.min(1, delta * 14))
         g.position.y = !activeRentImpact && Math.abs(nextY - targetY) < 0.0008 ? targetY : nextY
@@ -2779,10 +2786,28 @@ export const Board3D = memo(function Board3D() {
   const rentImpact = useGameStore((s) => s.rentImpact)
   const buildFireworks = useGameStore((s) => s.buildFireworks)
   const selectedTileId = useGameStore((s) => s.selectedTileId)
+  const tileSearchQuery = useGameStore((s) => s.tileSearchQuery)
+  const tileSearchFilter = useGameStore((s) => s.tileSearchFilter)
+  const isSpectating = useGameStore((s) => s.isSpectating)
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId)
   const setHoveredTileId = useGameStore((s) => s.setHoveredTileId)
 
   const boardTiles = useMemo(() => getBoardTiles(boardPreset), [boardPreset])
+  const mySearchPlayerId = isSpectating
+    ? null
+    : playMode === 'online'
+      ? localPlayerId
+      : (players[currentPlayerIndex]?.id ?? null)
+  const searchMatchSet = useMemo(() => {
+    const hasQuery = tileSearchQuery.trim().length > 0
+    const isMortgagedFilter = tileSearchFilter === 'mortgaged' && Boolean(mySearchPlayerId)
+    if (!hasQuery && !isMortgagedFilter) return new Set<number>()
+    let matches = filterBoardTiles(boardTiles, tileSearchQuery)
+    if (isMortgagedFilter && mySearchPlayerId) {
+      matches = matches.filter((t) => owners[t.id] === mySearchPlayerId && Boolean(mortgaged[t.id]))
+    }
+    return new Set(matches.map((t) => t.id))
+  }, [boardTiles, tileSearchQuery, tileSearchFilter, mySearchPlayerId, owners, mortgaged])
   const boardSize = getBoardSize(boardPreset)
   const metrics = useMemo(() => getBoardMetrics(boardSize), [boardSize])
   const transforms = useMemo(() => getTileTransforms(boardSize), [boardSize])
@@ -3107,6 +3132,7 @@ export const Board3D = memo(function Board3D() {
             hiddenTrapKind={visibleTrapByTile[tile.id] ?? null}
             rentPhase={rentPhase}
             isSelected={selectedTileId === tile.id}
+            isSearchMatch={searchMatchSet.has(tile.id)}
             onSelect={setSelectedTileId}
             onHoverChange={setHoveredTileId}
           />
