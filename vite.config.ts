@@ -59,6 +59,7 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
     '/landmarks/',
     '/logos/',
     '/maps/',
+    '/tokens/',
     '/colyseus',
   ]
   const loadNotFoundHtml = (): string => {
@@ -130,6 +131,7 @@ function versionManifestPlugin(buildId: string, builtAt: string, adminPortalPath
           cleanPath.startsWith('/dice-skins/') ||
           cleanPath.startsWith('/logos/') ||
           cleanPath.startsWith('/maps/') ||
+          cleanPath.startsWith('/tokens/') ||
           cleanPath.startsWith('/audio/') ||
           cleanPath.startsWith('/fonts/')
         ) {
