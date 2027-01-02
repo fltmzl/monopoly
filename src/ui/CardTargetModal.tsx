@@ -456,9 +456,9 @@ export function CardTargetModal() {
       <GameModal open maxWidthClass="max-w-md" zIndexClass="z-40">
         <GamePanel
           glow="gold"
-          className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/80 p-4 text-white shadow-2xl short:max-h-[90dvh] short:p-3.5 sm:p-5"
+          className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-300/80 p-4 text-white shadow-2xl short:max-h-[90dvh] short:p-3.5 sm:p-5"
         >
-          <div className="mb-3 flex items-start justify-between gap-2">
+          <div className="mb-3 flex shrink-0 items-start justify-between gap-2 border-b border-white/10 pb-2.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
                 <ShieldCheck className="h-6 w-6" />
@@ -483,6 +483,8 @@ export function CardTargetModal() {
               <span>Cek Papan</span>
             </button>
           </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
           <div className="mb-4 rounded-2xl border border-white/15 bg-slate-950/65 p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -561,6 +563,7 @@ export function CardTargetModal() {
                 ? `SIMPAN KARTU, BAYAR $${pendingRent.amount.toLocaleString()}`
                 : `BAYAR NORMAL ($${pendingRent.amount.toLocaleString()} — Masuk Pelunasan)`}
             </GameButton>
+          </div>
           </div>
         </GamePanel>
       </GameModal>
@@ -687,9 +690,9 @@ export function CardTargetModal() {
     <GameModal open maxWidthClass="max-w-xl" zIndexClass="z-40">
       <GamePanel
         glow="gold"
-        className="max-h-[88dvh] overflow-x-hidden overflow-y-auto border-2 border-amber-300/75 p-3.5 text-white shadow-2xl sm:p-5"
+        className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-300/75 p-3.5 text-white shadow-2xl short:max-h-[90dvh] sm:p-5"
       >
-        <div className="mb-3 flex items-start justify-between gap-2 border-b border-white/10 pb-3">
+        <div className="mb-3 flex shrink-0 items-start justify-between gap-2 border-b border-white/10 pb-3">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow sm:h-10 sm:w-10">
               {iconByKind}
@@ -759,6 +762,8 @@ export function CardTargetModal() {
             <span>Cek Papan</span>
           </button>
         </div>
+
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
 
         {(pendingCard.kind === 'forced_takeover' ||
           pendingCard.kind === 'swap_property' ||
@@ -1926,6 +1931,7 @@ export function CardTargetModal() {
             </GameButton>
           </div>
         )}
+        </div>
       </GamePanel>
     </GameModal>
   )

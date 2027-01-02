@@ -166,9 +166,9 @@ export function SpecialTileActionModal() {
 
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto p-4 short:max-h-[90dvh] short:p-3.5 text-white sm:p-5">
-        <div className="mb-4 short:mb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+      <GamePanel glow="gold" className="flex max-h-[88dvh] flex-col overflow-hidden p-4 short:max-h-[90dvh] short:p-3.5 text-white sm:p-5">
+        <div className="mb-3 short:mb-2 flex shrink-0 items-start justify-between gap-2 border-b border-white/10 pb-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="flex h-10 w-10 short:h-8 short:w-8 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
               {pending.kind === 'festival_zone' ? (
                 <Sparkles className="h-5 w-5" />
@@ -218,6 +218,8 @@ export function SpecialTileActionModal() {
             <span>Cek Papan</span>
           </button>
         </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
         {(pending.kind === 'festival_zone' || pending.kind === 'global_auction') && (
           <div className="space-y-3">
@@ -624,6 +626,7 @@ export function SpecialTileActionModal() {
             })()}
           </div>
         )}
+        </div>
       </GamePanel>
     </GameModal>
   )

@@ -139,17 +139,17 @@ export function FreeParkingModal() {
   return (
     <GameModal open={show} maxWidthClass="max-w-lg" zIndexClass="z-40">
       {currentPlayer && (
-        <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
+        <GamePanel glow="gold" className="flex max-h-[88dvh] flex-col overflow-hidden p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 shadow">
                 <Compass className="h-5 w-5" />
               </div>
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-amber-300">
+              <div className="min-w-0">
+                <h2 className="truncate font-display text-lg font-extrabold text-amber-300">
                   Transit Bebas
                 </h2>
-                <p className="text-[11px] font-semibold text-sky-200">
+                <p className="truncate text-[11px] font-semibold text-sky-200">
                   Pilih ambil uang Pot Tengah atau teleport ke petak mana saja!
                 </p>
               </div>
@@ -164,9 +164,13 @@ export function FreeParkingModal() {
                 <Minimize2 className="h-3.5 w-3.5" />
                 <span>Cek Papan</span>
               </button>
-              <GameBadge tone="emerald">POT: ${game.freeParkingPot.toLocaleString()}</GameBadge>
+              <GameBadge tone="emerald" className="hidden sm:inline-flex">
+                POT: ${game.freeParkingPot.toLocaleString()}
+              </GameBadge>
             </div>
           </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
           {mode === 'choice' ? (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -404,6 +408,7 @@ export function FreeParkingModal() {
               )}
             </div>
           )}
+          </div>
         </GamePanel>
       )}
     </GameModal>

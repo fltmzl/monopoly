@@ -120,17 +120,17 @@ export function AuctionModal() {
   return (
     <GameModal open={open && tile !== null} maxWidthClass="max-w-md" zIndexClass="z-40">
       {auction && tile && currentBidder && (
-        <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/60 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
+        <GamePanel className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-300/60 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow">
                 <Gavel className="h-5 w-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-[10px] font-black tracking-widest text-amber-300 uppercase">
                   Lelang Properti
                 </div>
-                <h2 className="font-display text-lg leading-tight font-extrabold text-white">
+                <h2 className="truncate font-display text-lg leading-tight font-extrabold text-white">
                   {tile.name}
                 </h2>
               </div>
@@ -145,11 +145,13 @@ export function AuctionModal() {
                 <Minimize2 className="h-3.5 w-3.5" />
                 <span>Cek Papan</span>
               </button>
-              <GameBadge tone="gold" className="text-xs">
+              <GameBadge tone="gold" className="hidden text-xs sm:inline-flex">
                 Nilai ${tile.price ?? 0}
               </GameBadge>
             </div>
           </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
           {/* Tile preview strip */}
           <div className="mb-3 flex items-center gap-3 rounded-2xl border border-white/15 bg-slate-950/60 p-2.5">
@@ -281,6 +283,7 @@ export function AuctionModal() {
               <span>{currentBidder.name} sedang mempertimbangkan penawaran...</span>
             </div>
           )}
+          </div>
         </GamePanel>
       )}
     </GameModal>

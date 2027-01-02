@@ -425,8 +425,8 @@ export function AmnestyModal() {
 
     return (
       <GameModal open maxWidthClass="max-w-lg" zIndexClass="z-40">
-        <GamePanel glow="gold" className="max-h-[88dvh] overflow-y-auto border-2 border-amber-400/75 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
-          <div className="mb-3 flex items-start justify-between gap-2">
+        <GamePanel glow="gold" className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-400/75 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
+          <div className="mb-3 flex shrink-0 items-start justify-between gap-2 border-b border-white/10 pb-2.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-orange-600 text-slate-950 shadow">
                 <Handshake className="h-5 w-5" />
@@ -471,6 +471,8 @@ export function AmnestyModal() {
               <span>Cek Papan</span>
             </button>
           </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
           <div className="mb-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-[11px] font-semibold text-slate-300">
             Tagihan asal: <span className="text-rose-200">{activeReasonLabel}</span>
@@ -621,6 +623,7 @@ export function AmnestyModal() {
               </div>
             </>
           )}
+          </div>
         </GamePanel>
       </GameModal>
     )
@@ -631,8 +634,8 @@ export function AmnestyModal() {
 
   return (
     <GameModal open maxWidthClass="max-w-lg" zIndexClass="z-40">
-      <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-400/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
-        <div className="mb-3 flex items-start justify-between gap-2">
+      <GamePanel className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-400/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
+        <div className="mb-3 flex shrink-0 items-start justify-between gap-2 border-b border-white/10 pb-2.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-gradient-to-b from-amber-400 to-orange-600 text-slate-950 shadow">
               <Handshake className="h-5 w-5" />
@@ -659,6 +662,8 @@ export function AmnestyModal() {
             <span>Cek Papan</span>
           </button>
         </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
         <AmnestyOfferBuilder
           game={game}
@@ -702,6 +707,7 @@ export function AmnestyModal() {
             <Handshake className="h-4 w-4 shrink-0" />
             <span className="truncate">AJUKAN AMNESTI</span>
           </GameButton>
+        </div>
         </div>
       </GamePanel>
     </GameModal>

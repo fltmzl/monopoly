@@ -748,11 +748,11 @@ export function TradeModal() {
     return (
       <GameModal open maxWidthClass="max-w-md" zIndexClass="z-50">
         {fromPlayer && toPlayer && (
-          <GamePanel className="max-h-[88dvh] overflow-y-auto border-2 border-amber-300/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ArrowLeftRight className="h-5 w-5 text-amber-300" />
-                <h2 className="font-display text-base font-extrabold text-amber-300 sm:text-lg">
+          <GamePanel className="flex max-h-[88dvh] flex-col overflow-hidden border-2 border-amber-300/70 p-4 text-white short:max-h-[90dvh] short:p-3.5 sm:p-5">
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <ArrowLeftRight className="h-5 w-5 shrink-0 text-amber-300" />
+                <h2 className="truncate font-display text-base font-extrabold text-amber-300 sm:text-lg">
                   Tawaran Trade Masuk
                 </h2>
               </div>
@@ -766,6 +766,8 @@ export function TradeModal() {
                 <span>Cek Papan</span>
               </button>
             </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
 
             <p className="mb-3 text-xs font-bold text-slate-300">
               <strong style={{ color: fromPlayer.color }}>{fromPlayer.name}</strong> mengajak bertukar aset denganmu:
@@ -824,6 +826,7 @@ export function TradeModal() {
                 <Check className="h-4 w-4" />
                 TERIMA
               </GameButton>
+            </div>
             </div>
           </GamePanel>
         )}
